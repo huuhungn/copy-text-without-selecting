@@ -6,7 +6,7 @@
     "message": "コピー操作: "
   },
   "meta_key_help": {
-    "message": "Append mode uses Shift together with your chosen copy modifier."
+    "message": "Hold your copy modifier and click to copy page content quickly."
   },
   "excluded_domains_label": {
     "message": "Excluded domains"
@@ -44,14 +44,8 @@
   "settings_intro": {
     "message": "Configure how copy gestures, hover previews, and safe-mode protections behave across websites."
   },
-  "popup_eyebrow": {
-    "message": "Quick controls"
-  },
   "popup_title": {
     "message": "Copy text with Alt-Click"
-  },
-  "popup_subtitle": {
-    "message": "Tweak the current site and the most-used interaction settings without opening the full options page."
   },
   "popup_site_label": {
     "message": "Current site"
@@ -73,9 +67,6 @@
   },
   "popup_duration_label": {
     "message": "Feedback duration"
-  },
-  "popup_append_hint": {
-    "message": "Append mode stays available with Shift + modifier + Click."
   },
   "popup_site_active": {
     "message": "Active"
