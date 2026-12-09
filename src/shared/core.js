@@ -95,8 +95,8 @@ var DEFAULT_SETTINGS = {
         backup_title: "Sao lưu", backup_help: "Lưu cài đặt và lịch sử copy ra file, ví dụ trước khi cài lại extension.",
         backup_export_button: "Xuất bản sao lưu", backup_import_button: "Nhập bản sao lưu", backup_exported: "Đã xuất bản sao lưu",
         backup_imported: "Đã nhập bản sao lưu", backup_invalid: "File này không phải bản sao lưu hợp lệ.",
-        backup_import_confirm: "Nhập sẽ thay cài đặt hiện tại và thêm các mục lịch sử chưa có. Tiếp tục?",
-        toast_copy_failed: "Copy thất bại",
+        backup_import_confirm: "Nhập sẽ thay cài đặt hiện tại (số mục lịch sử không bị giảm) và thêm các mục lịch sử chưa có. Tiếp tục?",
+        toast_copy_failed: "Copy thất bại", backup_export_failed: "Xuất bản sao lưu thất bại", backup_import_failed: "Nhập bản sao lưu thất bại",
         popup_more_label: "Thiết lập khác", popup_view_all_history: "Xem toàn bộ lịch sử", history_transform_button: "Biến đổi",
         toast_copied: "Đã copy!", toast_count_row: "1 dòng", toast_count_rows: "{n} dòng", toast_count_line: "1 dòng", toast_count_lines: "{n} dòng",
         toast_count_item: "1 mục", toast_count_items: "{n} mục", toast_count_word: "1 từ", toast_count_words: "{n} từ",
@@ -182,21 +182,32 @@ var DEFAULT_SETTINGS = {
         });
     }
 
+    function decodeParamName(segment) {
+        var name = segment.split("=")[0].replace(/\+/g, " ");
+        try {
+            return decodeURIComponent(name);
+        } catch (error) {
+            return name;
+        }
+    }
+
+    // Removes tracking pairs but keeps every other query byte exactly as written.
     function stripTrackingParams(href) {
+        var original = String(href || "");
         var url;
         try {
-            url = new URL(String(href || ""));
+            url = new URL(original);
         } catch (error) {
-            return String(href || "");
+            return original;
         }
-        if (url.protocol !== "http:" && url.protocol !== "https:") return String(href);
-        var names = [];
-        url.searchParams.forEach(function (value, name) {
-            if (isTrackingParam(name, url.hostname) && names.indexOf(name) === -1) names.push(name);
+        if (url.protocol !== "http:" && url.protocol !== "https:" || !url.search) return original;
+        var segments = url.search.slice(1).split("&");
+        var kept = segments.filter(function (segment) {
+            return !segment || !isTrackingParam(decodeParamName(segment), url.hostname);
         });
-        if (!names.length) return String(href);
-        names.forEach(function (name) { url.searchParams.delete(name); });
-        return url.toString().replace(/\?(?=#|$)/, "");
+        if (kept.length === segments.length) return original;
+        var query = kept.filter(Boolean).join("&");
+        return url.origin + url.pathname + (query ? "?" + query : "") + url.hash;
     }
 
     function isExcludedHost(hostname, excludedDomains) {
@@ -712,14 +723,24 @@ var DEFAULT_SETTINGS = {
     // Imported entries never replace an existing copy of the same text; newest first, pinned kept.
     function mergeImportedHistory(currentEntries, importedEntries, limit) {
         var current = (Array.isArray(currentEntries) ? currentEntries : []).map(normalizeHistoryEntry).filter(Boolean);
-        var seenTexts = new Set(current.map(function (entry) { return entry.text; }));
+        var byText = new Map(current.map(function (entry) { return [entry.text, entry]; }));
         var seenIds = new Set(current.map(function (entry) { return entry.id; }));
         var added = [];
         (Array.isArray(importedEntries) ? importedEntries : []).forEach(function (raw) {
             var entry = normalizeHistoryEntry(raw);
-            if (!entry || seenTexts.has(entry.text)) return;
-            if (seenIds.has(entry.id)) entry.id = entry.id + "-imported";
-            seenTexts.add(entry.text);
+            if (!entry) return;
+            var existing = byText.get(entry.text);
+            if (existing) {
+                existing.pinned = !!(existing.pinned || entry.pinned);
+                return;
+            }
+            var baseId = entry.id;
+            var suffix = 1;
+            while (seenIds.has(entry.id)) {
+                entry.id = baseId + "-imported" + (suffix > 1 ? "-" + suffix : "");
+                suffix += 1;
+            }
+            byText.set(entry.text, entry);
             seenIds.add(entry.id);
             added.push(entry);
         });
@@ -727,7 +748,10 @@ var DEFAULT_SETTINGS = {
             return Number(b.createdAt || 0) - Number(a.createdAt || 0);
         });
         var maxItems = normalizeCopyHistoryLimit(limit === undefined || limit === null || limit === "" ? DEFAULT_COPY_HISTORY_LIMIT : limit);
-        return { history: trimHistoryEntries(merged, maxItems), added: added.length };
+        return {
+            history: trimHistoryEntries(merged, maxItems),
+            addedIds: added.map(function (entry) { return entry.id; })
+        };
     }
 
     var BACKUP_FORMAT = "copy-text-without-selecting-backup";
@@ -754,8 +778,20 @@ var DEFAULT_SETTINGS = {
         }
         return {
             settings: data.settings && typeof data.settings === "object" ? mergeSettings(data.settings) : null,
-            history: Array.isArray(data.history) ? data.history.map(normalizeHistoryEntry).filter(Boolean) : []
+            history: Array.isArray(data.history) ? data.history.map(normalizeBackupEntry).filter(Boolean) : []
         };
+    }
+
+    // Untrusted file input: keep timestamps finite and never in the future, so entries cannot pin themselves on top.
+    function normalizeBackupEntry(raw) {
+        if (!raw || typeof raw !== "object" || typeof raw.text !== "string") return null;
+        var createdAt = Number(raw.createdAt);
+        var now = Date.now();
+        var safe = Object.assign({}, raw, {
+            id: typeof raw.id === "string" || typeof raw.id === "number" ? String(raw.id) : "",
+            createdAt: Number.isFinite(createdAt) && createdAt > 0 ? Math.min(createdAt, now) : 1
+        });
+        return normalizeHistoryEntry(safe);
     }
 
     function deleteHistoryEntries(entries, ids) {

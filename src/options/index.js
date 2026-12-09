@@ -114,7 +114,7 @@
     document.getElementById("backup_export_button").addEventListener("click", function () {
       context.backup.exportBackup().catch(function (error) {
         reportOptionsError("Exporting the backup failed.", error);
-        context.ui.showStatus(error.message || "Export failed");
+        context.ui.showStatus(context.ui.t("backup_export_failed", "Export failed"));
       });
     });
     const importInput = document.getElementById("backup_import_input");
@@ -126,7 +126,7 @@
       importInput.value = "";
       context.backup.importBackup(file).catch(function (error) {
         reportOptionsError("Importing the backup failed.", error);
-        context.ui.showStatus(error.message || "Import failed");
+        context.ui.showStatus(context.ui.t("backup_import_failed", "Import failed"));
       });
     });
     document.getElementById("keyboard_shortcut_enabled").addEventListener("change", function () {

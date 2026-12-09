@@ -467,6 +467,48 @@ test("stripTrackingParams removes click trackers but keeps meaningful query and 
   assert.equal(utils.stripTrackingParams("not a url"), "not a url");
 });
 
+test("stripTrackingParams keeps the remaining query bytes and hash exactly as written", function () {
+  assert.equal(utils.stripTrackingParams("https://a.test/s?q=a%20b&utm_source=x"), "https://a.test/s?q=a%20b");
+  assert.equal(utils.stripTrackingParams("https://a.test/s?flag&utm_source=x&x=1,2/3~;"), "https://a.test/s?flag&x=1,2/3~;");
+  assert.equal(utils.stripTrackingParams("https://a.test/app?utm_source=x#/route?tab=1"), "https://a.test/app#/route?tab=1");
+  assert.equal(utils.stripTrackingParams("https://a.test/p?utm%5Fsource=x&id=2"), "https://a.test/p?id=2");
+  assert.equal(utils.stripTrackingParams("https://user@a.test:8443/p?gclid=1"), "https://a.test:8443/p");
+});
+
+test("mergeImportedHistory keeps ids unique and carries the pinned flag onto existing text", function () {
+  const current = [
+    { id: "a", text: "one", createdAt: 3 },
+    { id: "a-imported", text: "two", createdAt: 2 },
+    { id: "p", text: "pin me", createdAt: 1 },
+  ];
+  const result = utils.mergeImportedHistory(current, [
+    { id: "a", text: "three", createdAt: 4 },
+    { id: "x", text: "pin me", createdAt: 9, pinned: true },
+  ], 10);
+  const ids = result.history.map(function (entry) { return entry.id; });
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(result.addedIds, ["a-imported-2"]);
+  assert.equal(result.history.find(function (entry) { return entry.text === "pin me"; }).pinned, true);
+});
+
+test("parseBackup drops malformed entries and clamps timestamps", function () {
+  const parsed = utils.parseBackup({
+    format: "copy-text-without-selecting-backup",
+    version: 1,
+    history: [
+      { id: {}, text: "object id", createdAt: "zzz" },
+      { id: "future", text: "future", createdAt: 1e20 },
+      { id: "bad", text: 42 },
+      null,
+    ],
+  });
+  assert.equal(parsed.history.length, 2);
+  assert.notEqual(parsed.history[0].id, "[object Object]");
+  assert.equal(parsed.history[0].createdAt, 1);
+  assert.ok(parsed.history[1].createdAt <= Date.now());
+  assert.equal(parsed.settings, null);
+});
+
 test("mergeSettings keeps link tracking cleanup on unless explicitly disabled", function () {
   assert.equal(utils.mergeSettings({}).cleanLinkTracking, true);
   assert.equal(utils.mergeSettings({ cleanLinkTracking: false }).cleanLinkTracking, false);
@@ -500,7 +542,7 @@ test("mergeImportedHistory skips duplicate text, orders newest first and respect
     { id: "d", text: "oldest", createdAt: 1 },
   ];
   const result = utils.mergeImportedHistory(current, imported, 3);
-  assert.equal(result.added, 2);
+  assert.equal(result.addedIds.length, 2);
   assert.deepEqual(result.history.map(function (entry) { return entry.text; }), ["keep", "new one", "same"]);
   assert.equal(result.history[1].id, "a-imported");
 });

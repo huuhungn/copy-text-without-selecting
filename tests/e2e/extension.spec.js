@@ -716,13 +716,25 @@ test("exports a backup and imports it back after history and settings are cleare
       return (await readHistoryEntries()).length;
     }).toBe(0);
 
+    // The current profile already has its own entry; a backup with history turned off must not wipe it.
+    await optionsPage.evaluate(function () {
+      return chrome.runtime.sendMessage({
+        type: "COPY_TEXT_LOCAL_HISTORY_ADD",
+        payload: { limit: 20, entry: { text: "already here", source: "click", mode: "copy" } },
+      });
+    });
+    backup.settings.copyHistoryLimit = 0;
+    const editedPath = backupPath + ".limit0.json";
+    fs.writeFileSync(editedPath, JSON.stringify(backup));
+
     optionsPage.once("dialog", function (dialog) {
       dialog.accept();
     });
-    await optionsPage.locator("#backup_import_input").setInputFiles(backupPath);
+    await optionsPage.locator("#backup_import_input").setInputFiles(editedPath);
     await expect.poll(async function () {
       return (await readHistoryEntries()).length;
-    }).toBe(1);
+    }).toBe(2);
+    await waitForSyncSetting("copyHistoryLimit", 20);
     await waitForSyncSetting("metaKey", "Ctrl");
     await expect(optionsPage.locator("#meta_key")).toHaveValue("Ctrl");
     await expect(optionsPage.locator("#save_status")).toContainText("(+1)");

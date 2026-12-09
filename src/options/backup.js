@@ -18,8 +18,15 @@ function createOptionsBackup(context) {
     context.ui.showStatus(context.ui.t("backup_exported", "Backup exported") + " (" + history.length + ")");
   }
 
+  // Real backups are far smaller; refuse anything that could stall the page or the background worker.
+  const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
+
   async function importBackup(file) {
     if (!file) {
+      return;
+    }
+    if (file.size > MAX_BACKUP_BYTES) {
+      context.ui.showStatus(context.ui.t("backup_invalid", "This file is not a valid backup."));
       return;
     }
 
@@ -33,19 +40,25 @@ function createOptionsBackup(context) {
 
     const confirmed = window.confirm(context.ui.t(
       "backup_import_confirm",
-      "Importing replaces your current settings and adds history items you do not have yet. Continue?"
+      "Importing replaces your current settings (history size never shrinks) and adds history items you do not have yet. Continue?"
     ));
     if (!confirmed) {
       return;
     }
 
-    if (backup.settings) {
-      await context.utils.safeStorageSet("sync", backup.settings);
-    }
+    const current = context.utils.mergeSettings(await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS));
+    // Never shrink history through an import: a smaller or zero limit in the file would trim this profile's entries.
+    const historyLimit = backup.settings
+      ? Math.max(current.copyHistoryLimit, backup.settings.copyHistoryLimit)
+      : current.copyHistoryLimit;
+    // History first: writing settings triggers a background trim that must already see the larger limit.
     const response = await sendHistoryMessage("COPY_TEXT_LOCAL_HISTORY_IMPORT", {
       entries: backup.history,
-      limit: backup.settings ? backup.settings.copyHistoryLimit : context.state.settings.copyHistoryLimit,
+      limit: historyLimit,
     });
+    if (backup.settings) {
+      await context.utils.safeStorageSet("sync", Object.assign({}, backup.settings, { copyHistoryLimit: historyLimit }));
+    }
     await context.settingsForm.restoreOptions();
     context.ui.applyMessages();
     await context.history.renderHistoryAndAnalytics();
