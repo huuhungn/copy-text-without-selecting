@@ -8,6 +8,7 @@ function createSettingsForm(context) {
     document.getElementById("preview_enabled").checked = settings.previewEnabled;
     document.getElementById("avoid_editable").checked = settings.avoidEditable;
     document.getElementById("keyboard_shortcut_enabled").checked = settings.keyboardShortcutEnabled;
+    document.getElementById("clean_link_tracking").checked = settings.cleanLinkTracking;
     document.getElementById("ui_language").value = settings.uiLanguage;
     document.getElementById("copy_history_limit").value = String(settings.copyHistoryLimit);
     document.getElementById("toast_duration").value = String(settings.toastDurationMs);
@@ -28,6 +29,7 @@ function createSettingsForm(context) {
       previewEnabled: document.getElementById("preview_enabled").checked,
       avoidEditable: document.getElementById("avoid_editable").checked,
       keyboardShortcutEnabled: document.getElementById("keyboard_shortcut_enabled").checked,
+      cleanLinkTracking: document.getElementById("clean_link_tracking").checked,
       toastDurationMs: document.getElementById("toast_duration").value,
       uiLanguage: document.getElementById("ui_language").value,
       copyHistoryLimit: document.getElementById("copy_history_limit").value,

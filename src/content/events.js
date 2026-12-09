@@ -41,6 +41,7 @@ function createContentEvents(context) {
         return;
       }
       console.error("Copy failed.", error);
+      helpers.showStatusToast(context.t("toast_copy_failed", "Copy failed"));
     });
   }
 

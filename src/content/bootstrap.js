@@ -139,6 +139,7 @@
         return;
       }
       console.error("Shortcut copy failed.", error);
+      helpers.showStatusToast(t("toast_copy_failed", "Copy failed"));
       sendResponse({ ok: false, copied: false, reason: "copy-failed" });
     });
     return true;

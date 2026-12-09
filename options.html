@@ -70,6 +70,14 @@
                     </label>
 
                     <label class="toggle-card">
+                        <input type="checkbox" id="clean_link_tracking">
+                        <span>
+                            <span class="toggle-title" id="clean_link_tracking_label">Clean tracking from links</span>
+                            <span class="field-help" id="clean_link_tracking_help">Remove click-tracking parameters such as utm_source and fbclid from copied links.</span>
+                        </span>
+                    </label>
+
+                    <label class="toggle-card">
                         <input type="checkbox" id="keyboard_shortcut_enabled">
                         <span>
                             <span class="toggle-title" id="keyboard_shortcut_enabled_label">Keyboard shortcut mode</span>
@@ -243,6 +251,16 @@
                     </div>
 
                     <div class="history-list" id="options_history_list" role="list" aria-label="Copy history"></div>
+
+                    <div class="field-group backup-group">
+                        <div class="panel-subtitle" id="backup_title">Backup</div>
+                        <div class="field-help" id="backup_help">Save settings and copy history to a file, for example before reinstalling the extension.</div>
+                        <div class="inline-actions">
+                            <button class="secondary-button" type="button" id="backup_export_button">Export backup</button>
+                            <button class="secondary-button" type="button" id="backup_import_button">Import backup</button>
+                            <input type="file" id="backup_import_input" accept="application/json,.json" hidden>
+                        </div>
+                    </div>
                 </div>
             </section>
 

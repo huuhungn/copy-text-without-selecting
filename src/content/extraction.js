@@ -201,7 +201,8 @@ function createContentExtraction(context, targeting) {
   }
 
   function getLinkCopyPayload(anchor) {
-    const href = anchor && anchor.href ? String(anchor.href) : "";
+    const rawHref = anchor && anchor.href ? String(anchor.href) : "";
+    const href = context.state.settings.cleanLinkTracking === false ? rawHref : context.utils.stripTrackingParams(rawHref);
     const accessibleLabel = getAccessibleLinkLabel(anchor).text;
     if (!isSafeLinkHref(href)) {
       return {
