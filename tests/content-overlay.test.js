@@ -59,3 +59,17 @@ test("target badge shows the effective link copy format", function () {
   assert.equal(createOverlay(0, "text").getTargetBadgeText({ kind: "link" }), "Link · Text");
   assert.equal(createOverlay(0, "url").getTargetBadgeText({ kind: "link" }), "Link · URL");
 });
+
+test("copy toast detail describes what landed on the clipboard", function () {
+  const overlay = createOverlay(0, "url");
+  assert.equal(overlay.getCopyToastDetail({ target: { kind: "table" }, text: "a\tb\nc\td\ne\tf\n" }), "Table · 3 rows");
+  assert.equal(overlay.getCopyToastDetail({ target: { kind: "list" }, text: "one" }), "List · 1 item");
+  assert.equal(overlay.getCopyToastDetail({ target: { kind: "code" }, text: "a\n\nb\n" }), "Code · 3 lines");
+  assert.equal(overlay.getCopyToastDetail({ target: { kind: "text" }, text: "这是一段没有空格的较长中文文本用于测试字数统计是否误导" }), "");
+  assert.equal(overlay.getCopyToastDetail({ target: { kind: "link" }, text: "https://x.test" }), "Link · URL");
+  assert.equal(overlay.getCopyToastDetail({ target: { kind: "image" }, text: "a.png" }), "Image");
+  assert.equal(overlay.getCopyToastDetail({ target: { kind: "text" }, text: "  hello   wide world " }), "3 words");
+  assert.equal(overlay.getCopyToastDetail({ target: { kind: "selection" }, text: "single" }), "1 word");
+  assert.equal(overlay.getCopyToastDetail({ target: { kind: "text" }, text: "   " }), "");
+  assert.equal(overlay.getCopyToastDetail(undefined), "");
+});

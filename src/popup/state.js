@@ -20,19 +20,27 @@ function createPopupState(context) {
       context.elements.site.textContent = context.ui.t("popup_site_unknown", "This page is not scriptable");
       context.ui.setSiteStatus("unsupported");
       context.elements.toggleSite.disabled = true;
+      context.elements.toggleSite.hidden = true;
       return;
     }
 
     context.elements.site.textContent = context.currentHostname;
     context.elements.toggleSite.disabled = false;
+    context.elements.toggleSite.hidden = false;
     await refreshSiteState();
   }
 
   async function refreshSiteState() {
+    if (!context.currentHostname) {
+      return;
+    }
     const currentSettings = context.utils.mergeSettings(await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS));
     const isExcluded = context.utils.isExcludedHost(context.currentHostname, currentSettings.excludedDomains);
 
     context.ui.setSiteStatus(isExcluded ? "excluded" : "active");
+    // Emphasize the recovery action; excluding a site stays a quiet secondary action.
+    context.elements.toggleSite.classList.toggle("primary", isExcluded);
+    context.elements.toggleSite.classList.toggle("secondary", !isExcluded);
     context.elements.toggleSite.textContent = isExcluded
       ? context.ui.t("popup_toggle_include", "Allow this site")
       : context.ui.t("popup_toggle_exclude", "Exclude this site");

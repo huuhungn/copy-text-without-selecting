@@ -1,15 +1,21 @@
+// The popup is a glance surface; the full list lives on the options History tab.
+const POPUP_HISTORY_LIMIT = 5;
+
 function createPopupHistoryView(context) {
+  // Storage changes re-render the list; keep open transform panels and focus across renders.
+  const openTransformIds = new Set();
+
   async function renderHistory() {
     const history = await loadHistory();
+    const focused = document.activeElement && context.elements.historyList.contains(document.activeElement)
+      ? document.activeElement.dataset.focusKey
+      : "";
     context.elements.historyList.textContent = "";
+    renderViewAll(history.length);
 
     if (!history.length) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
-
-      const icon = document.createElement("div");
-      icon.className = "empty-state-icon";
-      icon.textContent = "\uD83D\uDCCB";
 
       const text = document.createElement("div");
       text.className = "empty-state-text";
@@ -19,16 +25,31 @@ function createPopupHistoryView(context) {
       hint.className = "empty-state-hint";
       hint.textContent = context.ui.t("popup_history_onboarding", "Hold " + (context.getSettings().metaKey || "Alt").replace(/([a-z])(?=[A-Z])/g, "$1 + ") + " + Click any text to copy it.");
 
-      empty.appendChild(icon);
       empty.appendChild(text);
       empty.appendChild(hint);
       context.elements.historyList.appendChild(empty);
       return;
     }
 
-    history.forEach(function (item) {
+    history.slice(0, POPUP_HISTORY_LIMIT).forEach(function (item) {
       context.elements.historyList.appendChild(createHistoryItem(item));
     });
+
+    if (focused) {
+      const target = context.elements.historyList.querySelector('[data-focus-key="' + CSS.escape(focused) + '"]');
+      if (target) {
+        target.focus();
+      }
+    }
+  }
+
+  function renderViewAll(total) {
+    const button = context.elements.viewAllHistory;
+    if (!button) {
+      return;
+    }
+    button.hidden = total <= POPUP_HISTORY_LIMIT;
+    button.textContent = context.ui.t("popup_view_all_history", "View all history") + " (" + total + ")";
   }
 
   function createHistoryItem(item) {
@@ -52,9 +73,11 @@ function createPopupHistoryView(context) {
     const actions = document.createElement("div");
     actions.className = "history-actions";
 
+    const itemKey = String(item.id || "");
     const copyButton = document.createElement("button");
     copyButton.className = "button secondary small";
     copyButton.type = "button";
+    copyButton.dataset.focusKey = itemKey + ":copy";
     copyButton.textContent = context.ui.t("history_copy_button", "Copy again");
     copyButton.addEventListener("click", function () {
       replayHistory(item).catch(function (error) {
@@ -66,6 +89,7 @@ function createPopupHistoryView(context) {
     deleteButton.className = "button secondary small";
     deleteButton.type = "button";
     deleteButton.textContent = context.ui.t("history_delete_button", "Delete");
+    deleteButton.dataset.focusKey = itemKey + ":delete";
     deleteButton.addEventListener("click", function () {
       deleteHistoryItem(item.id, item.text).catch(function (error) {
         context.reportPopupError("Deleting popup history failed.", error);
@@ -73,16 +97,37 @@ function createPopupHistoryView(context) {
     });
 
     actions.appendChild(copyButton);
-    actions.appendChild(deleteButton);
     top.appendChild(content);
     wrapper.appendChild(top);
     wrapper.appendChild(actions);
 
     const smartActions = createSmartActions(item);
     if (smartActions) {
+      const transformButton = document.createElement("button");
+      transformButton.className = "button secondary small";
+      transformButton.type = "button";
+      transformButton.textContent = context.ui.t("history_transform_button", "Transform");
+      transformButton.dataset.focusKey = itemKey + ":transform";
+      const isOpen = openTransformIds.has(itemKey);
+      transformButton.setAttribute("aria-expanded", String(isOpen));
+      smartActions.hidden = !isOpen;
+      smartActions.id = "smart-actions-" + itemKey.replace(/[^\w-]/g, "");
+      transformButton.setAttribute("aria-controls", smartActions.id);
+      transformButton.addEventListener("click", function () {
+        const expanded = smartActions.hidden;
+        smartActions.hidden = !expanded;
+        transformButton.setAttribute("aria-expanded", String(expanded));
+        if (expanded) {
+          openTransformIds.add(itemKey);
+        } else {
+          openTransformIds.delete(itemKey);
+        }
+      });
+      actions.appendChild(transformButton);
       wrapper.appendChild(smartActions);
     }
 
+    actions.appendChild(deleteButton);
     return wrapper;
   }
 
@@ -138,6 +183,7 @@ function createPopupHistoryView(context) {
       const button = document.createElement("button");
       button.className = "button secondary small smart-action-button";
       button.type = "button";
+      button.dataset.focusKey = String(item.id || "") + ":action:" + action.id;
       button.textContent = action.label;
       button.addEventListener("click", function () {
         replaySmartAction(item, action).catch(function (error) {
@@ -158,7 +204,7 @@ function createPopupHistoryView(context) {
 
     try {
       await navigator.clipboard.writeText(output);
-      context.ui.showStatus(action.label + " copied");
+      context.ui.showStatus(context.ui.t("copy_history_recopied", "Copied from history") + ": " + action.label);
       await recordReplayUsage(Object.assign({}, item, {
         text: output,
         snippet: context.utils.getTextSnippet(output),

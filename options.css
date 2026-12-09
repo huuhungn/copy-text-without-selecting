@@ -548,6 +548,16 @@ input[type="range"] {
     flex-wrap: wrap;
 }
 
+.history-smart-actions[hidden] {
+    display: none;
+}
+
+.secondary-button[aria-expanded="true"] {
+    color: var(--accent);
+    border-color: var(--accent-border);
+    background: var(--accent-surface);
+}
+
 .smart-action-button {
     padding: 7px 10px;
     border-radius: 10px;
@@ -629,6 +639,10 @@ input[type="range"] {
 .toggle-card > span {
     display: grid;
     gap: 4px;
+}
+
+.toggle-card .field-help {
+    font-weight: 400;
 }
 
 /* ── Fulltext monospace ── */

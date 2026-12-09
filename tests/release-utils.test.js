@@ -144,3 +144,13 @@ test("release packaging normalizes text line endings before creating the ZIP", f
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });
+
+test("no locale advertises the removed append mode", function () {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const root = path.join(__dirname, "..", "_locales");
+  const stale = fs.readdirSync(root).filter(function (locale) {
+    return fs.readFileSync(path.join(root, locale, "messages.json"), "utf8").includes("Append mode");
+  });
+  assert.deepEqual(stale, []);
+});

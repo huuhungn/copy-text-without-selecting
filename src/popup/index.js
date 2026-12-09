@@ -23,6 +23,7 @@ const { createPopupHistoryView } = require("./history-view.js");
     copyHistoryLimit: document.getElementById("popup_copy_history_limit"),
     openOptions: document.getElementById("open_options"),
     clearHistory: document.getElementById("clear_history"),
+    viewAllHistory: document.getElementById("view_all_history"),
     historyList: document.getElementById("history_list"),
     status: document.getElementById("popup_status"),
   };
@@ -87,6 +88,13 @@ const { createPopupHistoryView } = require("./history-view.js");
     elements.clearHistory.addEventListener("click", function () {
       context.historyView.clearHistory().catch(function (error) {
         reportPopupError("Clearing popup history failed.", error);
+      });
+    });
+    elements.viewAllHistory.addEventListener("click", function () {
+      utils.safeChromeAsync(function () {
+        return chrome.tabs.create({ url: chrome.runtime.getURL("options.html#history") });
+      }, null).catch(function (error) {
+        reportPopupError("Opening the history page failed.", error);
       });
     });
     elements.openOptions.addEventListener("click", function () {

@@ -11,8 +11,7 @@ var DEFAULT_SETTINGS = {
     };
     var VI_RUNTIME_OVERRIDES = {
         meta_key_help: "Giữ phím copy rồi click để copy nhanh nội dung trên trang.",
-        analytics_append_actions: "Lượt copy theo selection",
-        popup_append_hint: "Dùng popup này để điều chỉnh nhanh hành vi copy, độ an toàn và lịch sử gần đây."
+        analytics_append_actions: "Lượt copy theo selection"
     };
 
     var DEFAULT_ANALYTICS = {
@@ -85,13 +84,16 @@ var DEFAULT_SETTINGS = {
         analytics_selection_actions: "Lượt copy theo selection", analytics_shortcut_actions: "Lượt dùng phím tắt", analytics_blocked_actions: "Lượt bị chặn", analytics_toast_events: "Lượt toast hiển thị",
         analytics_top_domains: "Domain dùng nhiều nhất", analytics_empty_domains: "Chưa có hoạt động domain nào.", analytics_reset_done: "Đã xóa analytics", reset_analytics_button: "Xóa analytics",
         history_deleted: "Đã xóa mục lịch sử", history_selection_cleared: "Đã bỏ chọn", history_bulk_done: "Đã hoàn thành thao tác hàng loạt",
-        popup_eyebrow: "Điều khiển nhanh", popup_title: "Copy text with Alt-Click", popup_subtitle: "Điều chỉnh nhanh website hiện tại và các thiết lập hay dùng mà không cần mở trang settings đầy đủ.",
+        popup_title: "Copy text with Alt-Click",
         popup_site_label: "Website hiện tại", popup_modifier_label: "Phím copy", popup_preview_label: "Hover preview", popup_preview_hint: "Giữ phím copy để xem trước; cuộn để đổi phạm vi.",
-        popup_safe_label: "Bỏ qua editor", popup_safe_hint: "Tránh copy trong contenteditable và rich text editor.", popup_duration_label: "Thời lượng phản hồi", popup_append_hint: "Điều chỉnh nhanh hành vi copy, độ an toàn và lịch sử gần đây.",
+        popup_safe_label: "Bỏ qua editor", popup_safe_hint: "Tránh copy trong contenteditable và rich text editor.", popup_duration_label: "Thời lượng phản hồi",
         popup_site_active: "Đang bật", popup_site_excluded: "Đã loại trừ", popup_site_unsupported: "Không hỗ trợ", popup_site_unknown: "Trang này không thể chạy script",
         popup_toggle_include: "Cho phép website này", popup_toggle_exclude: "Loại trừ website này", popup_history_title: "Lịch sử gần đây", popup_history_empty: "Chưa có mục copy gần đây.",
         clear_history: "Xóa lịch sử", open_options: "Mở cài đặt đầy đủ",
-        toast_copied: "Đã copy!", toast_appended: "Đã copy!", toast_append_fallback: "Đã copy thay thế",
+        popup_more_label: "Thiết lập khác", popup_view_all_history: "Xem toàn bộ lịch sử", history_transform_button: "Biến đổi",
+        toast_copied: "Đã copy!", toast_count_row: "1 dòng", toast_count_rows: "{n} dòng", toast_count_line: "1 dòng", toast_count_lines: "{n} dòng",
+        toast_count_item: "1 mục", toast_count_items: "{n} mục", toast_count_word: "1 từ", toast_count_words: "{n} từ",
+        toast_appended: "Đã copy!", toast_append_fallback: "Đã copy thay thế",
         shortcut_unavailable: "Không có phần tử hover/focus nào để copy.", unsupported_surface_status: "Đã bỏ qua vùng đang chỉnh sửa"
     };
 

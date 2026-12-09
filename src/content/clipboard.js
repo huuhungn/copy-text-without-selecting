@@ -22,7 +22,7 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
 
     targeting.resetScopeState();
 
-    overlay.showCopyFeedback(precisionTarget.rect, result);
+    overlay.showCopyFeedback(precisionTarget.rect, result, { target: precisionTarget, text: text });
     const analyticsEvents = [{
       type: persistence.getAnalyticsTypeForResult(result, source || "click", precisionTarget.kind == "selection"),
       hostname: window.location.hostname,

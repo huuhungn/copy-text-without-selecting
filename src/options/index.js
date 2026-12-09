@@ -78,6 +78,11 @@
 
   function bindEvents() {
     context.tabs.bindTabEvents();
+    // Deep link from the popup, e.g. options.html#history.
+    const requestedTab = window.location.hash.slice(1);
+    if (requestedTab && document.querySelector('.tab-button[data-tab="' + CSS.escape(requestedTab) + '"]')) {
+      context.tabs.activateTab(requestedTab);
+    }
 
     document.getElementById("meta_key").addEventListener("change", function () {
       context.settingsForm.saveOptions().catch(function (error) {
