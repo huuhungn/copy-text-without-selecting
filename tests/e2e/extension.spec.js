@@ -725,6 +725,7 @@ test("exports a backup and imports it back after history and settings are cleare
     }).toBe(1);
     await waitForSyncSetting("metaKey", "Ctrl");
     await expect(optionsPage.locator("#meta_key")).toHaveValue("Ctrl");
+    await expect(optionsPage.locator("#save_status")).toContainText("(+1)");
   } finally {
     await optionsPage.close();
     await updateSyncSettings({ metaKey: "Alt" });

@@ -170,7 +170,7 @@ function createLocalHistoryController(utils) {
       const limit = await readCopyHistoryLimit(payload.limit, current.length);
       if (!limit) {
         // History is turned off; never let an import wipe what is already stored.
-        return { ok: true, payload: { added: 0, count: current.length } };
+        return { ok: true, payload: { local: { ok: true, added: 0, count: current.length } } };
       }
       const merged = utils.mergeImportedHistory(current, payload.entries, limit);
       const history = trimHistoryToStorageBudget(merged.history);

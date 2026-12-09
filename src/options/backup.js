@@ -49,7 +49,8 @@ function createOptionsBackup(context) {
     await context.settingsForm.restoreOptions();
     context.ui.applyMessages();
     await context.history.renderHistoryAndAnalytics();
-    const added = response.payload && Number.isFinite(response.payload.added) ? response.payload.added : 0;
+    const local = response.payload && response.payload.local;
+    const added = local && Number.isFinite(local.added) ? local.added : 0;
     context.ui.showStatus(context.ui.t("backup_imported", "Backup imported") + " (+" + added + ")");
   }
 

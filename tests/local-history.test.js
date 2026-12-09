@@ -237,3 +237,30 @@ test("upgrade cleanup removes obsolete companion outbox storage", async function
     global.chrome = originalChrome;
   }
 });
+
+test("history import merges new entries and never wipes history when the limit is zero", async function () {
+  const storage = createStorage({ copyHistory: [{ id: "a", text: "kept", createdAt: 10 }] });
+  const controller = createLocalHistoryController(storage.utils);
+
+  const disabled = await sendRuntimeMessage(controller, {
+    type: "COPY_TEXT_LOCAL_HISTORY_IMPORT",
+    payload: { limit: 0, entries: [{ id: "b", text: "imported", createdAt: 20 }] },
+  });
+  assert.equal(disabled.ok, true);
+  assert.equal(disabled.payload.local.added, 0);
+  assert.deepEqual(storage.read().copyHistory.map(function (entry) { return entry.text; }), ["kept"]);
+
+  const imported = await sendRuntimeMessage(controller, {
+    type: "COPY_TEXT_LOCAL_HISTORY_IMPORT",
+    payload: { limit: 10, entries: [{ id: "b", text: "imported", createdAt: 20 }, { id: "c", text: "kept", createdAt: 30 }] },
+  });
+  assert.equal(imported.ok, true);
+  assert.equal(imported.payload.local.added, 1);
+  assert.deepEqual(storage.read().copyHistory.map(function (entry) { return entry.text; }), ["imported", "kept"]);
+
+  const invalid = await sendRuntimeMessage(controller, {
+    type: "COPY_TEXT_LOCAL_HISTORY_IMPORT",
+    payload: { limit: 10 },
+  });
+  assert.equal(invalid.ok, false);
+});
