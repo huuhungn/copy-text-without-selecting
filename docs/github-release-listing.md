@@ -31,7 +31,9 @@ SQL, JWT, timestamps, case conversion, and Base64. Settings and history can be
 exported to a backup file and imported again, for example after reinstalling.
 Collect mode joins several copies into one clipboard entry, a double-click with
 the copy modifier copies a link that opens the page at that text, and the popup
-can unlock copying on sites that block selection or right-click.
+can unlock copying on sites that block selection or right-click. The toolbar
+icon counts collected copies, links to text that repeats on the page open the
+copy that was clicked, and the options page lists unlocked sites.
 
 All history and analytics remain in the local Chrome profile. Preferences use
 Chrome's settings sync when available. The extension has no project-operated
@@ -47,6 +49,8 @@ Base64 và chuyển đổi chữ hoa/thường. Có thể xuất và nhập bả
 cài đặt cùng lịch sử copy.
 Chế độ gom nối nhiều lần copy thành một, nhấp đúp kèm phím copy để lấy link
 tới đúng đoạn chữ, và popup có công tắc mở khoá copy cho trang chặn bôi đen.
+Icon trên thanh công cụ đếm số mục đang gom, link tới đoạn chữ lặp lại mở đúng
+chỗ đã nhấp, và trang Options liệt kê các trang đã mở khoá.
 
 Lịch sử và thống kê chỉ nằm trong Chrome profile hiện tại. Cài đặt có thể được
 Chrome Sync đồng bộ nếu người dùng bật tính năng này. Dự án không có server,
