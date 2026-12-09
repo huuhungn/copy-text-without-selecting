@@ -27,6 +27,8 @@ function createLocalHistoryController(utils) {
       work = handleClear();
     } else if (message.type === "COPY_TEXT_LOCAL_HISTORY_PIN") {
       work = handlePin(payload);
+    } else if (message.type === "COPY_TEXT_LOCAL_HISTORY_IMPORT") {
+      work = handleImport(payload);
     }
 
     if (!work) {
@@ -154,6 +156,25 @@ function createLocalHistoryController(utils) {
         {},
         "HISTORY_PIN_FAILED",
         "Failed to update local history."
+      );
+    });
+  }
+
+  function handleImport(payload) {
+    if (!Array.isArray(payload.entries)) {
+      return Promise.resolve(badPayload("history entries are required."));
+    }
+
+    return enqueueStorage(async function () {
+      const current = await readHistory();
+      const limit = await readCopyHistoryLimit(payload.limit, current.length);
+      const merged = utils.mergeImportedHistory(current, payload.entries, limit);
+      const history = trimHistoryToStorageBudget(merged.history);
+      return mutationResponse(
+        await writeHistory(history),
+        { added: merged.added, count: history.length },
+        "HISTORY_IMPORT_FAILED",
+        "Failed to import local history."
       );
     });
   }

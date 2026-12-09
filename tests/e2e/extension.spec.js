@@ -659,6 +659,78 @@ test("copies regular, icon-only, and unlabeled links in every configured format"
   }
 });
 
+test("removes click-tracking parameters from copied links unless disabled", async function () {
+  const { page } = await openPage("fixtures/semantic-actions.html");
+  try {
+    await altClick(page.locator("#tracked-link"));
+    await expect.poll(async function () {
+      return readClipboard(page);
+    }).toBe("[Tracked article](https://example.com/article?id=7#top)");
+    expect(await readClipboardHtml(page)).toBe('<a href="https://example.com/article?id=7#top">Tracked article</a>');
+
+    await updateSyncSettings({ cleanLinkTracking: false });
+    await waitForSyncSetting("cleanLinkTracking", false);
+    await altClick(page.locator("#tracked-link"));
+    await expect.poll(async function () {
+      return readClipboard(page);
+    }).toBe("[Tracked article](https://example.com/article?id=7&utm_source=news&fbclid=abc#top)");
+  } finally {
+    await updateSyncSettings({ cleanLinkTracking: true });
+    await page.close();
+  }
+});
+
+test("exports a backup and imports it back after history and settings are cleared", async function () {
+  const resetPage = await openExtensionPage("popup.html");
+  await resetPage.evaluate(function () {
+    return chrome.runtime.sendMessage({ type: "COPY_TEXT_LOCAL_HISTORY_CLEAR", payload: {} });
+  });
+  await resetPage.close();
+  const { page } = await openPage("fixtures/basic-copy.html");
+  const paragraph = page.locator("p").first();
+  await altClick(paragraph);
+  await expect.poll(async function () {
+    return (await readHistoryEntries()).length;
+  }).toBe(1);
+  await page.close();
+  await updateSyncSettings({ metaKey: "Ctrl" });
+  await waitForSyncSetting("metaKey", "Ctrl");
+
+  const optionsPage = await openExtensionPage("options.html#history");
+  try {
+    await expect(optionsPage.locator("#panel_history")).toHaveClass(/active/);
+    const downloadPromise = optionsPage.waitForEvent("download");
+    await optionsPage.locator("#backup_export_button").click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/^copy-text-backup-\d{4}-\d{2}-\d{2}\.json$/);
+    const backupPath = await download.path();
+    const backup = JSON.parse(fs.readFileSync(backupPath, "utf8"));
+    expect(backup.settings.metaKey).toBe("Ctrl");
+    expect(backup.history).toHaveLength(1);
+
+    await optionsPage.evaluate(async function () {
+      await chrome.runtime.sendMessage({ type: "COPY_TEXT_LOCAL_HISTORY_CLEAR", payload: {} });
+      await chrome.storage.sync.set({ metaKey: "Alt" });
+    });
+    await expect.poll(async function () {
+      return (await readHistoryEntries()).length;
+    }).toBe(0);
+
+    optionsPage.once("dialog", function (dialog) {
+      dialog.accept();
+    });
+    await optionsPage.locator("#backup_import_input").setInputFiles(backupPath);
+    await expect.poll(async function () {
+      return (await readHistoryEntries()).length;
+    }).toBe(1);
+    await waitForSyncSetting("metaKey", "Ctrl");
+    await expect(optionsPage.locator("#meta_key")).toHaveValue("Ctrl");
+  } finally {
+    await optionsPage.close();
+    await updateSyncSettings({ metaKey: "Alt" });
+  }
+});
+
 test("copies a focused icon-only action through the shortcut path", async function () {
   const { page } = await openPage("fixtures/semantic-actions.html");
   await page.locator("#result-menu").focus();
