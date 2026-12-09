@@ -241,6 +241,10 @@ async function readClipboard(page) {
   });
 }
 
+async function clearClipboard(page) {
+  await page.evaluate(function () { return navigator.clipboard.writeText(""); });
+}
+
 async function readClipboardHtml(page) {
   return page.evaluate(async function () {
     const items = await navigator.clipboard.read();
@@ -777,6 +781,40 @@ test("Alt + double-click on repeated text adds context so the link opens the cli
     } finally {
       await reader.close();
     }
+
+    // The first copy needs no context.
+    await page.locator("#repeat-first").scrollIntoViewIfNeeded();
+    await page.locator("#repeat-first").dblclick({ modifiers: ["Alt"] });
+    await expect.poll(function () { return readClipboard(page); }).toBe(`${baseUrl}/fixtures/repeated-text.html#:~:text=Read%20the%20full%20report`);
+  } finally {
+    await page.close();
+  }
+});
+
+test("links to repeated text open the clicked copy next to spans, line breaks, hidden text and other letter case", async function () {
+  const { page } = await openPage("fixtures/repeated-text.html");
+  try {
+    for (const id of ["repeat-spans", "repeat-br", "repeat-hidden", "repeat-cased"]) {
+      await page.locator(`#${id}`).scrollIntoViewIfNeeded();
+      await clearClipboard(page);
+      await page.locator(`#${id}`).dblclick({ modifiers: ["Alt"] });
+      await expect.poll(function () { return readClipboard(page); }).toContain("#:~:text=");
+      const link = await readClipboard(page);
+      expect(link, id).toContain("-,");
+
+      const reader = await context.newPage();
+      try {
+        await reader.goto(link);
+        await expect.poll(function () {
+          return reader.evaluate(function (targetId) {
+            const top = document.getElementById(targetId).getBoundingClientRect().top;
+            return top >= 0 && top < window.innerHeight;
+          }, id);
+        }, { message: `${id}: ${link}` }).toBe(true);
+      } finally {
+        await reader.close();
+      }
+    }
   } finally {
     await page.close();
   }
@@ -804,6 +842,13 @@ test("collect mode shows the collected count on the toolbar badge", async functi
     await toggleCollect("/fixtures/locked-copy.html");
     await altClick(page.locator("#first"));
     await expect.poll(readBadge).toBe("1");
+    // A settings change re-injects the content script; collecting carries on.
+    await updateSyncSettings({ toastDurationMs: 2100 });
+    await page.waitForTimeout(500);
+    await altClick(page.locator("#second"));
+    await expect.poll(readBadge).toBe("2");
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); })
+      .toBe("First collected paragraph about rivers.\n\nSecond collected paragraph about mountains.");
     await page.reload();
     await expect.poll(readBadge).toBe("");
   } finally {

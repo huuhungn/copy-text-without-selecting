@@ -32,7 +32,8 @@
       lastRenderedTarget: null,
     },
     suppressNativeCopyTracking: false,
-    collect: null,
+    // A re-injected script (after a settings change) keeps collecting where the old one stopped.
+    collect: previousState && typeof previousState.getCollect === "function" ? previousState.getCollect() : null,
     extensionContextInvalidated: !utils.isExtensionContextValid(),
     disposed: false,
     scriptState: null,
@@ -63,7 +64,10 @@
   context.helpers = helpers;
   const events = createContentEvents(context);
   const copyUnlock = createCopyUnlock({ onNativeCopy: events.handleNativeCopy, isUsable: isExtensionUsable });
-  state.scriptState = { dispose: dispose };
+  state.scriptState = { dispose: dispose, getCollect: function () { return state.collect; } };
+  if (state.collect) {
+    state.collect.onChange = reportCollectBadge;
+  }
   globalThis.__copyTextWithAltClickContentScriptState = state.scriptState;
 
   updateSettings();
@@ -154,8 +158,10 @@
   }
 
   // The toolbar badge shows how many copies are collected in this tab; it is cleared when collecting stops or the page goes away.
-  function reportCollectBadge() {
-    const count = state.collect ? state.collect.parts.length : null;
+  function sendCollectBadge(count) {
+    if (!isExtensionUsable()) {
+      return;
+    }
     try {
       chrome.runtime.sendMessage({ type: "COPY_TEXT_WITHOUT_SELECTING_COLLECT_BADGE", count: count }).catch(function () {});
     } catch (error) {
@@ -163,9 +169,13 @@
     }
   }
 
+  function reportCollectBadge() {
+    sendCollectBadge(state.collect ? state.collect.parts.length : null);
+  }
+
   function onPageHide() {
     if (state.collect) {
-      chrome.runtime.sendMessage({ type: "COPY_TEXT_WITHOUT_SELECTING_COLLECT_BADGE", count: null }).catch(function () {});
+      sendCollectBadge(null);
     }
   }
 

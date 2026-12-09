@@ -220,9 +220,13 @@ var DEFAULT_SETTINGS = {
         return encodeURIComponent(value).replace(/-/g, "%2D");
     }
 
+    function isCutByCharacters(text) {
+        return text.split(" ").length < 3 && text.length > 30;
+    }
+
     function takeEdgeTerm(text, fromStart) {
         var words = text.split(" ");
-        if (words.length >= 3 || text.length <= 30) {
+        if (!isCutByCharacters(text)) {
             return (fromStart ? words.slice(0, 5) : words.slice(-5)).join(" ");
         }
         // shortcut: long text with few spaces (e.g. CJK) is cut by code points, which may miss a word boundary.
@@ -243,8 +247,9 @@ var DEFAULT_SETTINGS = {
             directive = encodeTextFragmentTerm(parts[0]);
             var prefix = context && String(context.prefix || "").replace(/\s+/g, " ").trim();
             var suffix = context && String(context.suffix || "").replace(/\s+/g, " ").trim();
-            if (prefix) directive = encodeTextFragmentTerm(takeEdgeTerm(prefix, false)) + "-," + directive;
-            if (suffix) directive = directive + ",-" + encodeTextFragmentTerm(takeEdgeTerm(suffix, true));
+            // Context cut mid-word would make the whole link miss, so it is left out instead.
+            if (prefix && !isCutByCharacters(prefix)) directive = encodeTextFragmentTerm(takeEdgeTerm(prefix, false)) + "-," + directive;
+            if (suffix && !isCutByCharacters(suffix)) directive = directive + ",-" + encodeTextFragmentTerm(takeEdgeTerm(suffix, true));
         } else {
             directive = encodeTextFragmentTerm(takeEdgeTerm(parts[0], true)) + "," + encodeTextFragmentTerm(takeEdgeTerm(parts[parts.length - 1], false));
         }

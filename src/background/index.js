@@ -69,9 +69,8 @@ if (!utils) {
 
   utils.addListenerSafely(chrome.runtime.onMessage, function (message, sender, sendResponse) {
     if (message && message.type == "COPY_TEXT_WITHOUT_SELECTING_COLLECT_BADGE") {
-      updateCollectBadge(sender, message.count).catch(function (error) {
-        reportBackgroundError(utils, "Updating the collect badge failed.", error);
-      });
+      // A closing tab rejects the call; Chrome drops that tab's badge by itself.
+      updateCollectBadge(sender, message.count).catch(function () {});
       return false;
     }
     return localHistory.handleRuntimeMessage(message, sender, sendResponse);

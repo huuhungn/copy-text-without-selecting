@@ -607,3 +607,10 @@ test("buildTextFragmentUrl adds prefix and suffix context only to a single short
     "https://a.test/p#:~:text=First%20block,Last%20block"
   );
 });
+
+test("buildTextFragmentUrl leaves out context that would be cut mid-word", function () {
+  assert.equal(
+    utils.buildTextFragmentUrl("https://a.test/p", ["Read more"], { prefix: "https://example.com/a/very/long/path", suffix: "Next" }),
+    "https://a.test/p#:~:text=Read%20more,-Next"
+  );
+});

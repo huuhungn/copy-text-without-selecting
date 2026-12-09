@@ -63,10 +63,14 @@ function createDomainsController(context) {
       remove.className = "secondary-button";
       remove.type = "button";
       remove.textContent = context.ui.t("domain_remove_button", "Remove");
+      remove.setAttribute("aria-label", remove.textContent + " " + domain);
       remove.addEventListener("click", async function () {
-        context.state.settings[settingKey] = context.utils.toggleDomain(context.state.settings[settingKey], domain);
+        // Read storage again so a change made meanwhile in the popup is not overwritten.
+        const stored = context.utils.mergeSettings(await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS));
+        const next = stored[settingKey].filter(function (item) { return item !== domain; });
+        context.state.settings[settingKey] = next;
         afterRemove();
-        await context.utils.safeStorageSet("sync", context.state.settings);
+        await context.utils.safeStorageSet("sync", { [settingKey]: next });
         await renderExcludedDomains();
         context.ui.showStatus(context.ui.t("save_status_saved", "Saved"));
       });

@@ -116,7 +116,16 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
     return block;
   }
 
-  // Visible text grouped by its nearest block-level ancestor, in document order: [{ text, element }].
+  // Matches what Chrome counts as visible text when it searches a text fragment (visibility:hidden is skipped).
+  function isVisibleTextParent(element) {
+    if (typeof element.checkVisibility === "function") {
+      return element.checkVisibility({ visibilityProperty: true });
+    }
+    return element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible";
+  }
+
+  // Visible text in document order, one entry per block-level ancestor and per line inside it: [{ text, element }].
+  // A <br> starts a new entry because Chrome does not match a fragment term across a line break.
   function getVisibleTextBlocks(root) {
     if (!root) {
       return [];
@@ -125,46 +134,71 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
       return [{ text: root.textContent, element: getBlockElement(root, document.body) }];
     }
     const blocks = [];
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let lineBreak = false;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.nodeType == Node.ELEMENT_NODE) {
+        lineBreak = lineBreak || node.tagName == "BR";
+        continue;
+      }
       const parent = node.parentElement;
-      if (!String(node.textContent).trim() || !parent || !parent.getClientRects().length) {
+      if (!parent || !isVisibleTextParent(parent)) {
         continue;
       }
       const block = getBlockElement(node, root);
-      if (!blocks.length || blocks[blocks.length - 1].element !== block) {
+      const last = blocks[blocks.length - 1];
+      const sameLine = last && last.element === block && !lineBreak;
+      if (!String(node.textContent).trim()) {
+        // Whitespace between inline elements still separates their words.
+        if (sameLine) {
+          last.text += " ";
+        }
+        continue;
+      }
+      if (!sameLine) {
         blocks.push({ text: "", element: block });
       }
+      lineBreak = false;
       blocks[blocks.length - 1].text += node.textContent;
     }
-    return blocks;
+    return blocks.filter(function (block) { return block.text.trim(); });
   }
 
   function collapseText(text) {
     return String(text || "").replace(/\s+/g, " ").trim();
   }
 
-  // When a short target text appears in more than one block, the neighbouring blocks' text picks the right one.
+  // When a short target text also appears earlier on the page, the neighbouring blocks' text picks the clicked copy.
+  // Chrome matches fragments case-insensitively, so the search here is case-insensitive too.
   function getDisambiguatingContext(precisionTarget, blocks) {
-    const term = blocks.length === 1 ? collapseText(blocks[0]) : "";
+    const term = blocks.length === 1 ? collapseText(blocks[0]).toLowerCase() : "";
     if (!term || term.length > 80 || !document.body || !precisionTarget.node) {
       return null;
     }
+    // Cheap check first, so a unique text never walks the whole page.
+    const pageText = collapseText(document.body.textContent).toLowerCase();
+    const first = pageText.indexOf(term);
+    if (first === -1 || pageText.indexOf(term, first + 1) === -1) {
+      return null;
+    }
     const pageBlocks = getVisibleTextBlocks(document.body);
-    if (pageBlocks.filter(function (block) { return collapseText(block.text).indexOf(term) !== -1; }).length < 2) {
-      return null;
-    }
     const element = getBlockElement(precisionTarget.node, document.body);
-    // Only a whole block can borrow its neighbours as context: text inside a block has other words right before it.
+    // Only a whole line can borrow its neighbours as context: text inside a line has other words right before it.
     const index = pageBlocks.findIndex(function (block) {
-      return block.element === element && collapseText(block.text) === term;
+      return block.element === element && collapseText(block.text).toLowerCase() === term;
     });
-    if (index === -1) {
+    const firstMatch = pageBlocks.findIndex(function (block) {
+      return collapseText(block.text).toLowerCase().indexOf(term) !== -1;
+    });
+    // The first match opens without help; context could only make that link miss.
+    if (index === -1 || index === firstMatch) {
       return null;
     }
+    const before = pageBlocks[index - 1];
+    const after = pageBlocks[index + 1];
     return {
-      prefix: index > 0 ? pageBlocks[index - 1].text : "",
-      suffix: index < pageBlocks.length - 1 ? pageBlocks[index + 1].text : "",
+      prefix: before && before.element !== element ? before.text : "",
+      suffix: after && after.element !== element ? after.text : "",
     };
   }
 
