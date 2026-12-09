@@ -183,6 +183,8 @@ async function captureScreenshots(context, extensionId, baseUrl) {
 
   const optionsPage = await context.newPage();
   await optionsPage.setViewportSize({ width: 1440, height: 900 });
+  // Skip the tab fade-in so screenshots never catch a half-faded panel.
+  await optionsPage.emulateMedia({ reducedMotion: "reduce" });
   await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
   await optionsPage.locator("#panel_general").waitFor();
   await optionsPage.screenshot({
