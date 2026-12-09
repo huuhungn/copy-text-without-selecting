@@ -62,7 +62,7 @@
   const helpers = createContentHelpers(context);
   context.helpers = helpers;
   const events = createContentEvents(context);
-  const copyUnlock = createCopyUnlock({ onNativeCopy: events.handleNativeCopy });
+  const copyUnlock = createCopyUnlock({ onNativeCopy: events.handleNativeCopy, isUsable: isExtensionUsable });
   state.scriptState = { dispose: dispose };
   globalThis.__copyTextWithAltClickContentScriptState = state.scriptState;
 
@@ -157,7 +157,8 @@
     if (state.collect) {
       const count = state.collect.parts.length;
       state.collect = null;
-      helpers.showStatusToast(t("collect_mode_off", "Collect mode off ({n} items)").replace("{n}", String(count)));
+      const items = count === 1 ? t("toast_count_item", "1 item") : t("toast_count_items", "{n} items").replace("{n}", String(count));
+      helpers.showStatusToast(t("collect_mode_off", "Collect mode off ({n})").replace("{n}", items));
       return;
     }
     state.collect = { parts: [] };
@@ -198,6 +199,8 @@
 
   function attachDomListeners() {
     document.addEventListener("click", events.handleClick, true);
+    document.addEventListener("mousedown", events.handleDoubleClickGesture, true);
+    document.addEventListener("dblclick", events.handleDoubleClickGesture, true);
     document.addEventListener("mousemove", events.handleMouseMove, true);
     document.addEventListener("mouseover", events.handleMouseOver, true);
     document.addEventListener("mouseout", events.handleMouseOut, true);
@@ -212,6 +215,8 @@
 
   function removeDomListeners() {
     document.removeEventListener("click", events.handleClick, true);
+    document.removeEventListener("mousedown", events.handleDoubleClickGesture, true);
+    document.removeEventListener("dblclick", events.handleDoubleClickGesture, true);
     document.removeEventListener("mousemove", events.handleMouseMove, true);
     document.removeEventListener("mouseover", events.handleMouseOver, true);
     document.removeEventListener("mouseout", events.handleMouseOut, true);

@@ -79,9 +79,9 @@ The clicked text is copied immediately without manual selection in the common ca
 - **Local analytics**: summary cards and top domains, stored locally only
 - **Backup**: exports settings and history to a JSON file and imports it back without duplicating entries
 - **Keyboard shortcut mode**: lets browser shortcuts trigger copy without requiring a click
-- **Collect mode**: press `Alt+Shift+A` (change it in `chrome://extensions/shortcuts`) to start collecting; each copy is added to the clipboard with a blank line between copies, until you press the shortcut again
+- **Collect mode**: press `Alt+Shift+A` (change it in `chrome://extensions/shortcuts`) to start collecting; each copy is added to the clipboard with a blank line between copies, until you press the shortcut again. Collecting ends when the page reloads or navigates, and copies inside iframes are not collected
 - **Link to text**: a double-click with the copy modifier copies a `#:~:text=` link to the clicked text
-- **Unlock copy on this site** (popup): restores text selection, the context menu, and copy keys on the current site; off by default
+- **Unlock copy on this site** (popup): restores text selection, the context menu, and copy keys on the current site; off by default. Editors and form fields keep their own copy behavior, and a block the page sets up before the extension loads can still win
 
 ## Development Target
 

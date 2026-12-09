@@ -56,9 +56,13 @@ function createPopupState(context) {
       return;
     }
     const currentSettings = context.utils.mergeSettings(await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS));
-    const listed = context.utils.isExcludedHost(context.currentHostname, currentSettings.unlockCopyDomains);
+    const host = context.currentHostname;
+    const listed = context.utils.isExcludedHost(host, currentSettings.unlockCopyDomains);
     if (listed !== context.elements.unlockCopy.checked) {
-      currentSettings.unlockCopyDomains = context.utils.toggleDomain(currentSettings.unlockCopyDomains, context.currentHostname);
+      // Turning it off also removes a parent domain entry, otherwise the switch could never turn off on a subdomain.
+      currentSettings.unlockCopyDomains = listed
+        ? currentSettings.unlockCopyDomains.filter(function (domain) { return !context.utils.isExcludedHost(host, [domain]); })
+        : context.utils.toggleDomain(currentSettings.unlockCopyDomains, host);
       await context.utils.safeStorageSet("sync", currentSettings);
       context.setSettings(currentSettings);
     }

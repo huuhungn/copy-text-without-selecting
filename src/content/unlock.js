@@ -4,15 +4,28 @@ const STYLE_ID = "copy-text-with-alt-click-unlock";
 
 function isCopyKeystroke(event) {
   const key = String(event.key || "").toLowerCase();
-  return (event.ctrlKey || event.metaKey) && (key === "c" || key === "x" || key === "a");
+  return !!(event.ctrlKey || event.metaKey) && (key === "c" || key === "x" || key === "a");
+}
+
+// Editors and form fields run their own copy, cut and select-all logic, so they are left alone.
+function isInsideEditor(event) {
+  const path = typeof event.composedPath === "function" ? event.composedPath() : [event.target];
+  return path.some(function (node) {
+    return !!node && (node.isContentEditable || node.nodeName === "INPUT" || node.nodeName === "TEXTAREA");
+  });
 }
 
 function createCopyUnlock(options) {
   let active = false;
 
-  // Runs at window capture, before page listeners on document and elements, so their preventDefault never happens.
+  // Runs at window capture, so it beats page listeners on document and elements. It cannot beat page listeners
+  // added to window capture before settings loaded, inline !important styles, or styles inside shadow roots.
   function shieldEvent(event) {
-    if (!active || (event.type === "keydown" && !isCopyKeystroke(event))) {
+    if (!options.isUsable()) {
+      setActive(false);
+      return;
+    }
+    if (!active || (event.type === "keydown" && !isCopyKeystroke(event)) || isInsideEditor(event)) {
       return;
     }
     if (event.type === "copy" && typeof options.onNativeCopy === "function") {
@@ -58,4 +71,5 @@ function createCopyUnlock(options) {
 module.exports = {
   createCopyUnlock,
   isCopyKeystroke,
+  isInsideEditor,
 };

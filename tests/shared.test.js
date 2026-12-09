@@ -66,6 +66,21 @@ test("buildTextFragmentUrl links to short and long text and keeps the page hash"
   assert.equal(utils.buildTextFragmentUrl("https://a.test/doc", "   "), "");
 });
 
+test("buildTextFragmentUrl keeps each term inside one block and never splits a code point", function () {
+  assert.equal(
+    utils.buildTextFragmentUrl("https://a.test/t", ["Product", "Owner", " ", "Planning"]),
+    "https://a.test/t#:~:text=Product,Planning"
+  );
+  assert.equal(
+    utils.buildTextFragmentUrl("https://a.test/t", ["First item of the list here", "Last item ends the list now"]),
+    "https://a.test/t#:~:text=First%20item%20of%20the%20list,item%20ends%20the%20list%20now"
+  );
+  const emojiText = "\u{1F600}".repeat(50);
+  const link = utils.buildTextFragmentUrl("https://a.test/t", emojiText);
+  assert.ok(link.startsWith("https://a.test/t#:~:text="));
+  assert.equal(decodeURIComponent(link.split("text=")[1].split(",")[0]), "\u{1F600}".repeat(30));
+});
+
 test("mergeSettings keeps unlocked sites normalized", function () {
   assert.deepEqual(utils.mergeSettings({ unlockCopyDomains: ["Example.COM", "bad domain", "example.com"] }).unlockCopyDomains, ["example.com"]);
 });
@@ -567,4 +582,17 @@ test("mergeImportedHistory skips duplicate text, orders newest first and respect
   assert.equal(result.addedIds.length, 2);
   assert.deepEqual(result.history.map(function (entry) { return entry.text; }), ["keep", "new one", "same"]);
   assert.equal(result.history[1].id, "a-imported");
+});
+
+test("copy unlock leaves editors and form fields alone and only shields copy keystrokes", function () {
+  const { isInsideEditor, isCopyKeystroke } = require("../src/content/unlock.js");
+  const editor = { isContentEditable: true, nodeName: "DIV" };
+  const paragraph = { isContentEditable: false, nodeName: "P" };
+  assert.equal(isInsideEditor({ composedPath: function () { return [paragraph, editor]; } }), true);
+  assert.equal(isInsideEditor({ composedPath: function () { return [{ nodeName: "TEXTAREA" }]; } }), true);
+  assert.equal(isInsideEditor({ composedPath: function () { return [paragraph]; } }), false);
+  assert.equal(isCopyKeystroke({ ctrlKey: true, key: "C" }), true);
+  assert.equal(isCopyKeystroke({ metaKey: true, key: "a" }), true);
+  assert.equal(isCopyKeystroke({ ctrlKey: true, key: "v" }), false);
+  assert.equal(isCopyKeystroke({ key: "c" }), false);
 });

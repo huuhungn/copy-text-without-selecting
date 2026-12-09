@@ -63,15 +63,27 @@ async function triggerShortcutCopy(utils, saveAnalyticsEvent) {
 async function toggleCollectMode(utils) {
   const tabs = await utils.safeTabsQuery({ active: true, lastFocusedWindow: true });
   const activeTab = tabs[0];
-  if (!activeTab || !activeTab.id) {
+  if (!activeTab || !activeTab.id || !activeTab.url) {
     return false;
   }
+  const settings = utils.mergeSettings(await utils.safeStorageGet("sync", utils.DEFAULT_SETTINGS));
+  const hostname = utils.getHostnameFromUrl(activeTab.url);
+  if (!hostname || utils.isExcludedHost(hostname, settings.excludedDomains)) {
+    return false;
+  }
+  const message = { type: "COPY_TEXT_WITHOUT_SELECTING_COLLECT_TOGGLE" };
   try {
-    await chrome.tabs.sendMessage(activeTab.id, { type: "COPY_TEXT_WITHOUT_SELECTING_COLLECT_TOGGLE" }, { frameId: 0 });
+    await chrome.tabs.sendMessage(activeTab.id, message, { frameId: 0 });
     return true;
   } catch (error) {
-    // No content script on this page (excluded site or not yet injected).
-    return false;
+    // Tabs opened before an extension update have no content script yet: inject it once, like the copy shortcut.
+    try {
+      await utils.safeExecuteScript({ target: { tabId: activeTab.id }, files: ["shared.js", "menu.js"] });
+      await chrome.tabs.sendMessage(activeTab.id, message, { frameId: 0 });
+      return true;
+    } catch (secondError) {
+      return false;
+    }
   }
 }
 

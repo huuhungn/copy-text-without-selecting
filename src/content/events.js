@@ -39,7 +39,7 @@ function createContentEvents(context) {
     };
     // The first click copies the text; the second click of a double-click replaces it with a link to that text.
     const pendingCopy = event.detail >= 2
-      ? helpers.copyTextFragmentLink(deepTarget, targetOptions)
+      ? helpers.copyTextFragmentLink(deepTarget, Object.assign({}, targetOptions, { preferSelection: false }))
       : helpers.copyCommand(deepTarget, "click", targetOptions);
     pendingCopy.catch(function (error) {
       if (context.handleExtensionContextError(error)) {
@@ -48,6 +48,21 @@ function createContentEvents(context) {
       console.error("Copy failed.", error);
       helpers.showStatusToast(context.t("toast_copy_failed", "Copy failed"));
     });
+  }
+
+  // A double-click with the copy modifier is the "link to text" gesture: keep the browser from selecting
+  // the word under the pointer and keep the page's own double-click handlers out of it.
+  function handleDoubleClickGesture(event) {
+    if (!context.isExtensionUsable() || context.isCurrentHostExcluded()) {
+      return;
+    }
+    if (event.type == "mousedown" && event.detail < 2) {
+      return;
+    }
+    if (!utils.getCopyMode(context.state.settings.metaKey, event)) {
+      return;
+    }
+    claimCopyGesture(event);
   }
 
   function claimCopyGesture(event) {
@@ -278,6 +293,7 @@ function createContentEvents(context) {
 
   return {
     handleClick,
+    handleDoubleClickGesture,
     handleMouseMove,
     handleMouseOver,
     handleMouseOut,

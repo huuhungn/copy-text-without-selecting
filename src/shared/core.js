@@ -97,8 +97,8 @@ var DEFAULT_SETTINGS = {
         backup_export_button: "Xuất bản sao lưu", backup_import_button: "Nhập bản sao lưu", backup_exported: "Đã xuất bản sao lưu",
         backup_imported: "Đã nhập bản sao lưu", backup_invalid: "File này không phải bản sao lưu hợp lệ.",
         backup_import_confirm: "Nhập sẽ thay cài đặt hiện tại (số mục lịch sử không bị giảm) và thêm các mục lịch sử chưa có. Tiếp tục?",
-        toast_copy_failed: "Copy thất bại", toast_fragment_link: "Link tới đoạn chữ này", toast_collected: "Đã gom {n}",
-        collect_mode_on: "Bật chế độ gom: các lần copy được nối lại", collect_mode_off: "Tắt chế độ gom ({n} mục)",
+        toast_copy_failed: "Copy thất bại", toast_fragment_link: "Link tới đoạn chữ này", toast_fragment_unavailable: "Không có chữ hiển thị để tạo link", toast_collected: "Đã gom {n}",
+        collect_mode_on: "Bật chế độ gom: các lần copy được nối lại", collect_mode_off: "Tắt chế độ gom ({n})",
         popup_unlock_label: "Mở khoá copy trên trang này", popup_unlock_hint: "Cho bôi đen, chuột phải và Ctrl+C ở trang chặn copy.", backup_export_failed: "Xuất bản sao lưu thất bại", backup_import_failed: "Nhập bản sao lưu thất bại",
         popup_more_label: "Thiết lập khác", popup_view_all_history: "Xem toàn bộ lịch sử", history_transform_button: "Biến đổi",
         toast_copied: "Đã copy!", toast_count_row: "1 dòng", toast_count_rows: "{n} dòng", toast_count_line: "1 dòng", toast_count_lines: "{n} dòng",
@@ -219,19 +219,28 @@ var DEFAULT_SETTINGS = {
         return encodeURIComponent(value).replace(/-/g, "%2D");
     }
 
+    function takeEdgeTerm(text, fromStart) {
+        var words = text.split(" ");
+        if (words.length >= 3 || text.length <= 30) {
+            return (fromStart ? words.slice(0, 5) : words.slice(-5)).join(" ");
+        }
+        // shortcut: long text with few spaces (e.g. CJK) is cut by code points, which may miss a word boundary.
+        var chars = Array.from(text);
+        return (fromStart ? chars.slice(0, 30) : chars.slice(-30)).join("");
+    }
+
     // Link that makes Chrome scroll to and highlight the text: https://wicg.github.io/scroll-to-text-fragment/
-    function buildTextFragmentUrl(href, text) {
-        var collapsed = String(text || "").replace(/\s+/g, " ").trim();
-        if (!collapsed) return "";
-        var words = collapsed.split(" ");
+    // A term must stay inside one block element, so the text comes as one string per visible block, in page order.
+    function buildTextFragmentUrl(href, blocks) {
+        var parts = (Array.isArray(blocks) ? blocks : [blocks]).map(function (block) {
+            return String(block || "").replace(/\s+/g, " ").trim();
+        }).filter(Boolean);
+        if (!parts.length) return "";
         var directive;
-        if (collapsed.length <= 80) {
-            directive = encodeTextFragmentTerm(collapsed);
-        } else if (words.length >= 10) {
-            directive = encodeTextFragmentTerm(words.slice(0, 5).join(" ")) + "," + encodeTextFragmentTerm(words.slice(-5).join(" "));
+        if (parts.length === 1 && parts[0].length <= 80) {
+            directive = encodeTextFragmentTerm(parts[0]);
         } else {
-            // shortcut: long text with few spaces (e.g. CJK) is cut by characters, which may miss a word boundary.
-            directive = encodeTextFragmentTerm(collapsed.slice(0, 30)) + "," + encodeTextFragmentTerm(collapsed.slice(-30));
+            directive = encodeTextFragmentTerm(takeEdgeTerm(parts[0], true)) + "," + encodeTextFragmentTerm(takeEdgeTerm(parts[parts.length - 1], false));
         }
         var base = String(href || "").split("#:~:")[0].split(":~:")[0];
         return base + (base.indexOf("#") === -1 ? "#" : "") + ":~:text=" + directive;

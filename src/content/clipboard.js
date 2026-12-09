@@ -21,8 +21,15 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
     const feedback = { target: precisionTarget, text: text };
     if (collect) {
       // Collect mode joins plain text only; mixing several HTML fragments would produce broken markup.
+      // Book the part before the async write so a double-click's link step sees it; undo it if the write fails.
       collect.parts.push(text);
-      await copy(collect.parts.join("\n\n"), null);
+      collect.lastAddedAt = Date.now();
+      try {
+        await copy(collect.parts.join("\n\n"), null);
+      } catch (error) {
+        collect.parts.splice(collect.parts.lastIndexOf(text), 1);
+        throw error;
+      }
       feedback.label = context.t("toast_collected", "Collected {n}").replace("{n}", String(collect.parts.length));
     } else {
       await copy(text, extraction.getHtmlContent(precisionTarget));
@@ -53,17 +60,32 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
     if (!precisionTarget) {
       return false;
     }
-    const usesRenderedText = ["table", "code", "list"].indexOf(precisionTarget.kind) !== -1 && precisionTarget.node;
-    const text = usesRenderedText ? precisionTarget.node.innerText : extraction.getText(precisionTarget);
+    // A text target is one run of text inside a block; other targets may span blocks (cells, items, paragraphs).
+    const blocks = precisionTarget.kind == "text"
+      ? [extraction.getText(precisionTarget)]
+      : getVisibleTextBlocks(precisionTarget.node);
     const pageUrl = context.state.settings.cleanLinkTracking === false
       ? window.location.href
       : context.utils.stripTrackingParams(window.location.href);
-    const link = context.utils.buildTextFragmentUrl(pageUrl, text);
+    const link = window === window.top ? context.utils.buildTextFragmentUrl(pageUrl, blocks) : "";
     if (!link) {
+      // Images and form fields have no page text to point at; a link inside an iframe would open the bare frame.
+      overlay.showStatusToast(context.t("toast_fragment_unavailable", "No visible text to link to"));
       return false;
     }
 
-    await copy(link, null);
+    const collect = context.state.collect;
+    if (collect && collect.lastAddedAt && Date.now() - collect.lastAddedAt < 800) {
+      // The first click of this double-click already collected the plain text; the link replaces it.
+      collect.parts.pop();
+      collect.lastAddedAt = 0;
+    }
+    if (collect) {
+      collect.parts.push(link);
+      await copy(collect.parts.join("\n\n"), null);
+    } else {
+      await copy(link, null);
+    }
     targeting.resetScopeState();
     overlay.showCopyFeedback(precisionTarget.rect, "copied", {
       target: precisionTarget,
@@ -75,6 +97,35 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
   }
 
   let pendingWrite = Promise.resolve();
+
+  // Visible text grouped by its nearest block-level ancestor, in document order.
+  function getVisibleTextBlocks(root) {
+    if (!root) {
+      return [];
+    }
+    if (root.nodeType == Node.TEXT_NODE) {
+      return [root.textContent];
+    }
+    const blocks = [];
+    let currentBlock = null;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (!String(node.textContent).trim() || !parent || !parent.getClientRects().length) {
+        continue;
+      }
+      let block = parent;
+      while (block !== root && block.parentElement && /^inline/.test(getComputedStyle(block).display)) {
+        block = block.parentElement;
+      }
+      if (block !== currentBlock) {
+        blocks.push("");
+        currentBlock = block;
+      }
+      blocks[blocks.length - 1] += node.textContent;
+    }
+    return blocks;
+  }
 
   // Writes run one after another, so a slow rich write cannot land after (and overwrite) a later copy.
   function copy(text, htmlContent) {

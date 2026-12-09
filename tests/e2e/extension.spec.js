@@ -723,6 +723,44 @@ test("Alt + double-click copies a link that scrolls to the clicked text", async 
   }
 });
 
+test("Alt + double-click on selectable text links to the whole paragraph, not the selected word", async function () {
+  const { page } = await openPage("fixtures/basic-copy.html");
+  try {
+    await page.locator("#plain-text").dblclick({ modifiers: ["Alt"] });
+    await expect.poll(function () { return readClipboard(page); })
+      .toBe(`${baseUrl}/fixtures/basic-copy.html#:~:text=Copying%20this%20paragraph%20should%20capture,as%20displayed%20on%20the%20page.`);
+    expect(await page.evaluate(function () { return String(window.getSelection()); })).toBe("");
+  } finally {
+    await page.close();
+  }
+});
+
+test("Alt + double-click on a table links from its first to its last visible cell", async function () {
+  const { page } = await openPage("fixtures/table-copy.html");
+  try {
+    await page.locator("td", { hasText: "Marco" }).dblclick({ modifiers: ["Alt"] });
+    await expect.poll(function () { return readClipboard(page); })
+      .toBe(`${baseUrl}/fixtures/table-copy.html#:~:text=Product,Planning`);
+  } finally {
+    await page.close();
+  }
+});
+
+test("Alt + double-click while collecting replaces the collected paragraph with its link", async function () {
+  const { page } = await openPage("fixtures/locked-copy.html");
+  try {
+    await toggleCollect("/fixtures/locked-copy.html");
+    await altClick(page.locator("#first"));
+    await expect.poll(function () { return readClipboard(page); }).toBe("First collected paragraph about rivers.");
+    await page.locator("#second").dblclick({ modifiers: ["Alt"] });
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); })
+      .toBe(`First collected paragraph about rivers.\n\n${baseUrl}/fixtures/locked-copy.html#:~:text=Second%20collected%20paragraph%20about%20mountains.`);
+  } finally {
+    await toggleCollect("/fixtures/locked-copy.html");
+    await page.close();
+  }
+});
+
 test("unlocking a site lets the page be selected, right-clicked and copied", async function () {
   const { page } = await openPage("fixtures/locked-copy.html");
   const host = new URL(baseUrl).hostname;
