@@ -2,8 +2,14 @@
 const POPUP_HISTORY_LIMIT = 5;
 
 function createPopupHistoryView(context) {
+  // Storage changes re-render the list; keep open transform panels and focus across renders.
+  const openTransformIds = new Set();
+
   async function renderHistory() {
     const history = await loadHistory();
+    const focused = document.activeElement && context.elements.historyList.contains(document.activeElement)
+      ? document.activeElement.dataset.focusKey
+      : "";
     context.elements.historyList.textContent = "";
     renderViewAll(history.length);
 
@@ -28,6 +34,13 @@ function createPopupHistoryView(context) {
     history.slice(0, POPUP_HISTORY_LIMIT).forEach(function (item) {
       context.elements.historyList.appendChild(createHistoryItem(item));
     });
+
+    if (focused) {
+      const target = context.elements.historyList.querySelector('[data-focus-key="' + CSS.escape(focused) + '"]');
+      if (target) {
+        target.focus();
+      }
+    }
   }
 
   function renderViewAll(total) {
@@ -60,9 +73,11 @@ function createPopupHistoryView(context) {
     const actions = document.createElement("div");
     actions.className = "history-actions";
 
+    const itemKey = String(item.id || "");
     const copyButton = document.createElement("button");
     copyButton.className = "button secondary small";
     copyButton.type = "button";
+    copyButton.dataset.focusKey = itemKey + ":copy";
     copyButton.textContent = context.ui.t("history_copy_button", "Copy again");
     copyButton.addEventListener("click", function () {
       replayHistory(item).catch(function (error) {
@@ -74,6 +89,7 @@ function createPopupHistoryView(context) {
     deleteButton.className = "button secondary small";
     deleteButton.type = "button";
     deleteButton.textContent = context.ui.t("history_delete_button", "Delete");
+    deleteButton.dataset.focusKey = itemKey + ":delete";
     deleteButton.addEventListener("click", function () {
       deleteHistoryItem(item.id, item.text).catch(function (error) {
         context.reportPopupError("Deleting popup history failed.", error);
@@ -81,7 +97,6 @@ function createPopupHistoryView(context) {
     });
 
     actions.appendChild(copyButton);
-    actions.appendChild(deleteButton);
     top.appendChild(content);
     wrapper.appendChild(top);
     wrapper.appendChild(actions);
@@ -92,19 +107,27 @@ function createPopupHistoryView(context) {
       transformButton.className = "button secondary small";
       transformButton.type = "button";
       transformButton.textContent = context.ui.t("history_transform_button", "Transform");
-      transformButton.setAttribute("aria-expanded", "false");
-      smartActions.hidden = true;
-      smartActions.id = "smart-actions-" + String(item.id || Math.random().toString(16).slice(2)).replace(/[^\w-]/g, "");
+      transformButton.dataset.focusKey = itemKey + ":transform";
+      const isOpen = openTransformIds.has(itemKey);
+      transformButton.setAttribute("aria-expanded", String(isOpen));
+      smartActions.hidden = !isOpen;
+      smartActions.id = "smart-actions-" + itemKey.replace(/[^\w-]/g, "");
       transformButton.setAttribute("aria-controls", smartActions.id);
       transformButton.addEventListener("click", function () {
         const expanded = smartActions.hidden;
         smartActions.hidden = !expanded;
         transformButton.setAttribute("aria-expanded", String(expanded));
+        if (expanded) {
+          openTransformIds.add(itemKey);
+        } else {
+          openTransformIds.delete(itemKey);
+        }
       });
       actions.appendChild(transformButton);
       wrapper.appendChild(smartActions);
     }
 
+    actions.appendChild(deleteButton);
     return wrapper;
   }
 
@@ -160,6 +183,7 @@ function createPopupHistoryView(context) {
       const button = document.createElement("button");
       button.className = "button secondary small smart-action-button";
       button.type = "button";
+      button.dataset.focusKey = String(item.id || "") + ":action:" + action.id;
       button.textContent = action.label;
       button.addEventListener("click", function () {
         replaySmartAction(item, action).catch(function (error) {

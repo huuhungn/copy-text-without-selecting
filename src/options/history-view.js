@@ -218,6 +218,8 @@ function createOptionsHistoryView(context) {
       transformButton.textContent = context.ui.t("history_transform_button", "Transform");
       transformButton.setAttribute("aria-expanded", "false");
       smartActions.hidden = true;
+      smartActions.id = "options-smart-actions-" + String(item.id || "").replace(/[^\w-]/g, "");
+      transformButton.setAttribute("aria-controls", smartActions.id);
       transformButton.addEventListener("click", function () {
         const expanded = smartActions.hidden;
         smartActions.hidden = !expanded;

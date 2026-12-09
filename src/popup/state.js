@@ -31,6 +31,9 @@ function createPopupState(context) {
   }
 
   async function refreshSiteState() {
+    if (!context.currentHostname) {
+      return;
+    }
     const currentSettings = context.utils.mergeSettings(await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS));
     const isExcluded = context.utils.isExcludedHost(context.currentHostname, currentSettings.excludedDomains);
 

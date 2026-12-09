@@ -117,7 +117,8 @@ function createContentOverlay(context, targeting, extraction) {
   }
 
   function countLines(text) {
-    return String(text || "").split("\n").filter(function (line) { return line.trim(); }).length;
+    const trimmed = String(text || "").replace(/\s+$/, "");
+    return trimmed ? trimmed.split("\n").length : 0;
   }
 
   // Tells the user what actually landed on the clipboard, e.g. "Table · 3 rows".
@@ -142,7 +143,11 @@ function createContentOverlay(context, targeting, extraction) {
         return getTargetTypeLabel(target);
       default: {
         const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-        return words ? formatCount(words, "toast_count_word", "1 word", "toast_count_words", "{n} words") : "";
+        // Scripts without spaces (CJK, Thai) would read as "1 word"; say nothing rather than mislead.
+        if (!words || (words === 1 && text.trim().length > 24)) {
+          return "";
+        }
+        return formatCount(words, "toast_count_word", "1 word", "toast_count_words", "{n} words");
       }
     }
   }

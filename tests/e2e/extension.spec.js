@@ -1194,6 +1194,61 @@ test("copies with a combined Alt+Ctrl modifier but not with Alt alone", async fu
   }
 });
 
+test("popup shows five recent copies, links to the full history and keeps transforms open", async function () {
+  const seedPage = await openExtensionPage("popup.html");
+  await seedPage.evaluate(async function () {
+    const now = Date.now();
+    const copyHistory = [];
+    for (let index = 0; index < 7; index += 1) {
+      copyHistory.push({
+        id: "seed-" + index,
+        text: index === 0 ? '{"seed":true}' : "Seeded entry " + index,
+        source: "click",
+        mode: "copy",
+        createdAt: now - index * 1000,
+      });
+    }
+    await chrome.storage.sync.set({ copyHistoryLimit: 20 });
+    await chrome.storage.local.set({ copyHistory });
+  });
+  await seedPage.close();
+
+  const popupPage = await openExtensionPage("popup.html");
+  try {
+    await expect(popupPage.locator("#history_list .history-item")).toHaveCount(5);
+    await expect(popupPage.locator("#view_all_history")).toBeVisible();
+    await expect(popupPage.locator("#view_all_history")).toContainText("(7)");
+
+    const firstItem = popupPage.locator("#history_list .history-item").first();
+    const transform = firstItem.locator('button[aria-controls^="smart-actions-"]');
+    await expect(firstItem.locator(".history-smart-actions")).toBeHidden();
+    await transform.click();
+    await expect(transform).toHaveAttribute("aria-expanded", "true");
+    await expect(firstItem.locator(".history-smart-actions")).toBeVisible();
+
+    await popupPage.evaluate(async function () {
+      const items = await chrome.storage.local.get({ copyHistory: [] });
+      await chrome.storage.local.set({ copyHistory: items.copyHistory.concat([]) });
+      await chrome.storage.sync.set({ previewEnabled: true, copyTextE2ERerender: Date.now() });
+    });
+    await expect(popupPage.locator("#history_list .history-item").first().locator(".history-smart-actions")).toBeVisible();
+
+    const optionsPagePromise = context.waitForEvent("page");
+    await popupPage.locator("#view_all_history").click();
+    const optionsPage = await optionsPagePromise;
+    await expect(optionsPage).toHaveURL(/options\.html#history$/);
+    await expect(optionsPage.locator("#panel_history")).toHaveClass(/active/);
+    await optionsPage.close();
+  } finally {
+    await popupPage.close();
+    const cleanupPage = await openExtensionPage("popup.html");
+    await cleanupPage.evaluate(function () {
+      return chrome.storage.local.set({ copyHistory: [] });
+    });
+    await cleanupPage.close();
+  }
+});
+
 test("saves popup and link format settings with excluded domains roundtrip", async function () {
   await updateSyncSettings({ linkCopyFormat: "url" });
   const popupPage = await openExtensionPage("popup.html");
@@ -1203,6 +1258,7 @@ test("saves popup and link format settings with excluded domains roundtrip", asy
   await popupPage.locator("#popup_copy_history_limit").fill("7");
   await popupPage.locator("#popup_preview_enabled").uncheck();
   await expect(popupPage.locator("#popup_status")).toHaveText("Saved");
+  await expect(popupPage.locator("#popup_status")).toHaveClass(/visible/);
   await popupPage.close();
   await waitForSyncSetting("metaKey", "Ctrl");
   await waitForSyncSetting("copyHistoryLimit", 7);

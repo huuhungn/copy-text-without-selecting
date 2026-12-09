@@ -106,11 +106,16 @@ function createPopupUi(context) {
 
   function showStatus(message) {
     const status = context.elements.status;
-    status.textContent = message;
-    status.classList.add("visible");
     clearTimeout(showStatus.timerId);
+    // Clear first so a repeated message is announced again by screen readers.
+    status.textContent = "";
+    requestAnimationFrame(function () {
+      status.textContent = message;
+      status.classList.add("visible");
+    });
     showStatus.timerId = setTimeout(function () {
       status.classList.remove("visible");
+      status.textContent = "";
     }, 1600);
   }
 
