@@ -20,12 +20,15 @@ unpacked Chrome extension. It is not distributed through the Chrome Web Store.
 - Copy text from page elements with a configurable modifier key
 - Hover preview overlay while holding the modifier
 - Configurable link copy output: Markdown, visible text, or resolved URL
+- Click-tracking parameters (`utm_*`, `fbclid`, `gclid`, and similar) removed from copied links
+- Copy toast that says what was copied, such as "Table · 3 rows" or "Link · Markdown"
 - Smart copy formatting for images and structured developer text
 - Domain blacklist that disables both preview and copy behavior
 - Quick popup controls for the current site
 - Full tabbed settings center for General, Sites, Feedback, Language, and History
 - User-selectable UI language override with English and Vietnamese
 - Copy history panel with quick re-copy and delete actions
+- Backup export and import for settings and copy history, handy before reinstalling
 - Search and filter controls for local copy history
 - Local analytics dashboard for copy, shortcut, block, domain, and selection activity
 - Keyboard shortcut mode for hovered or focused targets
@@ -62,6 +65,7 @@ The clicked text is copied immediately without manual selection in the common ca
 
 - **Copy modifier**: `Alt`, `Ctrl`, `Shift`, or a combination such as `Alt + Ctrl`
 - **Link copy format**: `Markdown` (default), visible `Text`, or resolved `URL`
+- **Clean tracking from links**: removes click-tracking parameters from copied links (on by default)
 - **Hover preview**: toggles the dashed target overlay
 - **Skip editable apps**: avoids contenteditable editors and rich text surfaces
 - **Feedback duration**: controls how long copy feedback remains visible
@@ -70,6 +74,7 @@ The clicked text is copied immediately without manual selection in the common ca
 - **Copy history size**: controls how many recent copied items remain available
 - **History search/filter**: filter by source, mode, and domain from the options page
 - **Local analytics**: summary cards and top domains, stored locally only
+- **Backup**: exports settings and history to a JSON file and imports it back without duplicating entries
 - **Keyboard shortcut mode**: lets browser shortcuts trigger copy without requiring a click
 
 ## Development Target

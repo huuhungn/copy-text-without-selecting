@@ -15,6 +15,9 @@ telemetry, cloud history, or a desktop companion application.
   Chrome Sync is enabled. This synchronization is provided and controlled by
   Chrome, not by this project.
 - Clipboard content is written only when the user invokes a copy action.
+- A backup file is created only when the user clicks "Export backup". It holds
+  the user's settings and copy history, is saved by Chrome's download flow to a
+  location the user controls, and is never uploaded by the extension.
 
 Apart from Chrome's optional settings synchronization described above, the
 extension does not intentionally transmit copied text, browsing history,
