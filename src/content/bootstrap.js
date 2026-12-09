@@ -1,6 +1,7 @@
 (function () {
   const { createContentHelpers } = require("./helpers.js");
   const { createContentEvents } = require("./events.js");
+  const { createCopyUnlock } = require("./unlock.js");
 
   const previousState = globalThis.__copyTextWithAltClickContentScriptState;
   if (previousState && typeof previousState.dispose === "function") {
@@ -31,6 +32,7 @@
       lastRenderedTarget: null,
     },
     suppressNativeCopyTracking: false,
+    collect: null,
     extensionContextInvalidated: !utils.isExtensionContextValid(),
     disposed: false,
     scriptState: null,
@@ -60,6 +62,7 @@
   const helpers = createContentHelpers(context);
   context.helpers = helpers;
   const events = createContentEvents(context);
+  const copyUnlock = createCopyUnlock({ onNativeCopy: events.handleNativeCopy, isUsable: isExtensionUsable });
   state.scriptState = { dispose: dispose };
   globalThis.__copyTextWithAltClickContentScriptState = state.scriptState;
 
@@ -79,6 +82,11 @@
 
   function onRuntimeMessage(message, sender, sendResponse) {
     if (!isExtensionUsable()) {
+      return false;
+    }
+
+    if (message && message.type == "COPY_TEXT_WITHOUT_SELECTING_COLLECT_TOGGLE") {
+      toggleCollectMode();
       return false;
     }
 
@@ -145,6 +153,18 @@
     return true;
   }
 
+  function toggleCollectMode() {
+    if (state.collect) {
+      const count = state.collect.parts.length;
+      state.collect = null;
+      const items = count === 1 ? t("toast_count_item", "1 item") : t("toast_count_items", "{n} items").replace("{n}", String(count));
+      helpers.showStatusToast(t("collect_mode_off", "Collect mode off ({n})").replace("{n}", items));
+      return;
+    }
+    state.collect = { parts: [] };
+    helpers.showStatusToast(t("collect_mode_on", "Collect mode on: copies are joined together"));
+  }
+
   function attachExtensionListeners() {
     if (state.extensionContextInvalidated) {
       return;
@@ -179,6 +199,8 @@
 
   function attachDomListeners() {
     document.addEventListener("click", events.handleClick, true);
+    document.addEventListener("mousedown", events.handleDoubleClickGesture, true);
+    document.addEventListener("dblclick", events.handleDoubleClickGesture, true);
     document.addEventListener("mousemove", events.handleMouseMove, true);
     document.addEventListener("mouseover", events.handleMouseOver, true);
     document.addEventListener("mouseout", events.handleMouseOut, true);
@@ -193,6 +215,8 @@
 
   function removeDomListeners() {
     document.removeEventListener("click", events.handleClick, true);
+    document.removeEventListener("mousedown", events.handleDoubleClickGesture, true);
+    document.removeEventListener("dblclick", events.handleDoubleClickGesture, true);
     document.removeEventListener("mousemove", events.handleMouseMove, true);
     document.removeEventListener("mouseover", events.handleMouseOver, true);
     document.removeEventListener("mouseout", events.handleMouseOut, true);
@@ -229,6 +253,7 @@
 
     removeExtensionListeners();
     removeDomListeners();
+    copyUnlock.setActive(false);
     helpers.hidePreview();
 
     if (globalThis.__copyTextWithAltClickContentScriptState === state.scriptState) {
@@ -247,6 +272,7 @@
       }
 
       state.settings = utils.mergeSettings(items);
+      copyUnlock.setActive(utils.isExcludedHost(window.location.hostname, state.settings.unlockCopyDomains));
 
       if (isCurrentHostExcluded() || !state.hoverState.previewModifierActive) {
         helpers.hidePreview();

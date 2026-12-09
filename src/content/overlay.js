@@ -123,6 +123,9 @@ function createContentOverlay(context, targeting, extraction) {
 
   // Tells the user what actually landed on the clipboard, e.g. "Table · 3 rows".
   function getCopyToastDetail(details) {
+    if (details && details.label) {
+      return details.label;
+    }
     if (!details || !details.target) {
       return "";
     }

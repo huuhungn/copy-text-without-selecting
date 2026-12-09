@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 
 const {
   triggerShortcutCopy,
+  toggleCollectMode,
   isShortcutCopySuccess,
 } = require("../src/background/shortcut.js");
 
@@ -123,6 +124,31 @@ test("shortcut copy injects the content script before retrying", async function 
     ]);
     assert.equal(result.copied, true);
     assert.equal(result.reason, "copied");
+  } finally {
+    global.chrome = originalChrome;
+  }
+});
+
+test("collect mode toggle goes to the top frame of the active tab only", async function () {
+  const originalChrome = global.chrome;
+  const sent = [];
+  global.chrome = {
+    tabs: {
+      sendMessage: async function (tabId, message, options) {
+        sent.push({ tabId: tabId, message: message, options: options });
+      },
+    },
+  };
+  try {
+    assert.equal(await toggleCollectMode(createShortcutUtils({ events: [] })), true);
+    assert.deepEqual(sent, [{
+      tabId: 7,
+      message: { type: "COPY_TEXT_WITHOUT_SELECTING_COLLECT_TOGGLE" },
+      options: { frameId: 0 },
+    }]);
+    assert.equal(await toggleCollectMode(createShortcutUtils({ events: [], activeTab: null })), false);
+    global.chrome.tabs.sendMessage = async function () { throw new Error("Receiving end does not exist."); };
+    assert.equal(await toggleCollectMode(createShortcutUtils({ events: [] })), false);
   } finally {
     global.chrome = originalChrome;
   }

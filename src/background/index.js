@@ -9,7 +9,7 @@ const {
   reportBackgroundError,
 } = require("./registration.js");
 const { createLocalHistoryController } = require("./local-history.js");
-const { triggerShortcutCopy } = require("./shortcut.js");
+const { triggerShortcutCopy, toggleCollectMode } = require("./shortcut.js");
 
 const CONTENT_SCRIPT_ID = "copy-text-with-alt-click-content";
 
@@ -50,6 +50,12 @@ if (!utils) {
   });
 
   utils.addListenerSafely(chrome.commands.onCommand, function (command) {
+    if (command == "toggle-collect-mode") {
+      toggleCollectMode(utils).catch(function (error) {
+        reportBackgroundError(utils, "Toggling collect mode failed.", error);
+      });
+      return;
+    }
     if (command != "copy-focused-target") {
       return;
     }

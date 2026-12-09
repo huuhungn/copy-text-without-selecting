@@ -41,6 +41,12 @@
         "default": "Alt+Shift+C"
       },
       "description": "Copy hovered or focused target"
+    },
+    "toggle-collect-mode": {
+      "suggested_key": {
+        "default": "Alt+Shift+A"
+      },
+      "description": "Toggle collect mode (join several copies into one)"
     }
   },
   "options_ui": {

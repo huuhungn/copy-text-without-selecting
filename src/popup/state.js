@@ -21,12 +21,14 @@ function createPopupState(context) {
       context.ui.setSiteStatus("unsupported");
       context.elements.toggleSite.disabled = true;
       context.elements.toggleSite.hidden = true;
+      context.elements.unlockRow.hidden = true;
       return;
     }
 
     context.elements.site.textContent = context.currentHostname;
     context.elements.toggleSite.disabled = false;
     context.elements.toggleSite.hidden = false;
+    context.elements.unlockRow.hidden = false;
     await refreshSiteState();
   }
 
@@ -44,6 +46,28 @@ function createPopupState(context) {
     context.elements.toggleSite.textContent = isExcluded
       ? context.ui.t("popup_toggle_include", "Allow this site")
       : context.ui.t("popup_toggle_exclude", "Exclude this site");
+    context.elements.unlockCopy.checked = context.utils.isExcludedHost(context.currentHostname, currentSettings.unlockCopyDomains);
+    // The extension does not run on excluded sites, so unlocking there would do nothing.
+    context.elements.unlockCopy.disabled = isExcluded;
+  }
+
+  async function toggleUnlockCopy() {
+    if (!context.currentHostname) {
+      return;
+    }
+    const currentSettings = context.utils.mergeSettings(await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS));
+    const host = context.currentHostname;
+    const listed = context.utils.isExcludedHost(host, currentSettings.unlockCopyDomains);
+    if (listed !== context.elements.unlockCopy.checked) {
+      // Turning it off also removes a parent domain entry, otherwise the switch could never turn off on a subdomain.
+      currentSettings.unlockCopyDomains = listed
+        ? currentSettings.unlockCopyDomains.filter(function (domain) { return !context.utils.isExcludedHost(host, [domain]); })
+        : context.utils.toggleDomain(currentSettings.unlockCopyDomains, host);
+      await context.utils.safeStorageSet("sync", currentSettings);
+      context.setSettings(currentSettings);
+    }
+    await refreshSiteState();
+    context.ui.showStatus(context.ui.t("save_status_saved", "Saved"));
   }
 
   async function saveSettings() {
@@ -83,6 +107,7 @@ function createPopupState(context) {
     refreshSiteState,
     saveSettings,
     toggleCurrentSite,
+    toggleUnlockCopy,
   };
 }
 

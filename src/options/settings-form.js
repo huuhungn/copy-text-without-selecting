@@ -23,7 +23,8 @@ function createSettingsForm(context) {
       return;
     }
 
-    const settings = context.utils.mergeSettings({
+    const stored = await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS);
+    const settings = context.utils.mergeSettings(Object.assign({}, stored, {
       metaKey: document.getElementById("meta_key").value,
       linkCopyFormat: document.getElementById("link_copy_format").value,
       previewEnabled: document.getElementById("preview_enabled").checked,
@@ -34,7 +35,7 @@ function createSettingsForm(context) {
       uiLanguage: document.getElementById("ui_language").value,
       copyHistoryLimit: document.getElementById("copy_history_limit").value,
       excludedDomains: document.getElementById("excluded_domains_bulk").value,
-    });
+    }));
 
     context.state.settings = settings;
     await context.utils.safeStorageSet("sync", settings);

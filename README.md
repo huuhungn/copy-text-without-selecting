@@ -32,6 +32,9 @@ unpacked Chrome extension. It is not distributed through the Chrome Web Store.
 - Search and filter controls for local copy history
 - Local analytics dashboard for copy, shortcut, block, domain, and selection activity
 - Keyboard shortcut mode for hovered or focused targets
+- Collect mode (`Alt+Shift+A`): join several copies into one clipboard entry
+- Hold the copy modifier and double-click to copy a link that opens the page scrolled to that text, highlighted
+- Per-site copy unlock from the popup for pages that block selecting, right-click, or `Ctrl+C`
 - Safe mode to skip rich-text editors and editable app surfaces
 - Developer smart actions for JSON, SQL, JWT, timestamps, case transforms, and Base64
 
@@ -76,6 +79,9 @@ The clicked text is copied immediately without manual selection in the common ca
 - **Local analytics**: summary cards and top domains, stored locally only
 - **Backup**: exports settings and history to a JSON file and imports it back without duplicating entries
 - **Keyboard shortcut mode**: lets browser shortcuts trigger copy without requiring a click
+- **Collect mode**: press `Alt+Shift+A` (change it in `chrome://extensions/shortcuts`) to start collecting; each copy is added to the clipboard with a blank line between copies, until you press the shortcut again. Collecting ends when the page reloads or navigates, and copies inside iframes are not collected
+- **Link to text**: a double-click with the copy modifier copies a `#:~:text=` link to the clicked text
+- **Unlock copy on this site** (popup): restores text selection, the context menu, and copy keys on the current site; off by default. Editors and form fields keep their own copy behavior, and a block the page sets up before the extension loads can still win
 
 ## Development Target
 
@@ -141,6 +147,7 @@ The repo includes fixture pages and a checklist for manual browser verification:
 - `fixtures/basic-copy.html`
 - `fixtures/editable-surfaces.html`
 - `fixtures/keyboard-shortcut.html`
+- `fixtures/locked-copy.html`
 - `fixtures/selection-copy.html`
 - `fixtures/table-copy.html`
 - `docs/browser-manual-test-checklist.md`

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Locked copy fixture</title>
+  <style>
+    body { -webkit-user-select: none; user-select: none; font: 16px/1.5 sans-serif; padding: 24px; }
+  </style>
+</head>
+<body>
+  <p id="first">First collected paragraph about rivers.</p>
+  <p id="second">Second collected paragraph about mountains.</p>
+  <p id="locked">This sentence is locked by the page so nobody can select or copy it.</p>
+  <script>
+    window.blockedEvents = [];
+    ["contextmenu", "selectstart", "copy"].forEach(function (type) {
+      document.addEventListener(type, function (event) {
+        window.blockedEvents.push(type);
+        event.preventDefault();
+      });
+    });
+  </script>
+</body>
+</html>
