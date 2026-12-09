@@ -91,7 +91,10 @@ var DEFAULT_SETTINGS = {
         popup_site_active: "Đang bật", popup_site_excluded: "Đã loại trừ", popup_site_unsupported: "Không hỗ trợ", popup_site_unknown: "Trang này không thể chạy script",
         popup_toggle_include: "Cho phép website này", popup_toggle_exclude: "Loại trừ website này", popup_history_title: "Lịch sử gần đây", popup_history_empty: "Chưa có mục copy gần đây.",
         clear_history: "Xóa lịch sử", open_options: "Mở cài đặt đầy đủ",
-        toast_copied: "Đã copy!", toast_appended: "Đã copy!", toast_append_fallback: "Đã copy thay thế",
+        popup_more_label: "Thiết lập khác", popup_view_all_history: "Xem toàn bộ lịch sử", history_transform_button: "Biến đổi",
+        toast_copied: "Đã copy!", toast_count_row: "1 dòng", toast_count_rows: "{n} dòng", toast_count_line: "1 dòng", toast_count_lines: "{n} dòng",
+        toast_count_item: "1 mục", toast_count_items: "{n} mục", toast_count_word: "1 từ", toast_count_words: "{n} từ",
+        toast_appended: "Đã copy!", toast_append_fallback: "Đã copy thay thế",
         shortcut_unavailable: "Không có phần tử hover/focus nào để copy.", unsupported_surface_status: "Đã bỏ qua vùng đang chỉnh sửa"
     };
 

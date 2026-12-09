@@ -94,7 +94,7 @@ function createContentOverlay(context, targeting, extraction) {
     context.state.overlayState.warnBadge.style.display = "none";
   }
 
-  function showCopyFeedback(rect, result) {
+  function showCopyFeedback(rect, result, details) {
     const overlayState = getOverlayState();
 
     if (hasRenderableRect(rect)) {
@@ -103,11 +103,48 @@ function createContentOverlay(context, targeting, extraction) {
       restartAnimation(overlayState.feedback, "visible");
     }
 
-    spawnCursorToast(getCopyToastText(result), getToastPageX(rect), getToastPageY(rect));
+    spawnCursorToast(getCopyToastText(result), getToastPageX(rect), getToastPageY(rect), getCopyToastDetail(details));
   }
 
   function getCopyToastText(result) {
     return context.t("toast_copied", "Copied!");
+  }
+
+  function formatCount(count, oneKey, oneFallback, manyKey, manyFallback) {
+    return count === 1
+      ? context.t(oneKey, oneFallback)
+      : context.t(manyKey, manyFallback).replace("{n}", String(count));
+  }
+
+  function countLines(text) {
+    return String(text || "").split("\n").filter(function (line) { return line.trim(); }).length;
+  }
+
+  // Tells the user what actually landed on the clipboard, e.g. "Table · 3 rows".
+  function getCopyToastDetail(details) {
+    if (!details || !details.target) {
+      return "";
+    }
+    const target = details.target;
+    const text = String(details.text || "");
+    switch (target.kind) {
+      case "table":
+        return getTargetTypeLabel(target) + " \u00b7 " + formatCount(countLines(text), "toast_count_row", "1 row", "toast_count_rows", "{n} rows");
+      case "code":
+        return getTargetTypeLabel(target) + " \u00b7 " + formatCount(countLines(text), "toast_count_line", "1 line", "toast_count_lines", "{n} lines");
+      case "list":
+        return getTargetTypeLabel(target) + " \u00b7 " + formatCount(countLines(text), "toast_count_item", "1 item", "toast_count_items", "{n} items");
+      case "link":
+        return getTargetTypeLabel(target) + " \u00b7 " + getCopyFormatLabel(context.utils.normalizeLinkCopyFormat(context.state.settings.linkCopyFormat));
+      case "image":
+      case "control":
+      case "action":
+        return getTargetTypeLabel(target);
+      default: {
+        const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+        return words ? formatCount(words, "toast_count_word", "1 word", "toast_count_words", "{n} words") : "";
+      }
+    }
   }
 
   function getToastPageX(rect) {
@@ -126,14 +163,22 @@ function createContentOverlay(context, targeting, extraction) {
     return rect.top + window.scrollY + Math.min(24, rect.height / 2);
   }
 
-  function spawnCursorToast(label, pageX, pageY) {
+  function spawnCursorToast(label, pageX, pageY, detail) {
     const overlayState = getOverlayState();
     const toast = document.createElement("div");
     toast.className = "cursor-toast";
     toast.textContent = label;
+    if (detail) {
+      const detailNode = document.createElement("span");
+      detailNode.className = "toast-detail";
+      detailNode.textContent = detail;
+      toast.appendChild(detailNode);
+    }
+    toast.style.visibility = "hidden";
+    overlayState.layer.appendChild(toast);
 
-    const toastW = 80;
-    const toastH = 28;
+    const toastW = toast.offsetWidth || 80;
+    const toastH = toast.offsetHeight || 28;
     const margin = 8;
     const clientX = pageX - window.scrollX;
     const clientY = pageY - window.scrollY;
@@ -154,7 +199,7 @@ function createContentOverlay(context, targeting, extraction) {
     toast.style.left = Math.round(finalPageX) + "px";
     toast.style.top = Math.round(finalPageY) + "px";
     toast.style.animationDuration = settings().toastDurationMs + "ms";
-    overlayState.layer.appendChild(toast);
+    toast.style.visibility = "";
     toast.addEventListener("animationend", function () {
       toast.remove();
     }, { once: true });
@@ -312,6 +357,7 @@ function createContentOverlay(context, targeting, extraction) {
       ".feedback.visible { animation: feedbackPulse 1150ms cubic-bezier(0.16, 1, 0.3, 1) forwards; }",
       "@keyframes feedbackPulse { 0% { opacity: 0.96; transform: scale(0.985); } 58% { opacity: 0.7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.02); } }",
       ".cursor-toast { z-index: 100000; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 12px; font-weight: 650; line-height: 1; letter-spacing: 0.01em; color: #ecfeff; white-space: nowrap; padding: 7px 10px; border-radius: 999px; border: 1px solid rgba(125, 211, 252, 0.32); background: linear-gradient(135deg, rgba(15, 23, 42, 0.96), rgba(8, 47, 73, 0.92)); box-shadow: 0 10px 24px rgba(2, 6, 23, 0.28), 0 0 18px rgba(45, 212, 191, 0.24); animation: cursorToastFloat 1250ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }",
+      ".toast-detail { margin-left: 7px; padding-left: 7px; border-left: 1px solid rgba(236, 254, 255, 0.28); font-weight: 500; color: rgba(236, 254, 255, 0.78); }",
       "@keyframes cursorToastFloat { 0% { opacity: 0; transform: translateY(4px); } 12% { opacity: 1; transform: translateY(0); } 100% { opacity: 0; transform: translateY(-28px); } }",
       "@media (prefers-reduced-motion: reduce) { .preview { transition: none; } .feedback.visible { animation-duration: 350ms; } .cursor-toast { animation-duration: 700ms; } }",
     ].join("\n");
@@ -359,6 +405,7 @@ function createContentOverlay(context, targeting, extraction) {
     hidePreview,
     showCopyFeedback,
     getCopyToastText,
+    getCopyToastDetail,
     getToastPageX,
     getToastPageY,
     spawnCursorToast,
