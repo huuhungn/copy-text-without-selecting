@@ -6,7 +6,7 @@
     "message": "Copy operation"
   },
   "meta_key_help": {
-    "message": "Append mode uses Shift together with your chosen copy modifier."
+    "message": "Hold your copy modifier and click to copy page content quickly."
   },
   "excluded_domains_label": {
     "message": "Excluded domains"
@@ -75,7 +75,7 @@
     "message": "Feedback duration"
   },
   "popup_append_hint": {
-    "message": "Append mode stays available with Shift + modifier + Click."
+    "message": "Quick controls for copy behavior, preview safety, and recent history."
   },
   "popup_site_active": {
     "message": "Active"
