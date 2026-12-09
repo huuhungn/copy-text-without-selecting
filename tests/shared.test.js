@@ -43,9 +43,31 @@ test("mergeSettings applies defaults and clamps duration", function () {
       copyHistoryLimit: 20,
       keyboardShortcutEnabled: true,
       linkCopyFormat: "markdown",
-      cleanLinkTracking: true
+      cleanLinkTracking: true,
+      unlockCopyDomains: []
     }
   );
+});
+
+test("buildTextFragmentUrl links to short and long text and keeps the page hash", function () {
+  assert.equal(
+    utils.buildTextFragmentUrl("https://a.test/doc?id=1", "  Hello,  well-known\nworld & more "),
+    "https://a.test/doc?id=1#:~:text=Hello%2C%20well%2Dknown%20world%20%26%20more"
+  );
+  assert.equal(
+    utils.buildTextFragmentUrl("https://a.test/doc#intro", "short"),
+    "https://a.test/doc#intro:~:text=short"
+  );
+  const long = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen";
+  assert.equal(
+    utils.buildTextFragmentUrl("https://a.test/doc", long),
+    "https://a.test/doc#:~:text=one%20two%20three%20four%20five,thirteen%20fourteen%20fifteen%20sixteen%20seventeen"
+  );
+  assert.equal(utils.buildTextFragmentUrl("https://a.test/doc", "   "), "");
+});
+
+test("mergeSettings keeps unlocked sites normalized", function () {
+  assert.deepEqual(utils.mergeSettings({ unlockCopyDomains: ["Example.COM", "bad domain", "example.com"] }).unlockCopyDomains, ["example.com"]);
 });
 
 test("mergeSettings normalizes link copy format non-destructively", function () {

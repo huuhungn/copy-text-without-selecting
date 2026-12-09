@@ -680,6 +680,96 @@ test("removes click-tracking parameters from copied links unless disabled", asyn
   }
 });
 
+// Sends the collect toggle the way the background does: to the top frame only.
+async function toggleCollect(pageUrlPart) {
+  const serviceWorker = await getServiceWorker();
+  return serviceWorker.evaluate(async function (urlPart) {
+    const tabs = await chrome.tabs.query({});
+    const targetTab = tabs.find(function (tab) {
+      return typeof tab.url === "string" && tab.url.includes(urlPart);
+    });
+    return chrome.tabs.sendMessage(targetTab.id, { type: "COPY_TEXT_WITHOUT_SELECTING_COLLECT_TOGGLE" }, { frameId: 0 });
+  }, pageUrlPart);
+}
+
+test("collect mode joins several copies until it is turned off", async function () {
+  const { page } = await openPage("fixtures/locked-copy.html");
+  try {
+    await toggleCollect("/fixtures/locked-copy.html");
+    await altClick(page.locator("#first"));
+    await expect.poll(function () { return readClipboard(page); }).toBe("First collected paragraph about rivers.");
+    await altClick(page.locator("#second"));
+    // Windows stores clipboard line breaks as CRLF.
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); })
+      .toBe("First collected paragraph about rivers.\n\nSecond collected paragraph about mountains.");
+
+    await toggleCollect("/fixtures/locked-copy.html");
+    await altClick(page.locator("#first"));
+    await expect.poll(function () { return readClipboard(page); }).toBe("First collected paragraph about rivers.");
+  } finally {
+    await page.close();
+  }
+});
+
+test("Alt + double-click copies a link that scrolls to the clicked text", async function () {
+  const { page } = await openPage("fixtures/locked-copy.html");
+  try {
+    await page.locator("#second").dblclick({ modifiers: ["Alt"] });
+    const expected = `${baseUrl}/fixtures/locked-copy.html#:~:text=Second%20collected%20paragraph%20about%20mountains.`;
+    await expect.poll(function () { return readClipboard(page); }).toBe(expected);
+    await expect.poll(readHistoryTexts).toContain(expected);
+  } finally {
+    await page.close();
+  }
+});
+
+test("unlocking a site lets the page be selected, right-clicked and copied", async function () {
+  const { page } = await openPage("fixtures/locked-copy.html");
+  const host = new URL(baseUrl).hostname;
+  try {
+    expect(await page.locator("#locked").evaluate(function (node) { return getComputedStyle(node).userSelect; })).toBe("none");
+
+    await updateSyncSettings({ unlockCopyDomains: [host] });
+    await expect.poll(function () {
+      return page.locator("#locked").evaluate(function (node) { return getComputedStyle(node).userSelect; });
+    }).toBe("text");
+    await page.locator("#locked").click({ button: "right" });
+    await page.locator("#locked").dblclick();
+    expect(await page.evaluate(function () { return window.blockedEvents; })).toEqual([]);
+
+    await updateSyncSettings({ unlockCopyDomains: [] });
+    await expect.poll(function () {
+      return page.locator("#locked").evaluate(function (node) { return getComputedStyle(node).userSelect; });
+    }).toBe("none");
+    await page.locator("#locked").click({ button: "right" });
+    expect(await page.evaluate(function () { return window.blockedEvents; })).toContain("contextmenu");
+  } finally {
+    await updateSyncSettings({ unlockCopyDomains: [] });
+    await page.close();
+  }
+});
+
+test("popup unlock switch saves the current site", async function () {
+  const { page } = await openPage("fixtures/locked-copy.html");
+  const host = new URL(baseUrl).hostname;
+  const popup = await openExtensionPage("popup.html");
+  try {
+    // The popup reads the last focused tab, so bring the fixture to front and reload the popup state.
+    await page.bringToFront();
+    await popup.reload();
+    await expect(popup.locator("#unlock_copy_row")).toBeVisible();
+    await expect(popup.locator("#popup_unlock_copy")).not.toBeChecked();
+    await popup.locator("#popup_unlock_copy").check();
+    await waitForSyncSetting("unlockCopyDomains", [host]);
+    await popup.locator("#popup_unlock_copy").uncheck();
+    await waitForSyncSetting("unlockCopyDomains", []);
+  } finally {
+    await updateSyncSettings({ unlockCopyDomains: [] });
+    await popup.close();
+    await page.close();
+  }
+});
+
 test("exports a backup and imports it back after history and settings are cleared", async function () {
   const resetPage = await openExtensionPage("popup.html");
   await resetPage.evaluate(function () {

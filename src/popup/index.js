@@ -16,6 +16,8 @@ const { createPopupHistoryView } = require("./history-view.js");
     site: document.getElementById("current_site"),
     siteStatus: document.getElementById("current_site_status"),
     toggleSite: document.getElementById("toggle_site"),
+    unlockRow: document.getElementById("unlock_copy_row"),
+    unlockCopy: document.getElementById("popup_unlock_copy"),
     metaKey: document.getElementById("popup_meta_key"),
     previewEnabled: document.getElementById("popup_preview_enabled"),
     avoidEditable: document.getElementById("popup_avoid_editable"),
@@ -83,6 +85,11 @@ const { createPopupHistoryView } = require("./history-view.js");
     elements.toggleSite.addEventListener("click", function () {
       context.state.toggleCurrentSite().catch(function (error) {
         reportPopupError("Toggling popup site state failed.", error);
+      });
+    });
+    elements.unlockCopy.addEventListener("change", function () {
+      context.state.toggleUnlockCopy().catch(function (error) {
+        reportPopupError("Toggling copy unlock failed.", error);
       });
     });
     elements.clearHistory.addEventListener("click", function () {

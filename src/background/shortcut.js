@@ -59,11 +59,28 @@ async function triggerShortcutCopy(utils, saveAnalyticsEvent) {
   return { copied: true, reason: "copied" };
 }
 
+// shortcut: collect mode lives in the top frame only, so copies made inside iframes are not collected.
+async function toggleCollectMode(utils) {
+  const tabs = await utils.safeTabsQuery({ active: true, lastFocusedWindow: true });
+  const activeTab = tabs[0];
+  if (!activeTab || !activeTab.id) {
+    return false;
+  }
+  try {
+    await chrome.tabs.sendMessage(activeTab.id, { type: "COPY_TEXT_WITHOUT_SELECTING_COLLECT_TOGGLE" }, { frameId: 0 });
+    return true;
+  } catch (error) {
+    // No content script on this page (excluded site or not yet injected).
+    return false;
+  }
+}
+
 function isShortcutCopySuccess(response) {
   return !!(response && response.ok && response.copied);
 }
 
 module.exports = {
   triggerShortcutCopy,
+  toggleCollectMode,
   isShortcutCopySuccess,
 };

@@ -99,6 +99,8 @@ function createPopupUi(context) {
     setText("popup_duration_label", "Feedback duration");
     setText("copy_history_limit_label", "Saved history items");
     setText("popup_more_label", "More settings");
+    setText("popup_unlock_label", "Unlock copy on this site");
+    setText("popup_unlock_hint", "Allow selecting, right-click and Ctrl+C where the site blocks them.");
     setText("popup_history_title", "Recent copies");
     setText("clear_history", "Clear history");
     setLabel("open_options", "Open full settings");

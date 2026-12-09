@@ -15,14 +15,22 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
       return false;
     }
 
-    const htmlContent = extraction.getHtmlContent(precisionTarget);
     const copyMetadata = extraction.getCopyMetadata(precisionTarget);
     const result = "copied";
-    await copy(text, htmlContent);
+    const collect = context.state.collect;
+    const feedback = { target: precisionTarget, text: text };
+    if (collect) {
+      // Collect mode joins plain text only; mixing several HTML fragments would produce broken markup.
+      collect.parts.push(text);
+      await copy(collect.parts.join("\n\n"), null);
+      feedback.label = context.t("toast_collected", "Collected {n}").replace("{n}", String(collect.parts.length));
+    } else {
+      await copy(text, extraction.getHtmlContent(precisionTarget));
+    }
 
     targeting.resetScopeState();
 
-    overlay.showCopyFeedback(precisionTarget.rect, result, { target: precisionTarget, text: text });
+    overlay.showCopyFeedback(precisionTarget.rect, result, feedback);
     const analyticsEvents = [{
       type: persistence.getAnalyticsTypeForResult(result, source || "click", precisionTarget.kind == "selection"),
       hostname: window.location.hostname,
@@ -39,7 +47,45 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
     return true;
   }
 
-  async function copy(text, htmlContent) {
+  // Copies a link that opens this page scrolled to the clicked text, with the text highlighted.
+  async function copyTextFragmentLink(clickedElement, options) {
+    const precisionTarget = targeting.resolvePrecisionTarget(clickedElement, options);
+    if (!precisionTarget) {
+      return false;
+    }
+    const usesRenderedText = ["table", "code", "list"].indexOf(precisionTarget.kind) !== -1 && precisionTarget.node;
+    const text = usesRenderedText ? precisionTarget.node.innerText : extraction.getText(precisionTarget);
+    const pageUrl = context.state.settings.cleanLinkTracking === false
+      ? window.location.href
+      : context.utils.stripTrackingParams(window.location.href);
+    const link = context.utils.buildTextFragmentUrl(pageUrl, text);
+    if (!link) {
+      return false;
+    }
+
+    await copy(link, null);
+    targeting.resetScopeState();
+    overlay.showCopyFeedback(precisionTarget.rect, "copied", {
+      target: precisionTarget,
+      text: link,
+      label: context.t("toast_fragment_link", "Link to this text"),
+    });
+    await persistence.saveHistory(link, "copied", "click", false, { targetKind: "link" });
+    return true;
+  }
+
+  let pendingWrite = Promise.resolve();
+
+  // Writes run one after another, so a slow rich write cannot land after (and overwrite) a later copy.
+  function copy(text, htmlContent) {
+    const write = pendingWrite.then(function () {
+      return writeClipboard(text, htmlContent);
+    });
+    pendingWrite = write.catch(function () {});
+    return write;
+  }
+
+  async function writeClipboard(text, htmlContent) {
     if (htmlContent && navigator.clipboard && typeof navigator.clipboard.write === "function" && typeof ClipboardItem !== "undefined") {
       try {
         const textBlob = new Blob([text], { type: "text/plain" });
@@ -86,6 +132,7 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
   return {
     copyCommand,
     executePrecisionCopy,
+    copyTextFragmentLink,
     copy,
   };
 }

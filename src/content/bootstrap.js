@@ -1,6 +1,7 @@
 (function () {
   const { createContentHelpers } = require("./helpers.js");
   const { createContentEvents } = require("./events.js");
+  const { createCopyUnlock } = require("./unlock.js");
 
   const previousState = globalThis.__copyTextWithAltClickContentScriptState;
   if (previousState && typeof previousState.dispose === "function") {
@@ -31,6 +32,7 @@
       lastRenderedTarget: null,
     },
     suppressNativeCopyTracking: false,
+    collect: null,
     extensionContextInvalidated: !utils.isExtensionContextValid(),
     disposed: false,
     scriptState: null,
@@ -60,6 +62,7 @@
   const helpers = createContentHelpers(context);
   context.helpers = helpers;
   const events = createContentEvents(context);
+  const copyUnlock = createCopyUnlock({ onNativeCopy: events.handleNativeCopy });
   state.scriptState = { dispose: dispose };
   globalThis.__copyTextWithAltClickContentScriptState = state.scriptState;
 
@@ -79,6 +82,11 @@
 
   function onRuntimeMessage(message, sender, sendResponse) {
     if (!isExtensionUsable()) {
+      return false;
+    }
+
+    if (message && message.type == "COPY_TEXT_WITHOUT_SELECTING_COLLECT_TOGGLE") {
+      toggleCollectMode();
       return false;
     }
 
@@ -143,6 +151,17 @@
       sendResponse({ ok: false, copied: false, reason: "copy-failed" });
     });
     return true;
+  }
+
+  function toggleCollectMode() {
+    if (state.collect) {
+      const count = state.collect.parts.length;
+      state.collect = null;
+      helpers.showStatusToast(t("collect_mode_off", "Collect mode off ({n} items)").replace("{n}", String(count)));
+      return;
+    }
+    state.collect = { parts: [] };
+    helpers.showStatusToast(t("collect_mode_on", "Collect mode on: copies are joined together"));
   }
 
   function attachExtensionListeners() {
@@ -229,6 +248,7 @@
 
     removeExtensionListeners();
     removeDomListeners();
+    copyUnlock.setActive(false);
     helpers.hidePreview();
 
     if (globalThis.__copyTextWithAltClickContentScriptState === state.scriptState) {
@@ -247,6 +267,7 @@
       }
 
       state.settings = utils.mergeSettings(items);
+      copyUnlock.setActive(utils.isExcludedHost(window.location.hostname, state.settings.unlockCopyDomains));
 
       if (isCurrentHostExcluded() || !state.hoverState.previewModifierActive) {
         helpers.hidePreview();

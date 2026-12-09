@@ -32,11 +32,16 @@ function createContentEvents(context) {
     claimCopyGesture(event);
     helpers.syncPointerState(event);
     hoverState.hoveredElement = deepTarget;
-    helpers.copyCommand(deepTarget, "click", {
+    const targetOptions = {
       clientX: event.clientX,
       clientY: event.clientY,
       preferSelection: true,
-    }).catch(function (error) {
+    };
+    // The first click copies the text; the second click of a double-click replaces it with a link to that text.
+    const pendingCopy = event.detail >= 2
+      ? helpers.copyTextFragmentLink(deepTarget, targetOptions)
+      : helpers.copyCommand(deepTarget, "click", targetOptions);
+    pendingCopy.catch(function (error) {
       if (context.handleExtensionContextError(error)) {
         return;
       }
