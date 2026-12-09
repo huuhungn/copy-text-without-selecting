@@ -61,6 +61,12 @@ function createOptionsUi(context) {
     setText("preview_enabled_help", "Hold the copy modifier to preview. Scroll while the outline is visible to expand or contract the target.");
     setText("avoid_editable_label", "Skip editable apps");
     setText("avoid_editable_help", "Avoid contenteditable editors and rich text surfaces where copy gestures might be disruptive.");
+    setText("clean_link_tracking_label", "Clean tracking from links");
+    setText("clean_link_tracking_help", "Remove click-tracking parameters such as utm_source and fbclid from copied links.");
+    setText("backup_title", "Backup");
+    setText("backup_help", "Save settings and copy history to a file, for example before reinstalling the extension.");
+    setText("backup_export_button", "Export backup");
+    setText("backup_import_button", "Import backup");
     setText("keyboard_shortcut_enabled_label", "Keyboard shortcut mode");
     setText("keyboard_shortcut_enabled_help", "Allow the browser shortcut to copy the hovered target or the focused element without clicking.");
     setText("keyboard_shortcut_hint", "You can customize the extension shortcut in chrome://extensions/shortcuts.");

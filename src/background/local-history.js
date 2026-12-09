@@ -27,6 +27,8 @@ function createLocalHistoryController(utils) {
       work = handleClear();
     } else if (message.type === "COPY_TEXT_LOCAL_HISTORY_PIN") {
       work = handlePin(payload);
+    } else if (message.type === "COPY_TEXT_LOCAL_HISTORY_IMPORT") {
+      work = handleImport(payload);
     }
 
     if (!work) {
@@ -158,6 +160,32 @@ function createLocalHistoryController(utils) {
     });
   }
 
+  function handleImport(payload) {
+    if (!Array.isArray(payload.entries)) {
+      return Promise.resolve(badPayload("history entries are required."));
+    }
+
+    return enqueueStorage(async function () {
+      const current = await readHistory();
+      const limit = await readCopyHistoryLimit(payload.limit, current.length);
+      if (!limit) {
+        // History is turned off; never let an import wipe what is already stored.
+        return { ok: true, payload: { local: { ok: true, added: 0, count: current.length } } };
+      }
+      const merged = utils.mergeImportedHistory(current, payload.entries, limit);
+      const history = trimHistoryToStorageBudget(merged.history);
+      // Count only imported entries that survived the limit and storage budget.
+      const keptIds = new Set(history.map(function (entry) { return entry.id; }));
+      const added = merged.addedIds.filter(function (id) { return keptIds.has(id); }).length;
+      return mutationResponse(
+        await writeHistory(history),
+        { added: added, count: history.length },
+        "HISTORY_IMPORT_FAILED",
+        "Failed to import local history."
+      );
+    });
+  }
+
   async function readCopyHistoryLimit(value, currentLength) {
     if (value !== undefined && value !== null && value !== "") {
       return utils.normalizeCopyHistoryLimit(value);
@@ -208,7 +236,12 @@ function createLocalHistoryController(utils) {
 function trimHistoryToStorageBudget(history) {
   const result = Array.isArray(history) ? history.slice() : [];
   const maxBytes = 4 * 1024 * 1024;
-  let serializedBytes = new TextEncoder().encode(JSON.stringify(result)).length;
+  const encoder = new TextEncoder();
+  // Size each entry once so large imports stay linear; total matches JSON.stringify(result).
+  const sizes = result.map(function (entry) {
+    return encoder.encode(JSON.stringify(entry)).length;
+  });
+  let serializedBytes = 2 + sizes.reduce(function (sum, size) { return sum + size; }, 0) + Math.max(0, result.length - 1);
   while (serializedBytes > maxBytes && result.length > 1) {
     let indexToRemove = result.length - 1;
     for (let index = result.length - 1; index >= 0; index -= 1) {
@@ -217,8 +250,9 @@ function trimHistoryToStorageBudget(history) {
         break;
       }
     }
+    serializedBytes -= sizes[indexToRemove] + 1;
     result.splice(indexToRemove, 1);
-    serializedBytes = new TextEncoder().encode(JSON.stringify(result)).length;
+    sizes.splice(indexToRemove, 1);
   }
   return result;
 }

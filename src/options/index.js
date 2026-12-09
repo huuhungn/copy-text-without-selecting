@@ -5,6 +5,7 @@
   const { createDomainsController } = require("./domains.js");
   const { createAnalyticsView } = require("./analytics-view.js");
   const { createOptionsHistoryView } = require("./history-view.js");
+  const { createOptionsBackup } = require("./backup.js");
 
   const utils = globalThis.CopyTextUtils;
   if (!utils) {
@@ -55,6 +56,7 @@
   context.domains = createDomainsController(context);
   context.settingsForm = createSettingsForm(context);
   context.history = createOptionsHistoryView(context);
+  context.backup = createOptionsBackup(context);
 
   document.addEventListener("DOMContentLoaded", initializeOptions);
 
@@ -102,6 +104,29 @@
     document.getElementById("avoid_editable").addEventListener("change", function () {
       context.settingsForm.saveOptions().catch(function (error) {
         reportOptionsError("Saving options failed.", error);
+      });
+    });
+    document.getElementById("clean_link_tracking").addEventListener("change", function () {
+      context.settingsForm.saveOptions().catch(function (error) {
+        reportOptionsError("Saving options failed.", error);
+      });
+    });
+    document.getElementById("backup_export_button").addEventListener("click", function () {
+      context.backup.exportBackup().catch(function (error) {
+        reportOptionsError("Exporting the backup failed.", error);
+        context.ui.showStatus(context.ui.t("backup_export_failed", "Export failed"));
+      });
+    });
+    const importInput = document.getElementById("backup_import_input");
+    document.getElementById("backup_import_button").addEventListener("click", function () {
+      importInput.click();
+    });
+    importInput.addEventListener("change", function () {
+      const file = importInput.files && importInput.files[0];
+      importInput.value = "";
+      context.backup.importBackup(file).catch(function (error) {
+        reportOptionsError("Importing the backup failed.", error);
+        context.ui.showStatus(context.ui.t("backup_import_failed", "Import failed"));
       });
     });
     document.getElementById("keyboard_shortcut_enabled").addEventListener("change", function () {
