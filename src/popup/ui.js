@@ -79,10 +79,17 @@ function createPopupUi(context) {
     }
   }
 
+  function setLabel(id, fallback) {
+    const element = document.getElementById(id);
+    if (element) {
+      const label = t(id, fallback);
+      element.setAttribute("aria-label", label);
+      element.title = label;
+    }
+  }
+
   function applyMessages() {
-    setText("popup_eyebrow", "Quick controls");
     setText("popup_title", "Copy text with Alt-Click");
-    setText("popup_subtitle", "Tweak the current site and the most-used interaction settings without opening the full options page.");
     setText("popup_site_label", "Current site");
     setText("popup_modifier_label", "Copy modifier");
     setText("popup_preview_label", "Hover preview");
@@ -91,17 +98,19 @@ function createPopupUi(context) {
     setText("popup_safe_hint", "Avoid copying inside contenteditable editors and rich text surfaces.");
     setText("popup_duration_label", "Feedback duration");
     setText("copy_history_limit_label", "Saved history items");
-    setText("popup_append_hint", "Quick controls for copy behavior, preview safety, and recent history.");
+    setText("popup_more_label", "More settings");
     setText("popup_history_title", "Recent copies");
     setText("clear_history", "Clear history");
-    setText("open_options", "Open full settings");
+    setLabel("open_options", "Open full settings");
   }
 
   function showStatus(message) {
-    context.elements.status.textContent = message;
+    const status = context.elements.status;
+    status.textContent = message;
+    status.classList.add("visible");
     clearTimeout(showStatus.timerId);
     showStatus.timerId = setTimeout(function () {
-      context.elements.status.textContent = "";
+      status.classList.remove("visible");
     }, 1600);
   }
 

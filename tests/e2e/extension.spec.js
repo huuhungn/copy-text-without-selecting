@@ -1199,6 +1199,7 @@ test("saves popup and link format settings with excluded domains roundtrip", asy
   const popupPage = await openExtensionPage("popup.html");
   await expect(popupPage.locator("#open_companion")).toHaveCount(0);
   await popupPage.selectOption("#popup_meta_key", "Ctrl");
+  await popupPage.locator("#popup_more_label").click();
   await popupPage.locator("#popup_copy_history_limit").fill("7");
   await popupPage.locator("#popup_preview_enabled").uncheck();
   await expect(popupPage.locator("#popup_status")).toHaveText("Saved");

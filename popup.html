@@ -9,13 +9,17 @@
 </head>
 <body>
     <div class="panel">
-        <section class="hero">
-            <div class="eyebrow" id="popup_eyebrow">Quick controls</div>
-            <div class="title" id="popup_title">Copy text with Alt-Click</div>
-            <div class="subtitle" id="popup_subtitle">Tweak the current site and the most-used interaction settings without opening the full options page.</div>
-        </section>
+        <header class="header">
+            <div class="brand">
+                <img class="brand-icon" src="icons/icon-32.png" width="20" height="20" alt="">
+                <h1 class="title" id="popup_title">Copy text with Alt-Click</h1>
+            </div>
+            <button class="icon-button" id="open_options" type="button" aria-label="Open full extension settings" title="Open full settings">
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 8.9 4.6 1.7 1.7 0 0 0 9.93 3.04V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87 1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03Z"/></svg>
+            </button>
+        </header>
 
-        <section class="card">
+        <section class="card site-card">
             <div class="row">
                 <div class="stack">
                     <div class="label" id="popup_site_label">Current site</div>
@@ -23,7 +27,7 @@
                 </div>
                 <span class="badge unsupported" id="current_site_status">Unsupported</span>
             </div>
-            <button class="button primary" id="toggle_site" type="button" disabled aria-label="Toggle copy for current site">Toggle site</button>
+            <button class="button secondary" id="toggle_site" type="button" disabled aria-label="Toggle copy for current site">Toggle site</button>
         </section>
 
         <section class="card">
@@ -41,45 +45,46 @@
             </div>
 
             <label class="toggle">
-                <input type="checkbox" id="popup_preview_enabled">
                 <span class="stack">
                     <span class="label" id="popup_preview_label">Hover preview</span>
                     <span class="hint" id="popup_preview_hint">Hold the copy modifier to preview; scroll to change scope.</span>
                 </span>
+                <input class="switch" type="checkbox" role="switch" id="popup_preview_enabled">
             </label>
 
             <label class="toggle">
-                <input type="checkbox" id="popup_avoid_editable">
                 <span class="stack">
                     <span class="label" id="popup_safe_label">Skip editable apps</span>
                     <span class="hint" id="popup_safe_hint">Avoid copying inside contenteditable editors and rich text surfaces.</span>
                 </span>
+                <input class="switch" type="checkbox" role="switch" id="popup_avoid_editable">
             </label>
 
-            <div class="stack">
-                <label class="label" id="popup_duration_label" for="popup_toast_duration">Feedback duration</label>
-                <input class="control" id="popup_toast_duration" type="number" min="300" max="8000" step="100" />
-            </div>
-
-            <div class="stack">
-                <label class="label" id="copy_history_limit_label" for="popup_copy_history_limit">Saved history items</label>
-                <input class="control" id="popup_copy_history_limit" type="number" min="0" max="9999" step="1" />
-                <div class="hint" id="popup_append_hint">Quick controls for copy behavior, preview safety, and recent history.</div>
-            </div>
+            <details class="more" id="popup_more">
+                <summary class="more-summary" id="popup_more_label">More settings</summary>
+                <div class="more-body">
+                    <div class="stack">
+                        <label class="label" id="popup_duration_label" for="popup_toast_duration">Feedback duration</label>
+                        <input class="control" id="popup_toast_duration" type="number" min="300" max="8000" step="100" />
+                    </div>
+                    <div class="stack">
+                        <label class="label" id="copy_history_limit_label" for="popup_copy_history_limit">Saved history items</label>
+                        <input class="control" id="popup_copy_history_limit" type="number" min="0" max="9999" step="1" />
+                    </div>
+                </div>
+            </details>
         </section>
 
         <section class="card">
             <div class="row">
-                <div class="label" id="popup_history_title">Recent copies</div>
-                <button class="button secondary small" id="clear_history" type="button" aria-label="Clear copy history">Clear history</button>
+                <h2 class="label" id="popup_history_title">Recent copies</h2>
+                <button class="button ghost small" id="clear_history" type="button" aria-label="Clear copy history">Clear history</button>
             </div>
             <div class="history-list" id="history_list" role="list" aria-label="Recent copy history"></div>
+            <button class="button ghost small view-all" id="view_all_history" type="button" hidden>View all history</button>
         </section>
 
-        <div class="footer">
-            <button class="button secondary" id="open_options" type="button" aria-label="Open full extension settings">Open full settings</button>
-            <span class="status" id="popup_status"></span>
-        </div>
+        <div class="status" id="popup_status" role="status" aria-live="polite"></div>
     </div>
 
     <script src="shared.js"></script>
