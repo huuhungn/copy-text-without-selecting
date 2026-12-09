@@ -7,7 +7,8 @@ var DEFAULT_SETTINGS = {
         uiLanguage: "auto",
         copyHistoryLimit: 20,
         keyboardShortcutEnabled: true,
-        linkCopyFormat: "markdown"
+        linkCopyFormat: "markdown",
+        cleanLinkTracking: true
     };
     var VI_RUNTIME_OVERRIDES = {
         meta_key_help: "Giữ phím copy rồi click để copy nhanh nội dung trên trang.",
@@ -90,6 +91,12 @@ var DEFAULT_SETTINGS = {
         popup_site_active: "Đang bật", popup_site_excluded: "Đã loại trừ", popup_site_unsupported: "Không hỗ trợ", popup_site_unknown: "Trang này không thể chạy script",
         popup_toggle_include: "Cho phép website này", popup_toggle_exclude: "Loại trừ website này", popup_history_title: "Lịch sử gần đây", popup_history_empty: "Chưa có mục copy gần đây.",
         clear_history: "Xóa lịch sử", open_options: "Mở cài đặt đầy đủ",
+        clean_link_tracking_label: "Làm sạch link", clean_link_tracking_help: "Bỏ các tham số theo dõi như utm_source, fbclid khỏi link được copy.",
+        backup_title: "Sao lưu", backup_help: "Lưu cài đặt và lịch sử copy ra file, ví dụ trước khi cài lại extension.",
+        backup_export_button: "Xuất bản sao lưu", backup_import_button: "Nhập bản sao lưu", backup_exported: "Đã xuất bản sao lưu",
+        backup_imported: "Đã nhập bản sao lưu", backup_invalid: "File này không phải bản sao lưu hợp lệ.",
+        backup_import_confirm: "Nhập sẽ thay cài đặt hiện tại và thêm các mục lịch sử chưa có. Tiếp tục?",
+        toast_copy_failed: "Copy thất bại",
         popup_more_label: "Thiết lập khác", popup_view_all_history: "Xem toàn bộ lịch sử", history_transform_button: "Biến đổi",
         toast_copied: "Đã copy!", toast_count_row: "1 dòng", toast_count_rows: "{n} dòng", toast_count_line: "1 dòng", toast_count_lines: "{n} dòng",
         toast_count_item: "1 mục", toast_count_items: "{n} mục", toast_count_word: "1 từ", toast_count_words: "{n} từ",
@@ -148,8 +155,48 @@ var DEFAULT_SETTINGS = {
             uiLanguage: normalizeUiLanguage(input.uiLanguage),
             copyHistoryLimit: normalizeCopyHistoryLimit(input.copyHistoryLimit),
             keyboardShortcutEnabled: input.keyboardShortcutEnabled !== false,
-            linkCopyFormat: normalizeLinkCopyFormat(input.linkCopyFormat)
+            linkCopyFormat: normalizeLinkCopyFormat(input.linkCopyFormat),
+            cleanLinkTracking: input.cleanLinkTracking !== false
         };
+    }
+
+    // Click-tracking parameters that never change which page a link opens.
+    var TRACKING_PARAMS = [
+        "fbclid", "gclid", "dclid", "gbraid", "wbraid", "gad_source", "msclkid", "yclid", "twclid", "ttclid",
+        "igshid", "igsh", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "mkt_tok", "li_fat_id", "srsltid",
+        "oly_anon_id", "oly_enc_id", "vero_id", "rb_clickid", "_gl"
+    ];
+    var HOST_TRACKING_PARAMS = [
+        { hosts: ["youtube.com", "youtu.be", "spotify.com"], params: ["si", "feature", "pp"] },
+        { hosts: ["twitter.com", "x.com"], params: ["ref_src", "ref_url", "s", "t"] }
+    ];
+
+    function isTrackingParam(name, hostname) {
+        var key = String(name || "").toLowerCase();
+        if (key.indexOf("utm_") === 0 || TRACKING_PARAMS.indexOf(key) !== -1) return true;
+        var host = String(hostname || "").toLowerCase();
+        return HOST_TRACKING_PARAMS.some(function (rule) {
+            return rule.params.indexOf(key) !== -1 && rule.hosts.some(function (domain) {
+                return host === domain || host.endsWith("." + domain);
+            });
+        });
+    }
+
+    function stripTrackingParams(href) {
+        var url;
+        try {
+            url = new URL(String(href || ""));
+        } catch (error) {
+            return String(href || "");
+        }
+        if (url.protocol !== "http:" && url.protocol !== "https:") return String(href);
+        var names = [];
+        url.searchParams.forEach(function (value, name) {
+            if (isTrackingParam(name, url.hostname) && names.indexOf(name) === -1) names.push(name);
+        });
+        if (!names.length) return String(href);
+        names.forEach(function (name) { url.searchParams.delete(name); });
+        return url.toString().replace(/\?(?=#|$)/, "");
     }
 
     function isExcludedHost(hostname, excludedDomains) {
@@ -662,6 +709,55 @@ var DEFAULT_SETTINGS = {
         });
     }
 
+    // Imported entries never replace an existing copy of the same text; newest first, pinned kept.
+    function mergeImportedHistory(currentEntries, importedEntries, limit) {
+        var current = (Array.isArray(currentEntries) ? currentEntries : []).map(normalizeHistoryEntry).filter(Boolean);
+        var seenTexts = new Set(current.map(function (entry) { return entry.text; }));
+        var seenIds = new Set(current.map(function (entry) { return entry.id; }));
+        var added = [];
+        (Array.isArray(importedEntries) ? importedEntries : []).forEach(function (raw) {
+            var entry = normalizeHistoryEntry(raw);
+            if (!entry || seenTexts.has(entry.text)) return;
+            if (seenIds.has(entry.id)) entry.id = entry.id + "-imported";
+            seenTexts.add(entry.text);
+            seenIds.add(entry.id);
+            added.push(entry);
+        });
+        var merged = current.concat(added).sort(function (a, b) {
+            return Number(b.createdAt || 0) - Number(a.createdAt || 0);
+        });
+        var maxItems = normalizeCopyHistoryLimit(limit === undefined || limit === null || limit === "" ? DEFAULT_COPY_HISTORY_LIMIT : limit);
+        return { history: trimHistoryEntries(merged, maxItems), added: added.length };
+    }
+
+    var BACKUP_FORMAT = "copy-text-without-selecting-backup";
+
+    function buildBackup(settings, history, exportedAt) {
+        return {
+            format: BACKUP_FORMAT,
+            version: 1,
+            exportedAt: new Date(exportedAt || Date.now()).toISOString(),
+            settings: mergeSettings(settings),
+            history: (Array.isArray(history) ? history : []).map(normalizeHistoryEntry).filter(Boolean)
+        };
+    }
+
+    function parseBackup(json) {
+        var data;
+        try {
+            data = typeof json === "string" ? JSON.parse(json) : json;
+        } catch (error) {
+            throw new Error("The file is not valid JSON.");
+        }
+        if (!data || data.format !== BACKUP_FORMAT || data.version !== 1) {
+            throw new Error("The file is not a Copy Text Without Selecting backup.");
+        }
+        return {
+            settings: data.settings && typeof data.settings === "object" ? mergeSettings(data.settings) : null,
+            history: Array.isArray(data.history) ? data.history.map(normalizeHistoryEntry).filter(Boolean) : []
+        };
+    }
+
     function deleteHistoryEntries(entries, ids) {
         var idSet = new Set(Array.isArray(ids) ? ids : [ids]);
         return (Array.isArray(entries) ? entries : []).map(normalizeHistoryEntry).filter(function (entry) {
@@ -983,6 +1079,10 @@ module.exports = {
     normalizeLinkCopyFormat: normalizeLinkCopyFormat,
     normalizeCopyHistoryLimit: normalizeCopyHistoryLimit,
     mergeSettings: mergeSettings,
+    stripTrackingParams: stripTrackingParams,
+    mergeImportedHistory: mergeImportedHistory,
+    buildBackup: buildBackup,
+    parseBackup: parseBackup,
     isExcludedHost: isExcludedHost,
     buildExcludeMatches: buildExcludeMatches,
     getCopyMode: getCopyMode,

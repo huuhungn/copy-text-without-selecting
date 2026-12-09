@@ -42,7 +42,8 @@ test("mergeSettings applies defaults and clamps duration", function () {
       uiLanguage: "auto",
       copyHistoryLimit: 20,
       keyboardShortcutEnabled: true,
-      linkCopyFormat: "markdown"
+      linkCopyFormat: "markdown",
+      cleanLinkTracking: true
     }
   );
 });
@@ -450,4 +451,56 @@ test("safeStorage wrappers return fallbacks when context is unavailable", async 
   assert.equal(await utils.safeOpenOptionsPage(), false);
 
   global.chrome = originalChrome;
+});
+
+test("stripTrackingParams removes click trackers but keeps meaningful query and hash", function () {
+  assert.equal(
+    utils.stripTrackingParams("https://example.com/a?id=7&utm_source=news&UTM_Medium=x&fbclid=abc#part"),
+    "https://example.com/a?id=7#part"
+  );
+  assert.equal(utils.stripTrackingParams("https://example.com/a?gclid=1"), "https://example.com/a");
+  assert.equal(utils.stripTrackingParams("https://youtu.be/abc?si=xyz&t=42"), "https://youtu.be/abc?t=42");
+  assert.equal(utils.stripTrackingParams("https://x.com/u/status/1?s=20&t=k"), "https://x.com/u/status/1");
+  assert.equal(utils.stripTrackingParams("https://example.com/?s=search&t=5"), "https://example.com/?s=search&t=5");
+  assert.equal(utils.stripTrackingParams("https://example.com/plain?q=a%20b"), "https://example.com/plain?q=a%20b");
+  assert.equal(utils.stripTrackingParams("mailto:a@b.test?utm_source=x"), "mailto:a@b.test?utm_source=x");
+  assert.equal(utils.stripTrackingParams("not a url"), "not a url");
+});
+
+test("mergeSettings keeps link tracking cleanup on unless explicitly disabled", function () {
+  assert.equal(utils.mergeSettings({}).cleanLinkTracking, true);
+  assert.equal(utils.mergeSettings({ cleanLinkTracking: false }).cleanLinkTracking, false);
+});
+
+test("backup roundtrip restores settings and history", function () {
+  const backup = utils.buildBackup(
+    { metaKey: "Ctrl", cleanLinkTracking: false },
+    [{ id: "1", text: "hello", createdAt: 5 }],
+    Date.UTC(2026, 0, 1)
+  );
+  assert.equal(backup.exportedAt, "2026-01-01T00:00:00.000Z");
+  const parsed = utils.parseBackup(JSON.stringify(backup));
+  assert.equal(parsed.settings.metaKey, "Ctrl");
+  assert.equal(parsed.settings.cleanLinkTracking, false);
+  assert.equal(parsed.history.length, 1);
+  assert.equal(parsed.history[0].text, "hello");
+});
+
+test("parseBackup rejects files that are not backups", function () {
+  assert.throws(function () { utils.parseBackup("{"); }, /not valid JSON/);
+  assert.throws(function () { utils.parseBackup({ format: "other", version: 1 }); }, /not a Copy Text Without Selecting backup/);
+  assert.throws(function () { utils.parseBackup(null); }, /not a Copy Text Without Selecting backup/);
+});
+
+test("mergeImportedHistory skips duplicate text, orders newest first and respects the limit", function () {
+  const current = [{ id: "a", text: "same", createdAt: 10 }, { id: "b", text: "keep", createdAt: 30 }];
+  const imported = [
+    { id: "a", text: "new one", createdAt: 20 },
+    { id: "c", text: "same", createdAt: 99 },
+    { id: "d", text: "oldest", createdAt: 1 },
+  ];
+  const result = utils.mergeImportedHistory(current, imported, 3);
+  assert.equal(result.added, 2);
+  assert.deepEqual(result.history.map(function (entry) { return entry.text; }), ["keep", "new one", "same"]);
+  assert.equal(result.history[1].id, "a-imported");
 });
