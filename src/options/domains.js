@@ -24,19 +24,31 @@ function createDomainsController(context) {
     context.ui.showStatus(context.ui.t("save_status_saved", "Saved"));
   }
 
+  // Renders both domain lists on the Sites tab; the name stays for its existing callers.
   async function renderExcludedDomains() {
-    const list = document.getElementById("excluded_domains_list");
+    renderDomainList("excluded_domains_list", "excludedDomains", context.ui.t("excluded_domains_empty", "No excluded domains yet."), function () {
+      document.getElementById("excluded_domains_bulk").value = context.state.settings.excludedDomains.join("\n");
+    });
+    renderDomainList("unlocked_domains_list", "unlockCopyDomains", context.ui.t("unlocked_domains_empty", "No unlocked sites."), function () {});
+  }
+
+  function renderDomainList(listId, settingKey, emptyText, afterRemove) {
+    const list = document.getElementById(listId);
+    if (!list) {
+      return;
+    }
     list.textContent = "";
 
-    if (!context.state.settings.excludedDomains.length) {
+    const domains = context.state.settings[settingKey] || [];
+    if (!domains.length) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
-      empty.textContent = context.ui.t("excluded_domains_empty", "No excluded domains yet.");
+      empty.textContent = emptyText;
       list.appendChild(empty);
       return;
     }
 
-    context.state.settings.excludedDomains.forEach(function (domain) {
+    domains.forEach(function (domain) {
       const item = document.createElement("div");
       item.className = "domain-item";
 
@@ -51,10 +63,14 @@ function createDomainsController(context) {
       remove.className = "secondary-button";
       remove.type = "button";
       remove.textContent = context.ui.t("domain_remove_button", "Remove");
+      remove.setAttribute("aria-label", remove.textContent + " " + domain);
       remove.addEventListener("click", async function () {
-        context.state.settings.excludedDomains = context.utils.toggleDomain(context.state.settings.excludedDomains, domain);
-        document.getElementById("excluded_domains_bulk").value = context.state.settings.excludedDomains.join("\n");
-        await context.utils.safeStorageSet("sync", context.state.settings);
+        // Read storage again so a change made meanwhile in the popup is not overwritten.
+        const stored = context.utils.mergeSettings(await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS));
+        const next = stored[settingKey].filter(function (item) { return item !== domain; });
+        context.state.settings[settingKey] = next;
+        afterRemove();
+        await context.utils.safeStorageSet("sync", { [settingKey]: next });
         await renderExcludedDomains();
         context.ui.showStatus(context.ui.t("save_status_saved", "Saved"));
       });

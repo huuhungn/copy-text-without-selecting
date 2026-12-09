@@ -32,7 +32,8 @@
       lastRenderedTarget: null,
     },
     suppressNativeCopyTracking: false,
-    collect: null,
+    // A re-injected script (after a settings change) keeps collecting where the old one stopped.
+    collect: previousState && typeof previousState.getCollect === "function" ? previousState.getCollect() : null,
     extensionContextInvalidated: !utils.isExtensionContextValid(),
     disposed: false,
     scriptState: null,
@@ -63,7 +64,10 @@
   context.helpers = helpers;
   const events = createContentEvents(context);
   const copyUnlock = createCopyUnlock({ onNativeCopy: events.handleNativeCopy, isUsable: isExtensionUsable });
-  state.scriptState = { dispose: dispose };
+  state.scriptState = { dispose: dispose, getCollect: function () { return state.collect; } };
+  if (state.collect) {
+    state.collect.onChange = reportCollectBadge;
+  }
   globalThis.__copyTextWithAltClickContentScriptState = state.scriptState;
 
   updateSettings();
@@ -153,15 +157,45 @@
     return true;
   }
 
+  // The toolbar badge shows how many copies are collected in this tab; it is cleared when collecting stops or the page goes away.
+  function sendCollectBadge(count) {
+    if (!isExtensionUsable()) {
+      return;
+    }
+    try {
+      chrome.runtime.sendMessage({ type: "COPY_TEXT_WITHOUT_SELECTING_COLLECT_BADGE", count: count }).catch(function () {});
+    } catch (error) {
+      handleExtensionContextError(error);
+    }
+  }
+
+  function reportCollectBadge() {
+    sendCollectBadge(state.collect ? state.collect.parts.length : null);
+  }
+
+  function onPageHide() {
+    if (state.collect) {
+      sendCollectBadge(null);
+    }
+  }
+
+  function onPageShow(event) {
+    if (event.persisted && state.collect) {
+      reportCollectBadge();
+    }
+  }
+
   function toggleCollectMode() {
     if (state.collect) {
       const count = state.collect.parts.length;
       state.collect = null;
       const items = count === 1 ? t("toast_count_item", "1 item") : t("toast_count_items", "{n} items").replace("{n}", String(count));
       helpers.showStatusToast(t("collect_mode_off", "Collect mode off ({n})").replace("{n}", items));
+      reportCollectBadge();
       return;
     }
-    state.collect = { parts: [] };
+    state.collect = { parts: [], onChange: reportCollectBadge };
+    reportCollectBadge();
     helpers.showStatusToast(t("collect_mode_on", "Collect mode on: copies are joined together"));
   }
 
@@ -211,6 +245,8 @@
     document.addEventListener("scroll", events.handleViewportChange, true);
     document.addEventListener("visibilitychange", events.handleVisibilityChange, true);
     window.addEventListener("resize", events.handleViewportChange);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
   }
 
   function removeDomListeners() {
@@ -227,6 +263,8 @@
     document.removeEventListener("scroll", events.handleViewportChange, true);
     document.removeEventListener("visibilitychange", events.handleVisibilityChange, true);
     window.removeEventListener("resize", events.handleViewportChange);
+    window.removeEventListener("pagehide", onPageHide);
+    window.removeEventListener("pageshow", onPageShow);
   }
 
   function handleExtensionContextError(error) {

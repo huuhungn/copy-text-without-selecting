@@ -596,3 +596,21 @@ test("copy unlock leaves editors and form fields alone and only shields copy key
   assert.equal(isCopyKeystroke({ ctrlKey: true, key: "v" }), false);
   assert.equal(isCopyKeystroke({ key: "c" }), false);
 });
+
+test("buildTextFragmentUrl adds prefix and suffix context only to a single short term", function () {
+  assert.equal(
+    utils.buildTextFragmentUrl("https://a.test/p", ["Read more"], { prefix: "Intro to the second-half section", suffix: "Next part follows" }),
+    "https://a.test/p#:~:text=Intro%20to%20the%20second%2Dhalf%20section-,Read%20more,-Next%20part%20follows"
+  );
+  assert.equal(
+    utils.buildTextFragmentUrl("https://a.test/p", ["First block", "Last block"], { prefix: "x", suffix: "y" }),
+    "https://a.test/p#:~:text=First%20block,Last%20block"
+  );
+});
+
+test("buildTextFragmentUrl leaves out context that would be cut mid-word", function () {
+  assert.equal(
+    utils.buildTextFragmentUrl("https://a.test/p", ["Read more"], { prefix: "https://example.com/a/very/long/path", suffix: "Next" }),
+    "https://a.test/p#:~:text=Read%20more,-Next"
+  );
+});

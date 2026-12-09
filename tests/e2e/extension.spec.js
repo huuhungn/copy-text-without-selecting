@@ -241,6 +241,10 @@ async function readClipboard(page) {
   });
 }
 
+async function clearClipboard(page) {
+  await page.evaluate(function () { return navigator.clipboard.writeText(""); });
+}
+
 async function readClipboardHtml(page) {
   return page.evaluate(async function () {
     const items = await navigator.clipboard.read();
@@ -758,6 +762,111 @@ test("Alt + double-click while collecting replaces the collected paragraph with 
   } finally {
     await toggleCollect("/fixtures/locked-copy.html");
     await page.close();
+  }
+});
+
+test("Alt + double-click on repeated text adds context so the link opens the clicked copy", async function () {
+  const { page } = await openPage("fixtures/repeated-text.html");
+  try {
+    await page.locator("#repeat-second").scrollIntoViewIfNeeded();
+    await page.locator("#repeat-second").dblclick({ modifiers: ["Alt"] });
+    const expected = `${baseUrl}/fixtures/repeated-text.html#:~:text=Section%20Beta-,Read%20the%20full%20report,-Beta%20closing%20note.`;
+    await expect.poll(function () { return readClipboard(page); }).toBe(expected);
+
+    // Chrome scrolls to the matched text; the second copy sits far below the first.
+    const reader = await context.newPage();
+    try {
+      await reader.goto(expected);
+      await expect.poll(function () { return reader.evaluate(function () { return window.scrollY; }); }).toBeGreaterThan(1000);
+    } finally {
+      await reader.close();
+    }
+
+    // The first copy needs no context.
+    await page.locator("#repeat-first").scrollIntoViewIfNeeded();
+    await page.locator("#repeat-first").dblclick({ modifiers: ["Alt"] });
+    await expect.poll(function () { return readClipboard(page); }).toBe(`${baseUrl}/fixtures/repeated-text.html#:~:text=Read%20the%20full%20report`);
+  } finally {
+    await page.close();
+  }
+});
+
+test("links to repeated text open the clicked copy next to spans, line breaks, hidden text and other letter case", async function () {
+  const { page } = await openPage("fixtures/repeated-text.html");
+  try {
+    for (const id of ["repeat-spans", "repeat-br", "repeat-hidden", "repeat-cased"]) {
+      await page.locator(`#${id}`).scrollIntoViewIfNeeded();
+      await clearClipboard(page);
+      await page.locator(`#${id}`).dblclick({ modifiers: ["Alt"] });
+      await expect.poll(function () { return readClipboard(page); }).toContain("#:~:text=");
+      const link = await readClipboard(page);
+      expect(link, id).toContain("-,");
+
+      const reader = await context.newPage();
+      try {
+        await reader.goto(link);
+        await expect.poll(function () {
+          return reader.evaluate(function (targetId) {
+            const top = document.getElementById(targetId).getBoundingClientRect().top;
+            return top >= 0 && top < window.innerHeight;
+          }, id);
+        }, { message: `${id}: ${link}` }).toBe(true);
+      } finally {
+        await reader.close();
+      }
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test("collect mode shows the collected count on the toolbar badge", async function () {
+  const { page } = await openPage("fixtures/locked-copy.html");
+  const serviceWorker = await getServiceWorker();
+  async function readBadge() {
+    return serviceWorker.evaluate(async function (urlPart) {
+      const tabs = await chrome.tabs.query({});
+      const tab = tabs.find(function (candidate) { return typeof candidate.url === "string" && candidate.url.includes(urlPart); });
+      return chrome.action.getBadgeText({ tabId: tab.id });
+    }, "/fixtures/locked-copy.html");
+  }
+  try {
+    await toggleCollect("/fixtures/locked-copy.html");
+    await expect.poll(readBadge).toBe("0");
+    await altClick(page.locator("#first"));
+    await altClick(page.locator("#second"));
+    await expect.poll(readBadge).toBe("2");
+    await toggleCollect("/fixtures/locked-copy.html");
+    await expect.poll(readBadge).toBe("");
+
+    await toggleCollect("/fixtures/locked-copy.html");
+    await altClick(page.locator("#first"));
+    await expect.poll(readBadge).toBe("1");
+    // A settings change re-injects the content script; collecting carries on.
+    await updateSyncSettings({ toastDurationMs: 2100 });
+    await page.waitForTimeout(500);
+    await altClick(page.locator("#second"));
+    await expect.poll(readBadge).toBe("2");
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); })
+      .toBe("First collected paragraph about rivers.\n\nSecond collected paragraph about mountains.");
+    await page.reload();
+    await expect.poll(readBadge).toBe("");
+  } finally {
+    await page.close();
+  }
+});
+
+test("options page lists unlocked sites and removes one", async function () {
+  await updateSyncSettings({ unlockCopyDomains: ["example.com", "news.test"] });
+  const optionsPage = await openExtensionPage("options.html#sites");
+  try {
+    await expect(optionsPage.locator("#unlocked_domains_list .domain-name")).toHaveText(["example.com", "news.test"]);
+    await optionsPage.locator("#unlocked_domains_list .domain-item", { hasText: "example.com" }).getByRole("button").click();
+    await waitForSyncSetting("unlockCopyDomains", ["news.test"]);
+    await expect(optionsPage.locator("#unlocked_domains_list .domain-name")).toHaveText(["news.test"]);
+  } finally {
+    await updateSyncSettings({ unlockCopyDomains: [] });
+    await optionsPage.close();
   }
 });
 
