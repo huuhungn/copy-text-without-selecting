@@ -1220,10 +1220,17 @@ test("shortcut with focus inside a cross-origin iframe copies the iframe text on
   await page.evaluate(function (src) {
     document.getElementById("inner-frame").src = src;
   }, `${crossOrigin}/fixtures/iframe-inner.html`);
+  // Wait until the cross-origin document has loaded so its content script can receive the shortcut.
+  await expect.poll(function () {
+    return page.frames().some(function (frame) { return frame.url().startsWith(crossOrigin); });
+  }).toBe(true);
+  await page.frames().find(function (frame) { return frame.url().startsWith(crossOrigin); }).waitForLoadState("load");
   await clearHistory();
   const toastsBefore = await readStatusToastCount();
   await page.frameLocator("#inner-frame").locator("#frame-text").click();
   await pressShortcut("/fixtures/iframe-copy.html");
+  await expect.poll(readHistoryTexts).toEqual([FRAME_TEXT]);
+  // Give a duplicate copy from another frame time to show up before asserting "once".
   await page.waitForTimeout(500);
   expect(await readHistoryTexts()).toEqual([FRAME_TEXT]);
   expect(await readClipboard(page)).toBe(FRAME_TEXT);
