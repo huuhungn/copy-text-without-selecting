@@ -6,6 +6,7 @@ const {
   LEGACY_OUTBOX_KEY,
   cleanupLegacyCompanionState,
   createLocalHistoryController,
+  trimHistoryToStorageBudget,
 } = require("../src/background/local-history.js");
 
 function sendRuntimeMessage(controller, message) {
@@ -258,9 +259,36 @@ test("history import merges new entries and never wipes history when the limit i
   assert.equal(imported.payload.local.added, 1);
   assert.deepEqual(storage.read().copyHistory.map(function (entry) { return entry.text; }), ["imported", "kept"]);
 
+  const crowded = createStorage({
+    copyHistory: [
+      { id: "n1", text: "newest", createdAt: 300 },
+      { id: "n2", text: "newer", createdAt: 200 },
+    ],
+  });
+  const crowdedController = createLocalHistoryController(crowded.utils);
+  const trimmed = await sendRuntimeMessage(crowdedController, {
+    type: "COPY_TEXT_LOCAL_HISTORY_IMPORT",
+    payload: { limit: 2, entries: [{ id: "old", text: "too old to keep", createdAt: 1 }] },
+  });
+  assert.equal(trimmed.payload.local.added, 0);
+  assert.deepEqual(crowded.read().copyHistory.map(function (entry) { return entry.text; }), ["newest", "newer"]);
+
   const invalid = await sendRuntimeMessage(controller, {
     type: "COPY_TEXT_LOCAL_HISTORY_IMPORT",
     payload: { limit: 10 },
   });
   assert.equal(invalid.ok, false);
+});
+
+test("storage budget trim stays fast and within budget for large histories", function () {
+  const history = [];
+  for (let index = 0; index < 9999; index += 1) {
+    history.push({ id: "e" + index, text: "x".repeat(700) + index, createdAt: index, pinned: index === 9998 });
+  }
+  const started = Date.now();
+  const trimmed = trimHistoryToStorageBudget(history);
+  assert.ok(Date.now() - started < 3000, "trim took too long");
+  assert.ok(new TextEncoder().encode(JSON.stringify(trimmed)).length <= 4 * 1024 * 1024);
+  assert.ok(trimmed.some(function (entry) { return entry.pinned; }));
+  assert.equal(trimmed[0].id, "e0");
 });
