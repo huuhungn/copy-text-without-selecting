@@ -212,6 +212,18 @@ function createOptionsHistoryView(context) {
 
     const smartActions = createSmartActions(item);
     if (smartActions) {
+      const transformButton = document.createElement("button");
+      transformButton.className = "secondary-button";
+      transformButton.type = "button";
+      transformButton.textContent = context.ui.t("history_transform_button", "Transform");
+      transformButton.setAttribute("aria-expanded", "false");
+      smartActions.hidden = true;
+      transformButton.addEventListener("click", function () {
+        const expanded = smartActions.hidden;
+        smartActions.hidden = !expanded;
+        transformButton.setAttribute("aria-expanded", String(expanded));
+      });
+      actions.insertBefore(transformButton, deleteButton);
       wrapper.appendChild(smartActions);
     }
 
@@ -227,13 +239,9 @@ function createOptionsHistoryView(context) {
       history: context.ui.t("copy_history_source_history", "History replay"),
       native: context.ui.t("copy_history_source_native", "Native copy"),
     };
-    const modeMap = {
-      copy: context.ui.t("history_filter_copy", "Copy"),
-    };
     const meta = document.createElement("div");
     meta.className = "history-meta";
     meta.appendChild(createHistoryChip(sourceMap[item.source] || item.source, "source-" + normalizeSourceClass(item.source)));
-    meta.appendChild(createHistoryChip(modeMap[item.mode] || item.mode, "mode-chip"));
 
     const timeChip = createHistoryChip(formatRelativeTime(item.createdAt), "time-chip");
     timeChip.title = formatAbsoluteTime(item.createdAt);
