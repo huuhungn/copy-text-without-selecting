@@ -153,15 +153,39 @@
     return true;
   }
 
+  // The toolbar badge shows how many copies are collected in this tab; it is cleared when collecting stops or the page goes away.
+  function reportCollectBadge() {
+    const count = state.collect ? state.collect.parts.length : null;
+    try {
+      chrome.runtime.sendMessage({ type: "COPY_TEXT_WITHOUT_SELECTING_COLLECT_BADGE", count: count }).catch(function () {});
+    } catch (error) {
+      handleExtensionContextError(error);
+    }
+  }
+
+  function onPageHide() {
+    if (state.collect) {
+      chrome.runtime.sendMessage({ type: "COPY_TEXT_WITHOUT_SELECTING_COLLECT_BADGE", count: null }).catch(function () {});
+    }
+  }
+
+  function onPageShow(event) {
+    if (event.persisted && state.collect) {
+      reportCollectBadge();
+    }
+  }
+
   function toggleCollectMode() {
     if (state.collect) {
       const count = state.collect.parts.length;
       state.collect = null;
       const items = count === 1 ? t("toast_count_item", "1 item") : t("toast_count_items", "{n} items").replace("{n}", String(count));
       helpers.showStatusToast(t("collect_mode_off", "Collect mode off ({n})").replace("{n}", items));
+      reportCollectBadge();
       return;
     }
-    state.collect = { parts: [] };
+    state.collect = { parts: [], onChange: reportCollectBadge };
+    reportCollectBadge();
     helpers.showStatusToast(t("collect_mode_on", "Collect mode on: copies are joined together"));
   }
 
@@ -211,6 +235,8 @@
     document.addEventListener("scroll", events.handleViewportChange, true);
     document.addEventListener("visibilitychange", events.handleVisibilityChange, true);
     window.addEventListener("resize", events.handleViewportChange);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
   }
 
   function removeDomListeners() {
@@ -227,6 +253,8 @@
     document.removeEventListener("scroll", events.handleViewportChange, true);
     document.removeEventListener("visibilitychange", events.handleVisibilityChange, true);
     window.removeEventListener("resize", events.handleViewportChange);
+    window.removeEventListener("pagehide", onPageHide);
+    window.removeEventListener("pageshow", onPageShow);
   }
 
   function handleExtensionContextError(error) {

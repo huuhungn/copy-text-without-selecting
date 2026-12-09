@@ -30,6 +30,7 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
         collect.parts.splice(collect.parts.lastIndexOf(text), 1);
         throw error;
       }
+      notifyCollectChange(collect);
       feedback.label = context.t("toast_collected", "Collected {n}").replace("{n}", String(collect.parts.length));
     } else {
       await copy(text, extraction.getHtmlContent(precisionTarget));
@@ -63,11 +64,13 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
     // A text target is one run of text inside a block; other targets may span blocks (cells, items, paragraphs).
     const blocks = precisionTarget.kind == "text"
       ? [extraction.getText(precisionTarget)]
-      : getVisibleTextBlocks(precisionTarget.node);
+      : getVisibleTextBlocks(precisionTarget.node).map(function (block) { return block.text; });
     const pageUrl = context.state.settings.cleanLinkTracking === false
       ? window.location.href
       : context.utils.stripTrackingParams(window.location.href);
-    const link = window === window.top ? context.utils.buildTextFragmentUrl(pageUrl, blocks) : "";
+    const link = window === window.top
+      ? context.utils.buildTextFragmentUrl(pageUrl, blocks, getDisambiguatingContext(precisionTarget, blocks))
+      : "";
     if (!link) {
       // Images and form fields have no page text to point at; a link inside an iframe would open the bare frame.
       overlay.showStatusToast(context.t("toast_fragment_unavailable", "No visible text to link to"));
@@ -83,6 +86,7 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
     if (collect) {
       collect.parts.push(link);
       await copy(collect.parts.join("\n\n"), null);
+      notifyCollectChange(collect);
     } else {
       await copy(link, null);
     }
@@ -98,33 +102,70 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
 
   let pendingWrite = Promise.resolve();
 
-  // Visible text grouped by its nearest block-level ancestor, in document order.
+  function notifyCollectChange(collect) {
+    if (typeof collect.onChange === "function") {
+      collect.onChange();
+    }
+  }
+
+  function getBlockElement(node, root) {
+    let block = node.nodeType == Node.TEXT_NODE ? node.parentElement : node;
+    while (block && block !== root && block.parentElement && /^inline/.test(getComputedStyle(block).display)) {
+      block = block.parentElement;
+    }
+    return block;
+  }
+
+  // Visible text grouped by its nearest block-level ancestor, in document order: [{ text, element }].
   function getVisibleTextBlocks(root) {
     if (!root) {
       return [];
     }
     if (root.nodeType == Node.TEXT_NODE) {
-      return [root.textContent];
+      return [{ text: root.textContent, element: getBlockElement(root, document.body) }];
     }
     const blocks = [];
-    let currentBlock = null;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
       if (!String(node.textContent).trim() || !parent || !parent.getClientRects().length) {
         continue;
       }
-      let block = parent;
-      while (block !== root && block.parentElement && /^inline/.test(getComputedStyle(block).display)) {
-        block = block.parentElement;
+      const block = getBlockElement(node, root);
+      if (!blocks.length || blocks[blocks.length - 1].element !== block) {
+        blocks.push({ text: "", element: block });
       }
-      if (block !== currentBlock) {
-        blocks.push("");
-        currentBlock = block;
-      }
-      blocks[blocks.length - 1] += node.textContent;
+      blocks[blocks.length - 1].text += node.textContent;
     }
     return blocks;
+  }
+
+  function collapseText(text) {
+    return String(text || "").replace(/\s+/g, " ").trim();
+  }
+
+  // When a short target text appears in more than one block, the neighbouring blocks' text picks the right one.
+  function getDisambiguatingContext(precisionTarget, blocks) {
+    const term = blocks.length === 1 ? collapseText(blocks[0]) : "";
+    if (!term || term.length > 80 || !document.body || !precisionTarget.node) {
+      return null;
+    }
+    const pageBlocks = getVisibleTextBlocks(document.body);
+    if (pageBlocks.filter(function (block) { return collapseText(block.text).indexOf(term) !== -1; }).length < 2) {
+      return null;
+    }
+    const element = getBlockElement(precisionTarget.node, document.body);
+    // Only a whole block can borrow its neighbours as context: text inside a block has other words right before it.
+    const index = pageBlocks.findIndex(function (block) {
+      return block.element === element && collapseText(block.text) === term;
+    });
+    if (index === -1) {
+      return null;
+    }
+    return {
+      prefix: index > 0 ? pageBlocks[index - 1].text : "",
+      suffix: index < pageBlocks.length - 1 ? pageBlocks[index + 1].text : "",
+    };
   }
 
   // Writes run one after another, so a slow rich write cannot land after (and overwrite) a later copy.

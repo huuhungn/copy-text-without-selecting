@@ -71,6 +71,8 @@ function createOptionsUi(context) {
     setText("keyboard_shortcut_enabled_help", "Allow the browser shortcut to copy the hovered target or the focused element without clicking.");
     setText("keyboard_shortcut_hint", "You can customize the extension shortcut in chrome://extensions/shortcuts.");
     setText("sites_section_title", "Excluded domains");
+    setText("unlocked_domains_title", "Unlocked sites");
+    setText("unlocked_domains_help", "Sites where copy unlock is on. Turn it on from the popup while you are on the site.");
     setText("excluded_domains_add_label", "Add domain");
     setText("add_domain_button", "Add domain");
     document.getElementById("domain_input").placeholder = t("excluded_domains_add_placeholder", "example.com");

@@ -63,6 +63,7 @@ var DEFAULT_SETTINGS = {
         keyboard_shortcut_enabled_label: "Chế độ phím tắt", keyboard_shortcut_enabled_help: "Cho phép dùng phím tắt của extension để copy phần tử đang hover hoặc đang focus mà không cần click.",
         keyboard_shortcut_hint: "Bạn có thể đổi phím tắt trong chrome://extensions/shortcuts.",
         excluded_domains_add_label: "Thêm domain", excluded_domains_add_placeholder: "vi-du.com", excluded_domains_empty: "Chưa có domain nào bị loại trừ.",
+        unlocked_domains_title: "Trang đã mở khoá copy", unlocked_domains_help: "Các trang đang bật mở khoá copy. Bật từ popup khi đang ở trang đó.", unlocked_domains_empty: "Chưa mở khoá trang nào.",
         excluded_domains_import_label: "Dán nhiều domain", excluded_domains_import_help: "Dán mỗi domain trên một dòng rồi bấm Áp dụng.",
         excluded_domains_help: "Các domain bị loại trừ sẽ tắt cả hover preview và hành động copy.",
         add_domain_button: "Thêm domain", apply_bulk_button: "Áp dụng danh sách", domain_remove_button: "Xóa",
@@ -231,7 +232,8 @@ var DEFAULT_SETTINGS = {
 
     // Link that makes Chrome scroll to and highlight the text: https://wicg.github.io/scroll-to-text-fragment/
     // A term must stay inside one block element, so the text comes as one string per visible block, in page order.
-    function buildTextFragmentUrl(href, blocks) {
+    // context.prefix / context.suffix tell apart text that appears more than once on the page.
+    function buildTextFragmentUrl(href, blocks, context) {
         var parts = (Array.isArray(blocks) ? blocks : [blocks]).map(function (block) {
             return String(block || "").replace(/\s+/g, " ").trim();
         }).filter(Boolean);
@@ -239,6 +241,10 @@ var DEFAULT_SETTINGS = {
         var directive;
         if (parts.length === 1 && parts[0].length <= 80) {
             directive = encodeTextFragmentTerm(parts[0]);
+            var prefix = context && String(context.prefix || "").replace(/\s+/g, " ").trim();
+            var suffix = context && String(context.suffix || "").replace(/\s+/g, " ").trim();
+            if (prefix) directive = encodeTextFragmentTerm(takeEdgeTerm(prefix, false)) + "-," + directive;
+            if (suffix) directive = directive + ",-" + encodeTextFragmentTerm(takeEdgeTerm(suffix, true));
         } else {
             directive = encodeTextFragmentTerm(takeEdgeTerm(parts[0], true)) + "," + encodeTextFragmentTerm(takeEdgeTerm(parts[parts.length - 1], false));
         }

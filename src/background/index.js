@@ -9,7 +9,7 @@ const {
   reportBackgroundError,
 } = require("./registration.js");
 const { createLocalHistoryController } = require("./local-history.js");
-const { triggerShortcutCopy, toggleCollectMode } = require("./shortcut.js");
+const { triggerShortcutCopy, toggleCollectMode, updateCollectBadge } = require("./shortcut.js");
 
 const CONTENT_SCRIPT_ID = "copy-text-with-alt-click-content";
 
@@ -68,6 +68,12 @@ if (!utils) {
   });
 
   utils.addListenerSafely(chrome.runtime.onMessage, function (message, sender, sendResponse) {
+    if (message && message.type == "COPY_TEXT_WITHOUT_SELECTING_COLLECT_BADGE") {
+      updateCollectBadge(sender, message.count).catch(function (error) {
+        reportBackgroundError(utils, "Updating the collect badge failed.", error);
+      });
+      return false;
+    }
     return localHistory.handleRuntimeMessage(message, sender, sendResponse);
   });
 

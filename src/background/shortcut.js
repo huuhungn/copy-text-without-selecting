@@ -87,6 +87,20 @@ async function toggleCollectMode(utils) {
   }
 }
 
+// Shows the collected count on the toolbar icon for the tab that is collecting; null clears it.
+async function updateCollectBadge(sender, count) {
+  const tabId = sender && sender.tab && sender.tab.id;
+  if (!tabId || (sender.frameId && sender.frameId !== 0)) {
+    return false;
+  }
+  const collecting = typeof count === "number" && Number.isFinite(count) && count >= 0;
+  await chrome.action.setBadgeText({ tabId: tabId, text: collecting ? String(Math.min(count, 999)) : "" });
+  if (collecting) {
+    await chrome.action.setBadgeBackgroundColor({ tabId: tabId, color: "#0f766e" });
+  }
+  return true;
+}
+
 function isShortcutCopySuccess(response) {
   return !!(response && response.ok && response.copied);
 }
@@ -94,5 +108,6 @@ function isShortcutCopySuccess(response) {
 module.exports = {
   triggerShortcutCopy,
   toggleCollectMode,
+  updateCollectBadge,
   isShortcutCopySuccess,
 };
