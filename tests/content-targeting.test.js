@@ -62,3 +62,25 @@ test("cross-root containment compares explicit text slice offsets before synthet
   assert.equal(targeting.doesTargetContain(fullParagraph, exactTarget), true);
   assert.equal(targeting.doesTargetContain(fullParagraph, partialSentence), true);
 });
+
+test("getElementNode maps a text node under a shadow root to its host", function () {
+  const hadNode = "Node" in globalThis;
+  const previousNode = globalThis.Node;
+  globalThis.Node = { ELEMENT_NODE: 1, TEXT_NODE: 3 };
+  try {
+    const targeting = createTargeting();
+    const host = { nodeType: 1 };
+    const shadowRoot = { nodeType: 11, host: host };
+    const lightParent = { nodeType: 1 };
+
+    assert.equal(targeting.getElementNode({ nodeType: 3, parentElement: null, parentNode: shadowRoot }), host);
+    assert.equal(targeting.getElementNode({ nodeType: 3, parentElement: lightParent, parentNode: lightParent }), lightParent);
+    assert.equal(targeting.getElementNode({ nodeType: 3, parentElement: null, parentNode: null }), null);
+  } finally {
+    if (hadNode) {
+      globalThis.Node = previousNode;
+    } else {
+      delete globalThis.Node;
+    }
+  }
+});

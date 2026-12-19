@@ -24,6 +24,11 @@ function createSettingsForm(context) {
     }
 
     const stored = await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS);
+    const limitField = document.getElementById("copy_history_limit");
+    if (!limitField.value.trim()) {
+      // A blank or invalid field keeps the stored limit; saving it would reset the limit and trim history.
+      limitField.value = String(context.utils.mergeSettings(stored).copyHistoryLimit);
+    }
     const settings = context.utils.mergeSettings(Object.assign({}, stored, {
       metaKey: document.getElementById("meta_key").value,
       linkCopyFormat: document.getElementById("link_copy_format").value,

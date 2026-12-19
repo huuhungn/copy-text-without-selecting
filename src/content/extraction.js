@@ -38,8 +38,7 @@ function createContentExtraction(context, targeting) {
       case "table":
         return sanitizeTableText(extractTableAsTsv(extractionContext.table));
       case "code":
-        raw = extractCodeText(extractionContext.container);
-        break;
+        return extractCodeText(extractionContext.container);
       case "list":
         raw = extractListAsText(extractionContext.container);
         break;
@@ -332,10 +331,21 @@ function createContentExtraction(context, targeting) {
 
   function extractCodeText(container) {
     const clone = container.cloneNode(true);
-    Array.from(clone.querySelectorAll("[aria-hidden='true'], .line-numbers, .line-number, .lineno, .gutter, .blob-num")).forEach(function (element) {
+    Array.from(clone.querySelectorAll("[hidden], [aria-hidden='true'], .line-numbers, .line-number, .lineno, .gutter, .blob-num")).forEach(function (element) {
       element.remove();
     });
-    return collectVisibleText(clone).replace(/\u00a0/g, " ").trim();
+    Array.from(clone.querySelectorAll("br")).forEach(function (lineBreak) {
+      lineBreak.replaceWith("\n");
+    });
+    const whiteSpace = window.getComputedStyle ? window.getComputedStyle(container).whiteSpace : "";
+    if (/^(pre|pre-wrap|break-spaces)$/.test(whiteSpace)) {
+      // Preformatted code: keep line breaks and indentation, drop only invisible characters.
+      return String(clone.textContent || "")
+        .replace(/[\u200B-\u200D\uFEFF]/g, "")
+        .replace(/\u00a0/g, " ")
+        .replace(/^(\r?\n)+|\s+$/g, "");
+    }
+    return sanitizeText(collectVisibleText(clone));
   }
 
   function extractListAsText(container) {

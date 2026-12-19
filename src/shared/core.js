@@ -144,6 +144,8 @@ var DEFAULT_SETTINGS = {
     function normalizeUiLanguage(value) { return SUPPORTED_UI_LANGUAGES.includes(value) ? value : DEFAULT_SETTINGS.uiLanguage; }
     function normalizeLinkCopyFormat(value) { return SUPPORTED_LINK_COPY_FORMATS.includes(value) ? value : DEFAULT_SETTINGS.linkCopyFormat; }
     function normalizeCopyHistoryLimit(value) {
+        // Number("") and Number(null) are 0, which would mean "history off": blank input falls back to the default.
+        if (value === null || (typeof value === "string" && !value.trim())) return DEFAULT_COPY_HISTORY_LIMIT;
         var limit = Number(value);
         return Number.isFinite(limit) ? Math.min(MAX_COPY_HISTORY_LIMIT, Math.max(0, Math.round(limit))) : DEFAULT_COPY_HISTORY_LIMIT;
     }
@@ -757,7 +759,6 @@ var DEFAULT_SETTINGS = {
     }
 
     function trimHistoryEntries(entries, maxUnpinned) {
-        if (maxUnpinned === 0) return [];
         var unpinned = 0;
         return (Array.isArray(entries) ? entries : []).filter(function (entry) {
             if (entry.pinned) return true;
