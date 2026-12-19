@@ -334,8 +334,11 @@ function createContentExtraction(context, targeting) {
     Array.from(clone.querySelectorAll("[hidden], [aria-hidden='true'], .line-numbers, .line-number, .lineno, .gutter, .blob-num")).forEach(function (element) {
       element.remove();
     });
+    Array.from(clone.querySelectorAll("br")).forEach(function (lineBreak) {
+      lineBreak.replaceWith("\n");
+    });
     const whiteSpace = window.getComputedStyle ? window.getComputedStyle(container).whiteSpace : "";
-    if (/^(pre|break-spaces)/.test(whiteSpace)) {
+    if (/^(pre|pre-wrap|break-spaces)$/.test(whiteSpace)) {
       // Preformatted code: keep line breaks and indentation, drop only invisible characters.
       return String(clone.textContent || "")
         .replace(/[\u200B-\u200D\uFEFF]/g, "")

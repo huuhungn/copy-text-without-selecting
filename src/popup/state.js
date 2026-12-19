@@ -75,6 +75,12 @@ function createPopupState(context) {
       return;
     }
 
+    const limitField = context.elements.copyHistoryLimit;
+    if (limitField && !limitField.value.trim()) {
+      // A blank or invalid field keeps the stored limit; saving it would reset the limit and trim history.
+      limitField.value = String(context.getSettings().copyHistoryLimit);
+    }
+
     const settings = context.utils.mergeSettings(Object.assign({}, context.getSettings(), {
       metaKey: context.elements.metaKey.value,
       previewEnabled: context.elements.previewEnabled.checked,

@@ -355,6 +355,15 @@ test("copies preformatted code with its line breaks and indentation", async func
   await page.close();
 });
 
+test("copies preformatted code whose lines are separated by line break elements", async function () {
+  const { page } = await openPage("fixtures/audit-regressions.html");
+  await altClick(page.locator("#code-br-block"));
+  await expect.poll(async function () {
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
+  }).toBe("pip install foo\npip install bar");
+  await page.close();
+});
+
 test("copies a list item that contains a text node directly under a shadow root", async function () {
   const { page } = await openPage("fixtures/audit-regressions.html");
   await altClick(page.locator("#shadow-text-item"));
@@ -1638,10 +1647,10 @@ test("typing a history size in the popup never trims history to an intermediate 
   const seedPage = await openExtensionPage("popup.html");
   await seedPage.evaluate(async function () {
     const copyHistory = [];
-    for (let index = 0; index < 10; index += 1) {
+    for (let index = 0; index < 25; index += 1) {
       copyHistory.push({ id: "seed-" + index, text: "Seeded entry " + index, source: "click", mode: "copy", createdAt: Date.now() - index * 1000 });
     }
-    await chrome.storage.sync.set({ copyHistoryLimit: 20 });
+    await chrome.storage.sync.set({ copyHistoryLimit: 30 });
     await chrome.storage.local.set({ copyHistory });
   });
   await seedPage.close();
@@ -1652,11 +1661,18 @@ test("typing a history size in the popup never trims history to an intermediate 
     const field = popupPage.locator("#popup_copy_history_limit");
     // Emptying the field and typing "1" first must not be saved: a limit of 0 or 1 would delete entries.
     await field.fill("");
-    await field.pressSequentially("15", { delay: 100 });
+    await field.pressSequentially("28", { delay: 100 });
     await field.blur();
-    await waitForSyncSetting("copyHistoryLimit", 15);
+    await waitForSyncSetting("copyHistoryLimit", 28);
     const entries = await readHistoryEntries();
-    expect(entries.length).toBe(10);
+    expect(entries.length).toBe(25);
+
+    // A blank field keeps the stored limit instead of resetting it to the default, which would trim to 20.
+    await field.fill("");
+    await field.blur();
+    await expect(field).toHaveValue("28");
+    await waitForSyncSetting("copyHistoryLimit", 28);
+    expect((await readHistoryEntries()).length).toBe(25);
   } finally {
     await popupPage.close();
     await updateSyncSettings({ copyHistoryLimit: 20 });
