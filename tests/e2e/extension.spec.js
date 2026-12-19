@@ -346,6 +346,24 @@ test("copies basic paragraph text", async function () {
   await page.close();
 });
 
+test("copies preformatted code with its line breaks and indentation", async function () {
+  const { page } = await openPage("fixtures/audit-regressions.html");
+  await altClick(page.locator("#code-block"));
+  await expect.poll(async function () {
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
+  }).toBe("const a = 1;\n  if (a) {\n    run();\n  }");
+  await page.close();
+});
+
+test("copies a list item that contains a text node directly under a shadow root", async function () {
+  const { page } = await openPage("fixtures/audit-regressions.html");
+  await altClick(page.locator("#shadow-text-item"));
+  await expect.poll(async function () {
+    return readClipboard(page);
+  }).toContain("from shadow");
+  await page.close();
+});
+
 test("copies text inside a same-origin iframe and records one history entry", async function () {
   const historyBefore = (await readHistoryEntries()).length;
   const { page } = await openPage("fixtures/iframe-copy.html");
@@ -1614,6 +1632,40 @@ test("saves popup and link format settings with excluded domains roundtrip", asy
   await optionsPage.locator("#add_domain_button").click();
   await expect(optionsPage.locator("#excluded_domains_list")).toContainText(HOST);
   await optionsPage.close();
+});
+
+test("typing a history size in the popup never trims history to an intermediate value", async function () {
+  const seedPage = await openExtensionPage("popup.html");
+  await seedPage.evaluate(async function () {
+    const copyHistory = [];
+    for (let index = 0; index < 10; index += 1) {
+      copyHistory.push({ id: "seed-" + index, text: "Seeded entry " + index, source: "click", mode: "copy", createdAt: Date.now() - index * 1000 });
+    }
+    await chrome.storage.sync.set({ copyHistoryLimit: 20 });
+    await chrome.storage.local.set({ copyHistory });
+  });
+  await seedPage.close();
+
+  const popupPage = await openExtensionPage("popup.html");
+  try {
+    await popupPage.locator("#popup_more_label").click();
+    const field = popupPage.locator("#popup_copy_history_limit");
+    // Emptying the field and typing "1" first must not be saved: a limit of 0 or 1 would delete entries.
+    await field.fill("");
+    await field.pressSequentially("15", { delay: 100 });
+    await field.blur();
+    await waitForSyncSetting("copyHistoryLimit", 15);
+    const entries = await readHistoryEntries();
+    expect(entries.length).toBe(10);
+  } finally {
+    await popupPage.close();
+    await updateSyncSettings({ copyHistoryLimit: 20 });
+    const cleanupPage = await openExtensionPage("popup.html");
+    await cleanupPage.evaluate(function () {
+      return chrome.storage.local.set({ copyHistory: [] });
+    });
+    await cleanupPage.close();
+  }
 });
 
 test("blocks copy on excluded domain", async function () {

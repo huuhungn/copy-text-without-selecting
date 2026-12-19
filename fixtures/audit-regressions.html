@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Copy Extension Fixture - Code Whitespace and Shadow Text</title>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 40px auto; max-width: 960px; padding: 0 20px 80px; }
+        pre { padding: 12px; border: 1px solid #cbd5e1; }
+    </style>
+</head>
+<body>
+    <h1>Code whitespace and shadow text</h1>
+    <pre id="code-block">const a = 1;
+  if (a) {
+    run();
+  }</pre>
+    <ul id="shadow-text-list">
+        <li id="shadow-text-item">Item <span id="shadow-text-host"></span></li>
+    </ul>
+    <script>
+        // A text node that is a direct child of the shadow root, not wrapped in an element.
+        document.getElementById("shadow-text-host").attachShadow({ mode: "open" }).textContent = "from shadow";
+    </script>
+</body>
+</html>

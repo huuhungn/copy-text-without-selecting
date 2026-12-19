@@ -868,7 +868,8 @@ function createContentTargeting(context, dependencies) {
     }
 
     if (node.nodeType == Node.TEXT_NODE) {
-      return node.parentNode;
+      // A text node directly under a shadow root has no parent element; use the shadow host.
+      return node.parentElement || (node.parentNode && node.parentNode.host) || null;
     }
 
     return node.nodeType == Node.ELEMENT_NODE ? node : null;

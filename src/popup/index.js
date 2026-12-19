@@ -80,7 +80,6 @@ const { createPopupHistoryView } = require("./history-view.js");
     elements.avoidEditable.addEventListener("change", context.state.saveSettings);
     elements.toastDuration.addEventListener("input", context.state.saveSettings);
     elements.toastDuration.addEventListener("change", context.state.saveSettings);
-    elements.copyHistoryLimit.addEventListener("input", context.state.saveSettings);
     elements.copyHistoryLimit.addEventListener("change", context.state.saveSettings);
     elements.toggleSite.addEventListener("click", function () {
       context.state.toggleCurrentSite().catch(function (error) {

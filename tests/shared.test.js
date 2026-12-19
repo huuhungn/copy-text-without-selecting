@@ -614,3 +614,22 @@ test("buildTextFragmentUrl leaves out context that would be cut mid-word", funct
     "https://a.test/p#:~:text=Read%20more,-Next"
   );
 });
+
+test("normalizeCopyHistoryLimit falls back to the default for blank input and keeps an explicit zero", function () {
+  [undefined, null, "", "   "].forEach(function (blank) {
+    assert.equal(utils.normalizeCopyHistoryLimit(blank), utils.DEFAULT_SETTINGS.copyHistoryLimit);
+  });
+  assert.equal(utils.normalizeCopyHistoryLimit("0"), 0);
+  assert.equal(utils.normalizeCopyHistoryLimit(0), 0);
+  assert.equal(utils.normalizeCopyHistoryLimit("50"), 50);
+  assert.equal(utils.mergeSettings({ copyHistoryLimit: "" }).copyHistoryLimit, utils.DEFAULT_SETTINGS.copyHistoryLimit);
+});
+
+test("a zero history limit drops unpinned entries but never pinned ones", function () {
+  const history = utils.pushHistoryEntry([
+    { id: "pinned", text: "Pinned", snippet: "Pinned", createdAt: 1, source: "click", mode: "copy", pinned: true },
+    { id: "old", text: "Old", snippet: "Old", createdAt: 2, source: "click", mode: "copy" }
+  ], null, 0);
+
+  assert.deepEqual(history.map(function (entry) { return entry.id; }), ["pinned"]);
+});

@@ -292,3 +292,24 @@ test("storage budget trim stays fast and within budget for large histories", fun
   assert.ok(trimmed.some(function (entry) { return entry.pinned; }));
   assert.equal(trimmed[0].id, "e0");
 });
+
+test("trimming to a zero limit keeps pinned entries", async function () {
+  const storage = createStorage({
+    copyHistory: [
+      { id: "p", text: "pinned", createdAt: 1, pinned: true },
+      { id: "u", text: "unpinned", createdAt: 2 },
+    ],
+  });
+  const controller = createLocalHistoryController(storage.utils);
+  await controller.trimHistory(0);
+  assert.deepEqual(storage.read().copyHistory.map(function (entry) { return entry.id; }), ["p"]);
+});
+
+test("trimming with a blank limit keeps the history instead of clearing it", async function () {
+  const storage = createStorage({
+    copyHistory: [{ id: "u", text: "unpinned", createdAt: 2 }],
+  });
+  const controller = createLocalHistoryController(storage.utils);
+  await controller.trimHistory("");
+  assert.equal(storage.read().copyHistory.length, 1);
+});
