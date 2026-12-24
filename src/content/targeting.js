@@ -42,7 +42,7 @@ function createContentTargeting(context, dependencies) {
   function resolveScopedTarget(sourceNode, clientX, clientY, level, baseTarget) {
     if (level === SCOPE_PART) {
       const selector = { table: "td, th", list: "li" }[baseTarget && baseTarget.kind];
-      const part = selector && extraction().getClosestMatchingElement(getElementNode(sourceNode), selector);
+      const part = selector && extraction().getClosestMatchingElement(getElementNode(hoverState.hoveredElement || sourceNode), selector);
       return part && baseTarget.node.contains(part) ? createScopeElementTarget(part, SCOPE_PART) : null;
     }
     if (level === SCOPE_EXACT) {

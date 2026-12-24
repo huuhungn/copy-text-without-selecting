@@ -790,7 +790,6 @@ function createContentExtraction(context, targeting) {
     getText,
     resolveExtractionContext,
     getClosestSemanticElement,
-    getClosestMatchingElement,
     getAccessibleActionLabel,
     getAccessibleElementLabel,
     getClosestMatchingElement,

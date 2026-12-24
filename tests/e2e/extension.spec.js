@@ -1402,11 +1402,18 @@ test("scrolling down narrows a table to one cell and a list to one item", async 
   await page.locator("#part-price").hover();
   expect(await clickAndRead("#part-price")).toBe("4.50");
   // A copy ends the narrow scope.
-  expect(await clickAndRead("#part-tea")).toBe("Item\tPrice\nGreen tea\t4.50");
+  expect(await clickAndRead("#part-tea")).toBe("Item\tPrice\nGreen tea\t4.50\nCoffee beans\t3.20");
 
   await page.mouse.wheel(0, 100);
   await page.mouse.wheel(0, -100);
-  expect(await clickAndRead("#part-tea")).toBe("Item\tPrice\nGreen tea\t4.50");
+  expect(await clickAndRead("#part-tea")).toBe("Item\tPrice\nGreen tea\t4.50\nCoffee beans\t3.20");
+
+  // Sideways scrolling is left to the page, and a link inside the next cell does not end the narrow scope.
+  await page.mouse.wheel(100, 0);
+  expect(await clickAndRead("#part-tea")).toContain("Coffee beans");
+  await page.mouse.wheel(0, 100);
+  await page.locator("#part-link").hover();
+  expect(await clickAndRead("#part-link")).toBe("Coffee beans");
 
   await page.locator("#part-second").hover();
   await page.mouse.wheel(0, 100);
