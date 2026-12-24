@@ -377,6 +377,7 @@ test("copied text keeps the characters, spaces and lines the page shows", async 
     ["#chat", "line one\n  line two"],
     ["#inline-list li", "- Use npm ci, then run.\n- 日本語の文 New Sale\n- Hi\u{1F44B}! Logo Acme\n- Size: M"],
     ["#layout-list li", "- Once Hi\n- Menu One\n- npm i npm start\n- GitHub Profile"],
+    ["#placed-list li", "- Grade A\n- Row 1 Row 2"],
     ["#inline-code-lines", "npm i\nnpm start"],
     ["#inline-button", "Save"],
     ["#ordered li", "5. five\n6. six\n  - alpha\n    1. deep\n  - beta\n10. ten"],
@@ -1437,6 +1438,10 @@ test("copies tables with aligned columns and code blocks without their extras", 
     ["#code-table .source", "if a:\n    b()"],
     ["#code-divs div", "a = 1\n\n  b = 2"],
     ["#code-grid .line", "a = 1\n  b = 2"],
+    ["#code-blank .line", "a(name)\n\nb"],
+    ["#code-prose code", "npm ci"],
+    ["#code-lines-locked code", "one\ntwo"],
+    ["#invisible-corner th", "\tQ1\nRev\t10"],
     ["#code-many code", "first()\n  second()"],
     ["#code-numbers .source", "a = 1\nb = 2"],
     ["#code-prompt .source", "npm ci"],
@@ -1450,6 +1455,8 @@ test("copies tables with aligned columns and code blocks without their extras", 
     }, { message: selector }).toBe(expected);
   }
   expect(await readClipboardHtml(page)).toBe("<pre><code>npm run locked</code></pre>");
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
   await page.close();
 });
 
