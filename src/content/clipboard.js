@@ -1,3 +1,5 @@
+const { getPageAddress } = require("./page-address.js");
+
 function createContentClipboard(context, targeting, extraction, overlay, persistence) {
   const hoverState = context.state.hoverState;
 
@@ -36,22 +38,28 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
       await copy(text, extraction.getHtmlContent(precisionTarget));
     }
 
+    const isSecret = targeting.isSecretField(precisionTarget.element || precisionTarget.node);
+    if (isSecret && !feedback.label) {
+      feedback.label = context.t("toast_not_saved", "Not saved to history");
+    }
     targeting.resetScopeState();
 
     overlay.showCopyFeedback(precisionTarget.rect, result, feedback);
     const analyticsEvents = [{
       type: persistence.getAnalyticsTypeForResult(result, source || "click", precisionTarget.kind == "selection"),
-      hostname: window.location.hostname,
+      hostname: getPageAddress().hostname,
       toastKind: persistence.getToastAnalyticsKind(result),
     }];
     if ((source || "click") == "shortcut") {
       analyticsEvents.push({
         type: "shortcut",
-        hostname: window.location.hostname,
+        hostname: getPageAddress().hostname,
       });
     }
     persistence.saveAnalyticsEvents(analyticsEvents);
-    await persistence.saveHistory(text, result, source || "click", precisionTarget.kind == "selection", copyMetadata);
+    if (!isSecret) {
+      await persistence.saveHistory(text, result, source || "click", precisionTarget.kind == "selection", copyMetadata);
+    }
     return true;
   }
 
@@ -238,6 +246,10 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
       }
     }
 
+    if (writeThroughCopyEvent(text, htmlContent)) {
+      return;
+    }
+
     const container = document.body || document.documentElement;
     const textArea = document.createElement("textarea");
     textArea.style.cssText = "position:absolute;left:-100%;top:0;";
@@ -253,6 +265,35 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
     } finally {
       context.state.suppressNativeCopyTracking = false;
       textArea.remove();
+    }
+  }
+
+  // For pages without the Clipboard API (plain http, or blocked by policy). Unlike the text area below it keeps the
+  // rich text and the page's focus and selection, and it works while a modal dialog makes the page inert.
+  function writeThroughCopyEvent(text, htmlContent) {
+    let written = false;
+    function fillClipboard(event) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.type === "copy") {
+        event.clipboardData.setData("text/plain", text);
+        if (htmlContent) {
+          event.clipboardData.setData("text/html", htmlContent);
+        }
+        written = true;
+      }
+    }
+
+    // Canceling beforecopy enables the command without a selection.
+    window.addEventListener("beforecopy", fillClipboard, true);
+    window.addEventListener("copy", fillClipboard, true);
+    context.state.suppressNativeCopyTracking = true;
+    try {
+      return document.execCommand("copy") && written;
+    } finally {
+      context.state.suppressNativeCopyTracking = false;
+      window.removeEventListener("beforecopy", fillClipboard, true);
+      window.removeEventListener("copy", fillClipboard, true);
     }
   }
 

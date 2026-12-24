@@ -853,6 +853,15 @@ function createContentTargeting(context, dependencies) {
     return selection ? String(selection.toString() || "").trim() : "";
   }
 
+  // Fields whose value must never be written to the stored history.
+  function isSecretField(element) {
+    if (!element || element.nodeName != "INPUT") {
+      return false;
+    }
+    const hints = [element.getAttribute("autocomplete"), element.name, element.id].join(" ");
+    return element.type == "password" || /passw|passcode|pwd|one-time-code|cc-(number|csc)/i.test(hints);
+  }
+
   function getElementNode(node) {
     if (!node) {
       return null;
@@ -906,6 +915,7 @@ function createContentTargeting(context, dependencies) {
     isFrameElement,
     getDeepActiveElement,
     getNativeCopiedText,
+    isSecretField,
     getElementNode,
   };
 }

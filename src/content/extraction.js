@@ -589,6 +589,11 @@ function createContentExtraction(context, targeting) {
         if (String(node.type || "").toLowerCase() === "image") {
           return node.getAttribute("alt") || node.value || node.getAttribute("title") || "";
         }
+        if (/^(checkbox|radio)$/i.test(node.type)) {
+          // Their value is usually just "on"; the label is what the page shows.
+          return Array.from(node.labels || []).map(function (label) { return collectVisibleText(label); }).join(" ").trim()
+            || getAccessibleElementLabel(node).text || node.value || "";
+        }
       case "TEXTAREA":
         return node.value || "";
       case "SELECT":
