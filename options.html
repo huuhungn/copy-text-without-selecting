@@ -27,7 +27,7 @@
         <main class="settings-main">
             <section class="tab-panel active" data-panel="general" role="tabpanel" id="panel_general" aria-labelledby="tab_general">
                 <div class="panel-card">
-                    <div class="panel-title" id="general_section_title">General controls</div>
+                    <h2 class="panel-title" id="general_section_title">General controls</h2>
 
                     <div class="field-group">
                         <label for="meta_key" id="meta_key_label">Copy operation</label>
@@ -91,7 +91,7 @@
 
             <section class="tab-panel" data-panel="sites" role="tabpanel" id="panel_sites" aria-labelledby="tab_sites">
                 <div class="panel-card">
-                    <div class="panel-title" id="sites_section_title">Excluded domains</div>
+                    <h2 class="panel-title" id="sites_section_title">Excluded domains</h2>
                     <div class="field-group">
                         <label for="domain_input" id="excluded_domains_add_label">Add domain</label>
                         <div class="inline-field">
@@ -110,11 +110,11 @@
                     </div>
 
                     <div class="field-help" id="excluded_domains_help">Excluded domains disable both hover previews and copy actions.</div>
-                    <div class="domain-list" id="excluded_domains_list" role="list" aria-label="Excluded domains"></div>
+                    <div class="domain-list" id="excluded_domains_list" role="list" aria-labelledby="sites_section_title"></div>
                 </div>
 
                 <div class="panel-card">
-                    <div class="panel-title" id="unlocked_domains_title">Unlocked sites</div>
+                    <h2 class="panel-title" id="unlocked_domains_title">Unlocked sites</h2>
                     <div class="field-help" id="unlocked_domains_help">Sites where copy unlock is on. Turn it on from the popup while you are on the site.</div>
                     <div class="domain-list" id="unlocked_domains_list" role="list" aria-labelledby="unlocked_domains_title"></div>
                 </div>
@@ -122,7 +122,7 @@
 
             <section class="tab-panel" data-panel="feedback" role="tabpanel" id="panel_feedback" aria-labelledby="tab_feedback">
                 <div class="panel-card">
-                    <div class="panel-title" id="feedback_title">Feedback behavior</div>
+                    <h2 class="panel-title" id="feedback_title">Feedback behavior</h2>
                     <div class="field-group">
                         <label for="toast_duration" id="toast_duration_label">Feedback duration</label>
                         <div class="duration-grid">
@@ -139,7 +139,7 @@
 
             <section class="tab-panel" data-panel="language" role="tabpanel" id="panel_language" aria-labelledby="tab_language">
                 <div class="panel-card">
-                    <div class="panel-title" id="language_title">Language</div>
+                    <h2 class="panel-title" id="language_title">Language</h2>
                     <div class="field-group">
                         <label for="ui_language" id="ui_language_label">Extension language</label>
                         <select id="ui_language">
@@ -154,7 +154,7 @@
 
             <section class="tab-panel" data-panel="history" role="tabpanel" id="panel_history" aria-labelledby="tab_history">
                 <div class="panel-card">
-                    <div class="panel-title" id="history_title">Copy history</div>
+                    <h2 class="panel-title" id="history_title">Copy history</h2>
 
                     <div class="analytics-shell">
                         <div class="analytics-header">
@@ -256,7 +256,7 @@
                         <button class="secondary-button" type="button" id="clear_history_button">Clear history</button>
                     </div>
 
-                    <div class="history-list" id="options_history_list" role="list" aria-label="Copy history"></div>
+                    <div class="history-list" id="options_history_list" role="list" aria-labelledby="history_title"></div>
 
                     <div class="field-group backup-group">
                         <div class="panel-subtitle" id="backup_title">Backup</div>
@@ -270,7 +270,7 @@
                 </div>
             </section>
 
-            <div class="save-status" id="save_status"></div>
+            <div class="save-status" id="save_status" role="status"></div>
         </main>
     </div>
 

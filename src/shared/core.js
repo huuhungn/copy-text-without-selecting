@@ -12,8 +12,7 @@ var DEFAULT_SETTINGS = {
         unlockCopyDomains: []
     };
     var VI_RUNTIME_OVERRIDES = {
-        meta_key_help: "Giữ phím copy rồi click để copy nhanh nội dung trên trang.",
-        analytics_append_actions: "Lượt copy theo selection"
+        meta_key_help: "Giữ phím copy rồi click để copy nhanh nội dung trên trang."
     };
 
     var DEFAULT_ANALYTICS = {
@@ -48,11 +47,11 @@ var DEFAULT_SETTINGS = {
         save_status_saved: "Đã lưu",
         settings_eyebrow: "Thiết lập",
         settings_title: "Copy text with Alt-Click",
-        settings_intro: "Cấu hình thao tác copy, hover preview, chế độ an toàn và lịch sử trên các website.",
+        settings_intro: "Cấu hình thao tác copy, khung xem trước, chế độ an toàn và lịch sử trên các website.",
         tab_general: "Chung", tab_sites: "Website", tab_feedback: "Phản hồi", tab_language: "Ngôn ngữ", tab_history: "Lịch sử",
         general_section_title: "Điều khiển chung", sites_section_title: "Domain loại trừ",
         meta_key_label: "Phím thao tác copy", meta_key_help: "Giữ phím copy rồi click để copy nhanh nội dung trên trang.",
-        preview_enabled_label: "Hover preview", preview_enabled_help: "Giữ phím copy để xem trước. Cuộn khi khung đang hiển thị để mở rộng hoặc thu hẹp vùng copy.",
+        preview_enabled_label: "Xem trước khi rê chuột", preview_enabled_help: "Giữ phím copy để xem trước. Cuộn khi khung đang hiển thị để mở rộng hoặc thu hẹp vùng copy.",
         scope_sentence: "Câu", scope_paragraph: "Đoạn", scope_container: "Vùng chứa",
         target_type_action: "Thao tác", target_type_link: "Liên kết", target_type_table: "Bảng", target_type_code: "Mã", target_type_list: "Danh sách",
         target_type_image: "Hình ảnh", target_type_control: "Điều khiển", target_type_selection: "Vùng chọn", target_type_text: "Văn bản",
@@ -65,30 +64,31 @@ var DEFAULT_SETTINGS = {
         excluded_domains_add_label: "Thêm domain", excluded_domains_add_placeholder: "vi-du.com", excluded_domains_empty: "Chưa có domain nào bị loại trừ.",
         unlocked_domains_title: "Trang đã mở khoá copy", unlocked_domains_help: "Các trang đang bật mở khoá copy. Bật từ popup khi đang ở trang đó.", unlocked_domains_empty: "Chưa mở khoá trang nào.",
         excluded_domains_import_label: "Dán nhiều domain", excluded_domains_import_help: "Dán mỗi domain trên một dòng rồi bấm Áp dụng.",
-        excluded_domains_help: "Các domain bị loại trừ sẽ tắt cả hover preview và hành động copy.",
+        excluded_domains_help: "Các domain bị loại trừ sẽ tắt cả khung xem trước và hành động copy.",
         add_domain_button: "Thêm domain", apply_bulk_button: "Áp dụng danh sách", domain_remove_button: "Xóa",
         feedback_title: "Hiển thị phản hồi", toast_duration_label: "Thời lượng phản hồi", toast_duration_help: "Tùy chỉnh thời gian hiển thị hiệu ứng copy nổi.", toast_duration_unit: "ms",
         language_title: "Ngôn ngữ", ui_language_label: "Ngôn ngữ extension", ui_language_help: "Auto dùng ngôn ngữ trình duyệt. Có thể ép sang English hoặc Tiếng Việt.",
         ui_language_auto: "Tự động", ui_language_en: "English", ui_language_vi: "Tiếng Việt",
         history_title: "Lịch sử copy", copy_history_limit_label: "Số mục lịch sử lưu lại", copy_history_limit_help: "Số mục copy gần đây sẽ được giữ trong bộ nhớ cục bộ.",
         copy_history_empty: "Chưa có mục copy nào.", copy_history_recopied: "Đã copy lại từ lịch sử", copy_history_appended: "Đã copy mục trong lịch sử", copy_history_cleared: "Đã xóa lịch sử",
-        copy_history_source_click: "Click từ extension", copy_history_source_shortcut: "Phím tắt extension", copy_history_source_history: "Replay lịch sử", copy_history_source_native: "Copy mặc định",
+        copy_history_source_click: "Click từ extension", copy_history_source_shortcut: "Phím tắt extension", copy_history_source_history: "Copy lại từ lịch sử", copy_history_source_native: "Copy mặc định",
         history_copy_button: "Copy lại", history_append_button: "Copy thông minh", history_delete_button: "Xóa", history_expand_button: "Xem đầy đủ", history_collapse_button: "Ẩn bớt",
         history_pin_button: "Ghim", history_unpin_button: "Bỏ ghim", history_bulk_select_button: "Chọn nhiều mục", history_bulk_cancel_button: "Hủy chọn",
         history_bulk_delete_button: "Xóa mục đã chọn", history_bulk_copy_button: "Copy mục đã chọn", history_bulk_append_button: "Copy gộp mục đã chọn",
         history_search_label: "Tìm trong lịch sử", history_search_placeholder: "Tìm theo nội dung hoặc hostname",
         history_filter_source_label: "Nguồn", history_filter_mode_label: "Chế độ", history_filter_domain_label: "Domain", history_filter_all: "Tất cả",
-        history_filter_click: "Click từ extension", history_filter_shortcut: "Phím tắt extension", history_filter_history: "Replay lịch sử", history_filter_native: "Copy mặc định",
+        history_filter_click: "Click từ extension", history_filter_shortcut: "Phím tắt extension", history_filter_history: "Copy lại từ lịch sử", history_filter_native: "Copy mặc định",
         history_filter_copy: "Copy", history_filter_append: "Copy thông minh", history_filter_append_fallback: "Copy thay thế", history_filter_pinned_label: "Chỉ hiện mục ghim",
         history_group_label: "Nhóm theo", history_group_none: "Không nhóm", history_group_domain: "Domain", history_group_source: "Nguồn", history_group_date: "Ngày",
-        history_sort_label: "Sắp xếp", history_sort_newest: "Mới nhất", history_sort_oldest: "Cũ nhất", history_sort_replayed: "Replay nhiều nhất", history_sort_pinned: "Ưu tiên ghim",
-        history_recency_now: "Vừa xong", history_no_results: "Không có mục lịch sử phù hợp.",
-        analytics_title: "Phân tích nội bộ", analytics_total_actions: "Tổng hành động", analytics_append_actions: "Lượt copy theo selection", analytics_native_actions: "Lượt copy mặc định",
-        analytics_selection_actions: "Lượt copy theo selection", analytics_shortcut_actions: "Lượt dùng phím tắt", analytics_blocked_actions: "Lượt bị chặn", analytics_toast_events: "Lượt toast hiển thị",
+        history_sort_label: "Sắp xếp", history_sort_newest: "Mới nhất", history_sort_oldest: "Cũ nhất", history_sort_replayed: "Copy lại nhiều nhất", history_sort_pinned: "Ưu tiên ghim",
+        history_recency_now: "Vừa xong", history_recency_minutes: "{n} phút trước", history_recency_hours: "{n} giờ trước", history_recency_days: "{n} ngày trước",
+        history_bulk_toggle_button: "Chọn nhiều mục", clear_history_button: "Xóa lịch sử", clear_confirm: "Bấm lần nữa để xóa hết", popup_history_onboarding: "Giữ {key} rồi click vào chữ bất kỳ để copy.", history_no_results: "Không có mục lịch sử phù hợp.",
+        analytics_title: "Phân tích nội bộ", analytics_total_actions: "Tổng hành động", analytics_native_actions: "Lượt copy mặc định",
+        analytics_selection_actions: "Lượt copy vùng chọn", analytics_shortcut_actions: "Lượt dùng phím tắt", analytics_blocked_actions: "Lượt bị chặn", analytics_toast_events: "Lượt toast hiển thị",
         analytics_top_domains: "Domain dùng nhiều nhất", analytics_empty_domains: "Chưa có hoạt động domain nào.", analytics_reset_done: "Đã xóa analytics", reset_analytics_button: "Xóa analytics",
         history_deleted: "Đã xóa mục lịch sử", history_selection_cleared: "Đã bỏ chọn", history_bulk_done: "Đã hoàn thành thao tác hàng loạt",
         popup_title: "Copy text with Alt-Click",
-        popup_site_label: "Website hiện tại", popup_modifier_label: "Phím copy", popup_preview_label: "Hover preview", popup_preview_hint: "Giữ phím copy để xem trước; cuộn để đổi phạm vi.",
+        popup_site_label: "Website hiện tại", popup_modifier_label: "Phím copy", popup_preview_label: "Xem trước khi rê chuột", popup_preview_hint: "Giữ phím copy để xem trước; cuộn để đổi phạm vi.",
         popup_safe_label: "Bỏ qua editor", popup_safe_hint: "Tránh copy trong contenteditable và rich text editor.", popup_duration_label: "Thời lượng phản hồi",
         popup_site_active: "Đang bật", popup_site_excluded: "Đã loại trừ", popup_site_unsupported: "Không hỗ trợ", popup_site_unknown: "Trang này không thể chạy script",
         popup_toggle_include: "Cho phép website này", popup_toggle_exclude: "Loại trừ website này", popup_history_title: "Lịch sử gần đây", popup_history_empty: "Chưa có mục copy gần đây.",
@@ -99,7 +99,7 @@ var DEFAULT_SETTINGS = {
         backup_imported: "Đã nhập bản sao lưu", backup_invalid: "File này không phải bản sao lưu hợp lệ.",
         backup_import_confirm: "Nhập sẽ thay cài đặt hiện tại (số mục lịch sử không bị giảm) và thêm các mục lịch sử chưa có. Tiếp tục?",
         toast_copy_failed: "Copy thất bại", toast_fragment_link: "Link tới đoạn chữ này", toast_fragment_unavailable: "Không có chữ hiển thị để tạo link", toast_collected: "Đã gom {n}",
-        toast_not_saved: "Không lưu vào lịch sử",
+        toast_not_saved: "Không lưu vào lịch sử", toast_nothing_to_copy: "Không có gì để copy ở đây",
         collect_mode_on: "Bật chế độ gom: các lần copy được nối lại", collect_mode_off: "Tắt chế độ gom ({n})",
         popup_unlock_label: "Mở khoá copy trên trang này", popup_unlock_hint: "Cho bôi đen, chuột phải và Ctrl+C ở trang chặn copy.", backup_export_failed: "Xuất bản sao lưu thất bại", backup_import_failed: "Nhập bản sao lưu thất bại",
         popup_more_label: "Thiết lập khác", popup_view_all_history: "Xem toàn bộ lịch sử", history_transform_button: "Biến đổi",
@@ -695,6 +695,38 @@ var DEFAULT_SETTINGS = {
         return fallback || key;
     }
 
+    // Clearing cannot be undone and also takes pinned items, so the button asks for a second click.
+    function addConfirmedClick(button, getQuestion, action) {
+        var label = null;
+        var timer = 0;
+        function reset() {
+            clearTimeout(timer);
+            if (label !== null) button.textContent = label;
+            label = null;
+        }
+        button.addEventListener("click", function () {
+            if (label !== null) {
+                reset();
+                action();
+                return;
+            }
+            label = button.textContent;
+            button.textContent = getQuestion();
+            timer = setTimeout(reset, 4000);
+        });
+        button.addEventListener("blur", reset);
+    }
+
+    function formatRelativeTime(t, value) {
+        var delta = Date.now() - Number(value || 0);
+        if (!Number.isFinite(delta) || delta < 60000) return t("history_recency_now", "Just now");
+        var minutes = Math.round(delta / 60000);
+        if (minutes < 60) return t("history_recency_minutes", "{n}m ago").replace("{n}", minutes);
+        var hours = Math.round(minutes / 60);
+        if (hours < 24) return t("history_recency_hours", "{n}h ago").replace("{n}", hours);
+        return t("history_recency_days", "{n}d ago").replace("{n}", Math.round(hours / 24));
+    }
+
     function normalizeHistoryEntry(entry) {
         if (!entry) return null;
         var normalizedText = String(entry.text === undefined || entry.text === null ? "" : entry.text);
@@ -1156,6 +1188,8 @@ module.exports = {
     SUPPORTED_LINK_COPY_FORMATS: SUPPORTED_LINK_COPY_FORMATS,
     SMART_FORMATS: SMART_FORMATS,
     UI_MESSAGES: VI_MESSAGES,
+    addConfirmedClick: addConfirmedClick,
+    formatRelativeTime: formatRelativeTime,
     normalizeDomain: normalizeDomain,
     normalizeExcludedDomains: normalizeExcludedDomains,
     normalizeMetaKey: normalizeMetaKey,

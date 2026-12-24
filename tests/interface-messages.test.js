@@ -1,0 +1,31 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const core = require("../src/shared/core.js");
+
+const ROOT = path.join(__dirname, "..");
+const read = function (name) { return fs.readFileSync(path.join(ROOT, name), "utf8"); };
+
+for (const page of ["popup", "options"]) {
+  test(`every ${page} label exists on the page and has a Vietnamese text`, function () {
+    const html = read(`${page}.html`);
+    const ids = Array.from(read(`src/${page}/ui.js`).matchAll(/set(?:Text|Label)\("([a-z_]+)"/g), function (match) { return match[1]; });
+    assert.ok(ids.length > 10);
+    assert.deepEqual(ids.filter(function (id) { return !html.includes(`id="${id}"`); }), []);
+    assert.deepEqual(ids.filter(function (id) { return !core.UI_MESSAGES[id]; }), []);
+  });
+}
+
+test("relative times are translated", function () {
+  const english = function (key, fallback) { return core.translate("en", key, fallback); };
+  const vietnamese = function (key, fallback) { return core.translate("vi", key, fallback); };
+  const minutesAgo = function (count) { return Date.now() - count * 60000; };
+
+  assert.equal(core.formatRelativeTime(english, minutesAgo(2)), "2m ago");
+  assert.equal(core.formatRelativeTime(english, minutesAgo(180)), "3h ago");
+  assert.equal(core.formatRelativeTime(vietnamese, minutesAgo(2)), "2 phút trước");
+  assert.equal(core.formatRelativeTime(vietnamese, minutesAgo(180)), "3 giờ trước");
+  assert.equal(core.formatRelativeTime(vietnamese, minutesAgo(2880)), "2 ngày trước");
+  assert.equal(core.formatRelativeTime(vietnamese, Date.now()), "Vừa xong");
+});

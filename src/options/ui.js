@@ -43,6 +43,7 @@ function createOptionsUi(context) {
   }
 
   function applyMessages() {
+    document.documentElement.lang = context.utils.getLanguage(context.getSettings(), chrome.i18n.getUILanguage()) === "vi" ? "vi" : "en";
     setText("settings_eyebrow", "Settings");
     setText("settings_title", "Copy text with Alt-Click");
     setText("settings_intro", "Configure how copy gestures, hover previews, safe-mode protections, and history behave across websites.");
@@ -94,7 +95,7 @@ function createOptionsUi(context) {
     setText("analytics_title", "Local analytics");
     setText("reset_analytics_button", "Reset analytics");
     setText("analytics_total_actions", "Total actions");
-    setText("analytics_append_actions", "Selection-first copies");
+    setText("analytics_selection_actions", "Selection-first copies");
     setText("analytics_native_actions", "Native copies");
     setText("analytics_shortcut_actions", "Shortcut usage");
     setText("analytics_blocked_actions", "Blocked attempts");

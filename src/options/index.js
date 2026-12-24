@@ -230,12 +230,13 @@
         reportOptionsError("Bulk replaying history failed.", error);
       });
     });
-    document.getElementById("clear_history_button").addEventListener("click", function () {
+    const getClearQuestion = function () { return context.ui.t("clear_confirm", "Click again to clear all"); };
+    utils.addConfirmedClick(document.getElementById("clear_history_button"), getClearQuestion, function () {
       context.history.clearHistory().catch(function (error) {
         reportOptionsError("Clearing history failed.", error);
       });
     });
-    document.getElementById("reset_analytics_button").addEventListener("click", function () {
+    utils.addConfirmedClick(document.getElementById("reset_analytics_button"), getClearQuestion, function () {
       context.history.resetAnalytics().catch(function (error) {
         reportOptionsError("Resetting analytics failed.", error);
       });
