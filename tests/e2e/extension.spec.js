@@ -483,7 +483,7 @@ test("copies text inside a cross-origin iframe", async function () {
 
 test("copies text inside frames that have no address of their own", async function () {
   const { page } = await openPage("fixtures/frames-and-dialogs.html");
-  for (const [frame, expected] of [["#srcdoc-frame", "Srcdoc words"], ["#blank-frame", "Blank words"], ["#blob-frame", "Blob words"]]) {
+  for (const [frame, expected] of [["#srcdoc-frame", "Srcdoc words"], ["#blank-frame", "Blank words"], ["#blob-frame", "Blob words"], ["#written-frame", "Written words"]]) {
     await clearClipboard(page);
     await altClick(page.frameLocator(frame).locator("p"));
     await expect.poll(async function () { return readClipboard(page); }, { message: frame }).toBe(expected);
@@ -531,6 +531,29 @@ test("copies disabled controls and the label of a checkbox", async function () {
     await page.locator(selector).click({ modifiers: ["Alt"], force: true });
     await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
   }
+
+  // Ending a drag on a disabled button is not a click on it.
+  await clearClipboard(page);
+  const button = await page.locator("#disabled-button").boundingBox();
+  await page.locator("#plain").hover();
+  await page.keyboard.down("Alt");
+  await page.mouse.down();
+  await page.mouse.move(button.x + 5, button.y + 5, { steps: 3 });
+  await page.mouse.up();
+  await page.keyboard.up("Alt");
+  await page.waitForTimeout(300);
+  expect(await readClipboard(page)).not.toBe("Pay now");
+  await page.close();
+});
+
+test("one click inside a disabled fieldset copies once", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  await page.bringToFront();
+  await toggleCollect("/fixtures/frames-and-dialogs.html");
+  await page.locator("#legend").click({ modifiers: ["Alt"], force: true });
+  await expect.poll(async function () { return readClipboard(page); }).toBe("Address");
+  await page.waitForTimeout(400);
+  expect(await readClipboard(page)).toBe("Address");
   await page.close();
 });
 
@@ -584,7 +607,8 @@ test("the hover outline is raised above modal dialogs, popovers and fullscreen e
   await hover("#popover-text");
   await expect.poll(isRaised).toBe(true);
   await page.keyboard.up("Alt");
-  // The page's own popover stays open.
+  // The overlay leaves no open popover behind, and the page's own one stays open.
+  await expect.poll(isRaised).toBe(false);
   expect(await page.evaluate(function () { return document.getElementById("popover").matches(":popover-open"); })).toBe(true);
 
   // A dialog that opens later covers the raised overlay until it is raised again.

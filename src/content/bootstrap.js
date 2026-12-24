@@ -78,6 +78,9 @@
   updateSettings();
   attachExtensionListeners();
   attachDomListeners();
+  // document.open() drops every listener of a page; adding one that is still there changes nothing.
+  const rewriteObserver = new MutationObserver(attachDomListeners);
+  rewriteObserver.observe(document, { childList: true });
 
   function onStorageChanged(changes, areaName) {
     if (!isExtensionUsable()) {
@@ -239,6 +242,7 @@
   function attachDomListeners() {
     // On window, ahead of pages that stop clicks at window capture.
     window.addEventListener("click", events.handleClick, true);
+    window.addEventListener("pointerdown", events.handleDisabledControlPress, true);
     window.addEventListener("pointerup", events.handleDisabledControlPress, true);
     window.addEventListener("mousedown", events.handleDoubleClickGesture, true);
     window.addEventListener("dblclick", events.handleDoubleClickGesture, true);
@@ -259,6 +263,7 @@
 
   function removeDomListeners() {
     window.removeEventListener("click", events.handleClick, true);
+    window.removeEventListener("pointerdown", events.handleDisabledControlPress, true);
     window.removeEventListener("pointerup", events.handleDisabledControlPress, true);
     window.removeEventListener("mousedown", events.handleDoubleClickGesture, true);
     window.removeEventListener("dblclick", events.handleDoubleClickGesture, true);
@@ -300,6 +305,7 @@
     }
 
     removeExtensionListeners();
+    rewriteObserver.disconnect();
     removeDomListeners();
     copyUnlock.setActive(false);
     helpers.hidePreview();

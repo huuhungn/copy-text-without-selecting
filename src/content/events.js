@@ -4,6 +4,7 @@ function createContentEvents(context) {
   const utils = context.utils;
   const hoverState = context.state.hoverState;
   const helpers = context.helpers;
+  let pressedControl = null;
 
   function handleClick(event) {
     if (!context.isExtensionUsable()) {
@@ -31,7 +32,9 @@ function createContentEvents(context) {
       return;
     }
 
-    claimCopyGesture(event);
+    if (event.type !== "pointerup") {
+      claimCopyGesture(event);
+    }
     helpers.syncPointerState(event);
     hoverState.hoveredElement = deepTarget;
     const targetOptions = {
@@ -54,10 +57,20 @@ function createContentEvents(context) {
 
   // Chrome sends no click for a disabled button or field, only pointer events.
   function handleDisabledControlPress(event) {
-    const target = event.composedPath ? event.composedPath()[0] : event.target;
-    if (event.button === 0 && target && typeof target.closest === "function" && target.closest(":disabled")) {
+    const control = getDisabledControl(event);
+    if (event.type === "pointerdown") {
+      pressedControl = control;
+    } else if (control && control === pressedControl) {
       handleClick(event);
     }
+  }
+
+  function getDisabledControl(event) {
+    const target = event.composedPath ? event.composedPath()[0] : event.target;
+    // The text and links of a disabled fieldset still get clicks.
+    return event.button === 0 && target && typeof target.closest === "function"
+      ? target.closest(":disabled:not(fieldset)")
+      : null;
   }
 
   // Alt+Tab never delivers the keyup, so the outline would stay on the page behind.

@@ -858,8 +858,10 @@ function createContentTargeting(context, dependencies) {
     if (!element || element.nodeName != "INPUT") {
       return false;
     }
-    const hints = [element.getAttribute("autocomplete"), element.name, element.id].join(" ");
-    return element.type == "password" || /passw|passcode|pwd|one-time-code|cc-(number|csc)/i.test(hints);
+    const hints = [element.getAttribute("autocomplete"), element.name, element.id].join(" ")
+      .replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]/g, " ").toLowerCase();
+    return element.type == "password"
+      || /passw|pass ?(code|phrase)|pwd|mat ?khau|one ?time|security ?code|card ?num|cc (number|csc)|\b(otp|totp|cvv|cvc)|\b(pass|pin|csc)\b/.test(hints);
   }
 
   function getElementNode(node) {

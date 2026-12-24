@@ -26,5 +26,6 @@ test("a page cannot choose another host with a base element or a sandbox", funct
     { hostname: "shop.example", url: "https://shop.example/" });
   assert.deepEqual(addressOf({ hostname: "", href: "about:srcdoc", ancestorOrigins: ["https://shop.example"] }, "null", "https://shop.example/a"),
     { hostname: "shop.example", url: "https://shop.example/a" });
+  assert.equal(addressOf({ hostname: "", href: "about:srcdoc", ancestorOrigins: ["null", "https://shop.example"] }, "null", "about:srcdoc").hostname, "shop.example");
   assert.deepEqual(addressOf({ hostname: "", href: "about:blank" }, "null", "about:blank"), { hostname: "", url: "about:blank" });
 });

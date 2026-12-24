@@ -1,11 +1,10 @@
 // The site a frame belongs to. about:blank, srcdoc and blob: frames have no host of their own, so they count as
-// the page that made them; a sandboxed one has an opaque origin and counts as its parent.
+// the page that made them; a sandboxed one has an opaque origin and counts as the nearest page around it.
 function getPageAddress() {
   if (window.location.hostname) {
     return { hostname: window.location.hostname, url: window.location.href };
   }
-  const ancestors = window.location.ancestorOrigins || [];
-  const origin = [window.origin, ancestors[0]].find(function (candidate) {
+  const origin = [window.origin].concat(Array.from(window.location.ancestorOrigins || [])).find(function (candidate) {
     return /^https?:/.test(String(candidate || ""));
   });
   if (!origin) {

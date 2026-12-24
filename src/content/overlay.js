@@ -107,6 +107,7 @@ function createContentOverlay(context, targeting, extraction) {
     context.state.overlayState.preview.classList.remove("visible");
     context.state.overlayState.targetBadge.style.display = "none";
     context.state.overlayState.warnBadge.style.display = "none";
+    lowerOverlay();
   }
 
   function showCopyFeedback(rect, result, details) {
@@ -226,6 +227,7 @@ function createContentOverlay(context, targeting, extraction) {
     toast.style.visibility = "";
     toast.addEventListener("animationend", function () {
       toast.remove();
+      lowerOverlay();
     }, { once: true });
   }
 
@@ -242,6 +244,7 @@ function createContentOverlay(context, targeting, extraction) {
     overlayState.layer.appendChild(toast);
     toast.addEventListener("animationend", function () {
       toast.remove();
+      lowerOverlay();
     }, { once: true });
   }
 
@@ -360,6 +363,15 @@ function createContentOverlay(context, targeting, extraction) {
     }
     host.showPopover();
     raisedOver = topElement;
+  }
+
+  // Pages look for open popovers of their own, so the overlay is one only while it shows something.
+  function lowerOverlay() {
+    const { host, layer, preview } = context.state.overlayState;
+    if (host.hasAttribute("popover") && !preview.classList.contains("visible") && !layer.querySelector(".cursor-toast")) {
+      host.removeAttribute("popover");
+      raisedOver = null;
+    }
   }
 
   function getTopLayerElement(element) {
