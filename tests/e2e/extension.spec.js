@@ -408,6 +408,28 @@ test("copied text keeps the characters, spaces and lines the page shows", async 
   await page.close();
 });
 
+test("a selection that touches a KaTeX formula is copied with its TeX source", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  async function copySelection(selector, target) {
+    await page.evaluate(function (query) {
+      getSelection().selectAllChildren(document.querySelector(query));
+    }, selector);
+    await altClick(page.locator(target));
+  }
+
+  await copySelection("#sentence", "#sentence");
+  await expect.poll(async function () { return readClipboard(page); }).toBe("Energy equals $E=m$ for any mass.");
+  expect(await readClipboardHtml(page)).toContain("$E=m$");
+  expect(await readClipboardHtml(page)).not.toContain("<math");
+
+  await copySelection("#glyphs", "#glyphs");
+  await expect.poll(async function () { return readClipboard(page); }).toBe("$E=m$");
+
+  await copySelection("#display", "#display .katex-html");
+  await expect.poll(async function () { return readClipboard(page); }).toBe("$$a+b$$");
+  await page.close();
+});
+
 test("rich clipboard content matches the outlined text", async function () {
   const { page } = await openPage("fixtures/text-fidelity.html");
   await page.locator("#partial").scrollIntoViewIfNeeded();
