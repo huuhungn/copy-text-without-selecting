@@ -696,22 +696,31 @@ var DEFAULT_SETTINGS = {
     }
 
     // Clearing cannot be undone and also takes pinned items, so the button asks for a second click.
+    // A double-click or a held Enter key is not that second click.
     function addConfirmedClick(button, getQuestion, action) {
-        var label = null;
+        var label = "";
+        var question = null;
         var timer = 0;
+        var lastClickAt = 0;
         function reset() {
             clearTimeout(timer);
-            if (label !== null) button.textContent = label;
-            label = null;
+            if (question !== null && button.textContent === question) button.textContent = label;
+            question = null;
         }
         button.addEventListener("click", function () {
-            if (label !== null) {
+            var isRepeat = Date.now() - lastClickAt < 500;
+            lastClickAt = Date.now();
+            // The page may have rewritten its labels meanwhile; then the question has to be asked again.
+            if (question !== null && button.textContent === question) {
+                if (isRepeat) return;
                 reset();
                 action();
                 return;
             }
+            clearTimeout(timer);
             label = button.textContent;
-            button.textContent = getQuestion();
+            question = getQuestion();
+            button.textContent = question;
             timer = setTimeout(reset, 4000);
         });
         button.addEventListener("blur", reset);

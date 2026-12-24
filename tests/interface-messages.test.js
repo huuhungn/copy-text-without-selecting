@@ -29,3 +29,38 @@ test("relative times are translated", function () {
   assert.equal(core.formatRelativeTime(vietnamese, minutesAgo(2880)), "2 ngày trước");
   assert.equal(core.formatRelativeTime(vietnamese, Date.now()), "Vừa xong");
 });
+
+test("a destructive button acts only on a separate second click while its question is shown", function (t) {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10000 });
+  const listeners = {};
+  const button = {
+    textContent: "Clear",
+    addEventListener: function (type, listener) { listeners[type] = listener; },
+  };
+  let runs = 0;
+  core.addConfirmedClick(button, function () { return "Sure?"; }, function () { runs += 1; });
+
+  listeners.click();
+  assert.equal(button.textContent, "Sure?");
+  for (let repeat = 0; repeat < 30; repeat += 1) {
+    t.mock.timers.tick(30);
+    listeners.click();
+  }
+  assert.equal(runs, 0, "held Enter key");
+
+  button.textContent = "Clear";
+  t.mock.timers.tick(600);
+  listeners.click();
+  assert.deepEqual([runs, button.textContent], [0, "Sure?"], "asks again after the page rewrote the label");
+  t.mock.timers.tick(600);
+  listeners.click();
+  assert.deepEqual([runs, button.textContent], [1, "Clear"]);
+
+  t.mock.timers.tick(600);
+  listeners.click();
+  t.mock.timers.tick(4000);
+  assert.equal(button.textContent, "Clear");
+  listeners.click();
+  listeners.blur();
+  assert.deepEqual([runs, button.textContent], [1, "Clear"]);
+});

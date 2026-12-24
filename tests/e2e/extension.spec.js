@@ -252,13 +252,18 @@ async function clearClipboard(page) {
 }
 
 async function readClipboardHtml(page) {
-  return page.evaluate(async function () {
-    const items = await navigator.clipboard.read();
-    const item = items.find(function (candidate) {
-      return candidate.types.includes("text/html");
-    });
-    if (!item) return "";
-    return (await item.getType("text/html")).text();
+  return page.evaluate(async function readHtml(attempt) {
+    try {
+      const items = await navigator.clipboard.read();
+      const item = items.find(function (candidate) {
+        return candidate.types.includes("text/html");
+      });
+      return item ? await (await item.getType("text/html")).text() : "";
+    } catch (error) {
+      // The copy under test landed between read() and getType().
+      if (error.name === "InvalidStateError" && (attempt || 0) < 3) return readHtml((attempt || 0) + 1);
+      throw error;
+    }
   });
 }
 
@@ -1164,7 +1169,10 @@ test("clearing the history needs a second click", async function () {
   expect((await readHistoryEntries()).length).toBeGreaterThan(0);
   await popup.locator("#popup_meta_key").focus();
   await expect(button).toHaveText("Clear history");
-  await button.click();
+  await button.dblclick();
+  await expect(button).toHaveText("Click again to clear all");
+  expect((await readHistoryEntries()).length).toBeGreaterThan(0);
+  await popup.waitForTimeout(600);
   await button.click();
   await expect.poll(async function () { return (await readHistoryEntries()).length; }).toBe(0);
   await expect(button).toHaveText("Clear history");

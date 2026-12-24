@@ -192,7 +192,6 @@ function createContentOverlay(context, targeting, extraction) {
     const overlayState = getOverlayState();
     const toast = document.createElement("div");
     toast.className = "cursor-toast";
-    toast.setAttribute("role", "status");
     toast.textContent = label;
     if (detail) {
       const detailNode = document.createElement("span");
@@ -201,7 +200,7 @@ function createContentOverlay(context, targeting, extraction) {
       toast.appendChild(detailNode);
     }
     toast.style.visibility = "hidden";
-    overlayState.layer.appendChild(toast);
+    overlayState.toasts.replaceChildren(toast);
 
     const toastW = toast.offsetWidth || 80;
     const toastH = toast.offsetHeight || 28;
@@ -238,14 +237,13 @@ function createContentOverlay(context, targeting, extraction) {
     raiseOverlay(overlayState.host, { node: hoverState.hoveredElement });
     const toast = document.createElement("div");
     toast.className = "cursor-toast";
-    toast.setAttribute("role", "status");
     toast.textContent = label;
     toast.style.left = Math.round(window.scrollX + (window.innerWidth / 2)) + "px";
     toast.style.top = Math.round(window.scrollY + Math.min(window.innerHeight * 0.3, 180)) + "px";
     // Not transform: the animation sets that.
     toast.style.translate = "-50%";
     toast.style.animationDuration = settings().toastDurationMs + "ms";
-    overlayState.layer.appendChild(toast);
+    overlayState.toasts.replaceChildren(toast);
     toast.addEventListener("animationend", function () {
       toast.remove();
       lowerOverlay();
@@ -371,8 +369,8 @@ function createContentOverlay(context, targeting, extraction) {
 
   // Pages look for open popovers of their own, so the overlay is one only while it shows something.
   function lowerOverlay() {
-    const { host, layer, preview } = context.state.overlayState;
-    if (host.hasAttribute("popover") && !preview.classList.contains("visible") && !layer.querySelector(".cursor-toast")) {
+    const { host, toasts, preview } = context.state.overlayState;
+    if (host.hasAttribute("popover") && !preview.classList.contains("visible") && !toasts.firstChild) {
       host.removeAttribute("popover");
       raisedOver = null;
     }
@@ -450,6 +448,11 @@ function createContentOverlay(context, targeting, extraction) {
     layer.appendChild(feedback);
     layer.appendChild(targetBadge);
     layer.appendChild(warnBadge);
+
+    // One toast at a time; the region outlives them so that screen readers announce each one.
+    const toasts = document.createElement("div");
+    toasts.setAttribute("role", "status");
+    layer.appendChild(toasts);
     shadowRoot.appendChild(style);
     shadowRoot.appendChild(layer);
 
@@ -457,7 +460,7 @@ function createContentOverlay(context, targeting, extraction) {
 
     context.state.overlayState = {
       host: host,
-      layer: layer,
+      toasts: toasts,
       preview: preview,
       feedback: feedback,
       targetBadge: targetBadge,

@@ -6,7 +6,8 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
   async function copyCommand(clickedElement, source, options) {
     const precisionTarget = targeting.resolvePrecisionTarget(clickedElement, options);
     const copied = !!precisionTarget && await executePrecisionCopy(precisionTarget, source);
-    if (!copied) {
+    // Every frame gets the shortcut, so an empty one must not report failure next to the one that copied.
+    if (!copied && (source !== "shortcut" || window === window.top)) {
       persistence.saveAnalyticsEvent({ toastKind: "status", hostname: getPageAddress().hostname });
       overlay.showStatusToast(context.t("toast_nothing_to_copy", "Nothing to copy here"));
     }

@@ -34,6 +34,7 @@
             --chip-native-bg: rgba(148, 163, 184, 0.12);
             --focus-ring: #0284c7;
             --control-border: #7c8ba1;
+            --on-accent: #ecfeff;
         }
 
         @media (prefers-color-scheme: dark) {
@@ -69,6 +70,7 @@
                 --chip-native-bg: rgba(51, 65, 85, 0.4);
                 --focus-ring: #38bdf8;
                 --control-border: #7488a3;
+                --on-accent: #042f2e;
             }
         }
 
@@ -276,7 +278,7 @@
         }
 
         .button.primary {
-            color: #ecfeff;
+            color: var(--on-accent);
             background: linear-gradient(135deg, var(--accent), var(--accent-alt));
             box-shadow: var(--shadow-btn);
         }
@@ -443,7 +445,7 @@
             border-radius: 999px;
             font-size: 12px;
             font-weight: 600;
-            color: #ecfeff;
+            color: var(--on-accent);
             background: var(--accent);
             box-shadow: var(--shadow-btn);
             opacity: 0;
