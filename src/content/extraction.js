@@ -34,8 +34,10 @@ function createContentExtraction(context, targeting) {
 
     let raw;
     switch (extractionContext.kind) {
-      case "selection":
-        return cleanText(extractionContext.text).trim();
+      case "selection": {
+        const formulaRange = getFormulaRange(extractionContext.range);
+        return formulaRange ? getRangeLines(formulaRange) : cleanText(extractionContext.text).trim();
+      }
       case "scope":
         return finishLines(extractionContext.text || collectVisibleLines(extractionContext.node));
       case "table":
@@ -512,6 +514,49 @@ function createContentExtraction(context, targeting) {
     return delimiter + tex + delimiter;
   }
 
+  // A selection that touches a KaTeX formula takes the whole formula, so its TeX source can replace the glyphs.
+  // Returns null for any other selection, which is then copied as the browser reads it.
+  function getFormulaRange(range) {
+    if (!range || !range.commonAncestorContainer) {
+      return null;
+    }
+    const start = getEnclosingFormula(range.startContainer);
+    const end = getEnclosingFormula(range.endContainer);
+    if (!start && !end && !range.cloneContents().querySelector('.katex annotation[encoding="application/x-tex"]')) {
+      return null;
+    }
+    const whole = range.cloneRange();
+    if (start) {
+      whole.setStartBefore(start);
+    }
+    if (end) {
+      whole.setEndAfter(end);
+    }
+    return whole;
+  }
+
+  function getEnclosingFormula(node) {
+    const element = targeting.getElementNode(node);
+    const formula = element && element.closest(".katex");
+    return formula && getTexSource(formula) ? formula.closest(".katex-display") || formula : null;
+  }
+
+  function getRangeLines(range) {
+    const root = targeting.getElementNode(range.commonAncestorContainer);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const slices = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (range.intersectsNode(node)) {
+        slices.push({
+          node: node,
+          startOffset: node === range.startContainer ? range.startOffset : 0,
+          endOffset: node === range.endContainer ? range.endOffset : node.textContent.length,
+        });
+      }
+    }
+    return finishLines(collectVisibleLines(root, { slices: slices }));
+  }
+
   function getComposedChildren(node) {
     if (node.nodeName.toUpperCase() === "SLOT" && typeof node.assignedNodes == "function") {
       const assignedNodes = node.assignedNodes({ flatten: true });
@@ -674,9 +719,15 @@ function createContentExtraction(context, targeting) {
       }
 
       if (target.range) {
-        const fragment = target.range.cloneContents();
+        const fragment = (getFormulaRange(target.range) || target.range).cloneContents();
         const wrapper = document.createElement("div");
         wrapper.appendChild(fragment);
+        Array.from(wrapper.querySelectorAll ? wrapper.querySelectorAll(".katex") : []).forEach(function (formula) {
+          const tex = getTexSource(formula);
+          if (tex) {
+            formula.textContent = tex;
+          }
+        });
         return sanitizeHtml(serializeNodeChildrenToHtml(wrapper));
       }
 
