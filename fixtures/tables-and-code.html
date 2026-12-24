@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Tables and code fixture</title>
+    <style>
+      body { font: 16px/1.5 sans-serif; margin: 24px; }
+      td, th { border: 1px solid #999; padding: 4px 8px; }
+      pre { margin: 8px 0; }
+      .line { display: block; }
+      .grid { display: grid; }
+      .prompt, .number { user-select: none; }
+    </style>
+  </head>
+  <body>
+    <table id="blank-corner">
+      <tr><td></td><th>Q1</th><th>Q2</th></tr>
+      <tr><th>Revenue</th><td>10</td><td>12, <b>up</b></td></tr>
+    </table>
+    <table id="merged">
+      <thead><tr><th colspan="2">Name</th><th>Age</th></tr></thead>
+      <tbody>
+        <tr><td rowspan="2">Group</td><td>Ana</td><td>31</td></tr>
+        <tr><td>Marco</td><td>42</td></tr>
+        <tr style="display: none"><td>hidden</td><td>row</td><td>0</td></tr>
+        <tr><td colspan="100">Total: 2</td></tr>
+      </tbody>
+    </table>
+    <table id="inline-code-table"><tr><td>Run <code>npm ci</code></td><td>first</td></tr></table>
+    <table id="numbered-code">
+      <tr><td class="linenos"><pre>1
+2</pre></td><td><pre class="source">if a:
+    b()</pre></td></tr>
+    </table>
+    <pre><code id="code-table"><table class="hljs-ln"><tr><td class="hljs-ln-numbers">1</td><td class="source">if a:</td></tr><tr><td class="hljs-ln-numbers">2</td><td>    b()</td></tr></table></code></pre>
+    <pre id="code-divs"><div>a = 1</div><div><br></div><div>  b = 2</div></pre>
+    <pre id="code-grid"><code class="grid"><span class="line">a = 1</span>
+<span class="line">  b = 2</span></code></pre>
+    <pre id="code-many"><code>first()</code>
+<code>  second()</code></pre>
+    <pre id="code-numbers"><code><span class="linenumber">1</span><span class="source">a = 1
+</span><span class="number">2</span><span>b = 2</span></code></pre>
+    <pre id="code-prompt"><span class="prompt">$ </span><span class="source">npm ci</span> <button>Copy</button></pre>
+    <pre id="code-locked" style="user-select: none">npm run locked</pre>
+    <table id="big"><tbody></tbody></table>
+    <script>
+      document.querySelector("#big tbody").innerHTML = Array.from({ length: 1000 }, function (_, row) {
+        return "<tr>" + Array.from({ length: 8 }, function (_, column) { return "<td>r" + row + "c" + column + "</td>"; }).join("") + "</tr>";
+      }).join("");
+    </script>
+  </body>
+</html>

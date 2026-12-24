@@ -3,6 +3,11 @@ function createContentExtraction(context, targeting) {
   const CONTROL_SELECTOR = "input, textarea, select";
   const LINK_SELECTOR = "a[href]";
   const MAX_ACCESSIBLE_LABEL_LENGTH = 500;
+  // Line numbers and copy buttons that highlighters put inside a code block.
+  const CODE_EXTRAS_SELECTOR = [
+    "button", "[role='button']", ".line-numbers:not(pre, code)", ".line-numbers-rows", ".line-number", ".lineno", ".linenos",
+    ".linenumber", ".react-syntax-highlighter-line-number", ".hljs-ln-numbers", ".gutter", ".rouge-gutter", ".blob-num",
+  ].join(", ");
   const SAFE_HTML_TAGS = new Set([
     "A", "B", "BLOCKQUOTE", "BR", "CODE", "DEL", "EM", "H1", "H2", "H3", "H4", "H5", "H6",
     "I", "LI", "OL", "P", "PRE", "S", "SPAN", "STRONG", "SUB", "SUP", "TABLE", "TBODY", "TD",
@@ -95,12 +100,13 @@ function createContentExtraction(context, targeting) {
       return { kind: "image", element: element };
     }
 
+    const codeContainer = getClosestCodeContainer(element);
     const table = getClosestMatchingElement(element, "table");
-    if (table) {
+    // Highlighters lay out line numbers with a table around or inside the code block.
+    if (table && !getClosestMatchingElement(codeContainer, "pre")) {
       return { kind: "table", table: table };
     }
 
-    const codeContainer = getClosestMatchingElement(element, "pre, code");
     if (codeContainer) {
       return { kind: "code", container: codeContainer };
     }
@@ -127,6 +133,13 @@ function createContentExtraction(context, targeting) {
       current = getComposedParentElement(current);
     }
     return null;
+  }
+
+  function getClosestCodeContainer(element) {
+    const container = getClosestMatchingElement(element, "pre, code");
+    const block = getClosestMatchingElement(container, "pre");
+    // Some highlighters wrap every line of the block in its own <code>.
+    return block && block.querySelectorAll("code").length > 1 ? block : container;
   }
 
   function getComposedParentElement(element) {
@@ -297,6 +310,24 @@ function createContentExtraction(context, targeting) {
     return writer.getText();
   }
 
+  // Stops at the first visible word, so pointing at a big container stays cheap.
+  function hasVisibleText(node) {
+    return targeting.isNodeVisible(node) && hasComposedText(node);
+  }
+
+  function hasComposedText(node) {
+    if (node.nodeType == Node.TEXT_NODE) {
+      return !!String(node.textContent || "").trim();
+    }
+    if (node.nodeType != Node.ELEMENT_NODE || !targeting.isElementShown(node, getStyle(node))) {
+      return false;
+    }
+    if (node.nodeName.toUpperCase() === "IMG") {
+      return !!String(node.getAttribute("alt") || "").trim();
+    }
+    return getComposedChildren(node).some(hasComposedText);
+  }
+
   function getStyle(element) {
     return element && window.getComputedStyle ? window.getComputedStyle(element) : null;
   }
@@ -438,28 +469,53 @@ function createContentExtraction(context, targeting) {
   }
 
   function extractTableAsTsv(table) {
-    return Array.from(table.rows || []).map(function (row) {
-      return Array.from(row.cells || []).filter(targeting.isNodeVisible).map(function (cell) {
-        return collectVisibleText(cell).replace(/\s*\n+\s*/g, " ").trim();
-      }).join("\t");
+    const rows = Array.from(table.rows || []).filter(targeting.isNodeVisible);
+    const grid = rows.map(function () { return []; });
+    rows.forEach(function (row, rowIndex) {
+      let column = 0;
+      Array.from(row.cells || []).filter(function (cell) {
+        return targeting.isElementShown(cell, getStyle(cell));
+      }).forEach(function (cell) {
+        while (grid[rowIndex][column] !== undefined) {
+          column += 1;
+        }
+        // A merged cell keeps its text in its first position and leaves the others blank, so columns stay aligned.
+        // rowspan="0" means "to the end of the section".
+        for (let down = 0; down < (cell.rowSpan || rows.length); down += 1) {
+          const spannedRow = rows[rowIndex + down];
+          if (!spannedRow || spannedRow.parentNode !== row.parentNode) {
+            break;
+          }
+          for (let across = 0; across < cell.colSpan; across += 1) {
+            grid[rowIndex + down][column + across] = "";
+          }
+        }
+        grid[rowIndex][column] = collectVisibleText(cell);
+        column += cell.colSpan;
+      });
+    });
+    return grid.map(function (cells) {
+      return Array.from(cells, function (cell) { return cell || ""; }).join("\t").replace(/\t+$/, "");
     }).filter(Boolean).join("\n");
   }
 
   function extractCodeText(container) {
-    const clone = container.cloneNode(true);
-    Array.from(clone.querySelectorAll("[hidden], [aria-hidden='true'], .line-numbers, .line-number, .lineno, .gutter, .blob-num")).forEach(function (element) {
-      element.remove();
-    });
-    Array.from(clone.querySelectorAll("br")).forEach(function (lineBreak) {
-      lineBreak.replaceWith("\n");
-    });
-    const whiteSpace = window.getComputedStyle ? window.getComputedStyle(container).whiteSpace : "";
-    if (/^(pre|pre-wrap|break-spaces)$/.test(whiteSpace)) {
-      // Preformatted code: keep line breaks and indentation, drop only invisible characters.
-      return cleanText(clone.textContent)
-        .replace(/^(\r?\n)+|\s+$/g, "");
-    }
-    return sanitizeText(collectVisibleText(clone));
+    const text = cleanText(collectVisibleLines(container, { skip: createCodeExtrasFilter(container) }));
+    // Keep the indentation of the first line.
+    return text.replace(/^(\r?\n)+|\s+$/g, "");
+  }
+
+  function createCodeExtrasFilter(container) {
+    const isSelectable = !isUnselectable(container);
+    return function (element) {
+      // Prompts and line numbers are often marked unselectable; that says nothing when the whole block is.
+      return element !== container && (element.matches(CODE_EXTRAS_SELECTOR) || (isSelectable && isUnselectable(element)));
+    };
+  }
+
+  function isUnselectable(element) {
+    const style = getStyle(element);
+    return !!style && style.userSelect === "none";
   }
 
   function isListElement(element) {
@@ -511,8 +567,7 @@ function createContentExtraction(context, targeting) {
     return cleanText(text)
       .replace(/[ ]+\t/g, "\t")
       .replace(/\t[ ]+/g, "\t")
-      .replace(/(\r?\n){3,}/g, "\n\n")
-      .trim();
+      .replace(/^\n+|\s+$/g, "");
   }
 
   function getPlainText(node) {
@@ -550,6 +605,10 @@ function createContentExtraction(context, targeting) {
       }
       if (extractionContext && extractionContext.kind === "scope") {
         return textToHtml(getText(target));
+      }
+      if (extractionContext && extractionContext.kind === "code") {
+        const code = "<code>" + escapeHtmlText(getText(target)) + "</code>";
+        return getClosestMatchingElement(extractionContext.container, "pre") ? "<pre>" + code + "</pre>" : code;
       }
       if (extractionContext && extractionContext.kind === "link") {
         return getLinkCopyPayload(extractionContext.anchor).html;
@@ -708,6 +767,8 @@ function createContentExtraction(context, targeting) {
     getImageText,
     collectVisibleText,
     collectVisibleLines,
+    hasVisibleText,
+    getComposedChildren,
     extractTableAsTsv,
     extractCodeText,
     extractListAsText,

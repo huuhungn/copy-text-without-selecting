@@ -1417,6 +1417,54 @@ test("copies tables as TSV without hidden cells", async function () {
   await page.close();
 });
 
+test("copies tables with aligned columns and code blocks without their extras", async function () {
+  const { page } = await openPage("fixtures/tables-and-code.html");
+  const cases = [
+    ["#blank-corner th", "\tQ1\tQ2\nRevenue\t10\t12, up"],
+    ["#merged th", "Name\t\tAge\nGroup\tAna\t31\n\tMarco\t42\nTotal: 2"],
+    ["#inline-code-table code", "Run npm ci\tfirst"],
+    ["#numbered-code .source", "if a:\n    b()"],
+    ["#code-table .source", "if a:\n    b()"],
+    ["#code-divs div", "a = 1\n\n  b = 2"],
+    ["#code-grid .line", "a = 1\n  b = 2"],
+    ["#code-many code", "first()\n  second()"],
+    ["#code-numbers .source", "a = 1\nb = 2"],
+    ["#code-prompt .source", "npm ci"],
+    ["#code-locked", "npm run locked"],
+  ];
+  for (const [selector, expected] of cases) {
+    await clearClipboard(page);
+    await altClick(page.locator(selector).first());
+    await expect.poll(async function () {
+      return (await readClipboard(page)).replace(/\r\n/g, "\n");
+    }, { message: selector }).toBe(expected);
+  }
+  expect(await readClipboardHtml(page)).toBe("<pre><code>npm run locked</code></pre>");
+  await page.close();
+});
+
+test("the hover outline reads a big table once, not on every pointer move", async function () {
+  const { page } = await openPage("fixtures/tables-and-code.html");
+  const cell = page.locator("#big td").first();
+  await cell.scrollIntoViewIfNeeded();
+  const box = await cell.boundingBox();
+  await page.evaluate(function () {
+    window.longTasks = [];
+    new PerformanceObserver(function (list) {
+      list.getEntries().forEach(function (entry) { window.longTasks.push(entry.duration); });
+    }).observe({ entryTypes: ["longtask"] });
+  });
+  await page.keyboard.down("Alt");
+  for (let step = 0; step < 12; step += 1) {
+    await page.mouse.move(box.x + 5 + step, box.y + 5);
+    await page.evaluate(function () { return new Promise(requestAnimationFrame); });
+  }
+  await page.keyboard.up("Alt");
+  // One read of the table may be long; before the length was remembered every move was.
+  expect((await page.evaluate(function () { return window.longTasks; })).length).toBeLessThan(6);
+  await page.close();
+});
+
 test("prefers the selected text over the whole element", async function () {
   const { page } = await openPage("fixtures/selection-copy.html");
   await page.evaluate(function () {

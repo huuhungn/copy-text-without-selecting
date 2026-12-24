@@ -260,7 +260,7 @@ function createContentTargeting(context, dependencies) {
   }
 
   function getVisibleTextNodes(root) {
-    if (!root) {
+    if (!root || !isNodeVisible(root)) {
       return [];
     }
     const nodes = [];
@@ -268,32 +268,19 @@ function createContentTargeting(context, dependencies) {
     return nodes;
   }
 
+  // The caller has checked that the node's ancestors are visible.
   function collectComposedTextNodes(node, nodes) {
-    if (!node) {
-      return;
-    }
     if (node.nodeType === Node.TEXT_NODE) {
-      if (isNodeVisible(node) && String(node.textContent || "").length) {
+      if (String(node.textContent || "").length) {
         nodes.push(node);
       }
       return;
     }
-    if (node.nodeType === Node.ELEMENT_NODE && !isNodeVisible(node)) {
-      return;
+    if (node.nodeType === Node.ELEMENT_NODE && isElementShown(node, window.getComputedStyle(node))) {
+      extraction().getComposedChildren(node).forEach(function (child) {
+        collectComposedTextNodes(child, nodes);
+      });
     }
-
-    let children;
-    if (node.nodeType === Node.ELEMENT_NODE && node.nodeName.toUpperCase() === "SLOT" && typeof node.assignedNodes === "function") {
-      const assignedNodes = node.assignedNodes({ flatten: true });
-      children = assignedNodes.length ? assignedNodes : Array.from(node.childNodes || []);
-    } else if (node.nodeType === Node.ELEMENT_NODE && node.shadowRoot) {
-      children = Array.from(node.shadowRoot.childNodes || []);
-    } else {
-      children = Array.from(node.childNodes || []);
-    }
-    children.forEach(function (child) {
-      collectComposedTextNodes(child, nodes);
-    });
   }
 
   function getTextBoundary(textNodes, absoluteOffset, isEnd) {
@@ -600,7 +587,7 @@ function createContentTargeting(context, dependencies) {
     if (node.nodeName.toUpperCase() == "IMG") {
       return !!extraction().getImageText(node);
     }
-    return extraction().collectVisibleText(node).length > 0;
+    return extraction().hasVisibleText(node);
   }
 
   function isNodeVisible(node) {
