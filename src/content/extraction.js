@@ -457,6 +457,15 @@ function createContentExtraction(context, targeting) {
       return;
     }
 
+    const tex = getTexSource(node);
+    if (tex) {
+      // A sentence takes the whole formula when it holds any of its text.
+      if (!options.slices || options.slices.some(function (slice) { return node.contains(slice.node); })) {
+        writer.write(tex);
+      }
+      return;
+    }
+
     const tagName = node.nodeName.toUpperCase();
     if (tagName === "BR") {
       writer.newLine();
@@ -486,6 +495,21 @@ function createContentExtraction(context, targeting) {
       writer.newLine();
     }
     writeBoundary(node, style, writer);
+  }
+
+  // KaTeX draws a formula as glyphs; only the TeX source it keeps beside them holds the meaning.
+  function getTexSource(element) {
+    if (!element.classList || !element.classList.contains("katex")) {
+      return "";
+    }
+    const annotation = element.querySelector('annotation[encoding="application/x-tex"]');
+    const tex = annotation ? annotation.textContent.trim() : "";
+    if (!tex) {
+      return "";
+    }
+    const parent = element.parentElement;
+    const delimiter = parent && parent.classList && parent.classList.contains("katex-display") ? "$$" : "$";
+    return delimiter + tex + delimiter;
   }
 
   function getComposedChildren(node) {
@@ -683,6 +707,11 @@ function createContentExtraction(context, targeting) {
 
   function cloneVisible(element, inertDocument) {
     const clone = inertDocument.importNode(element, false);
+    const tex = getTexSource(element);
+    if (tex) {
+      clone.textContent = tex;
+      return clone;
+    }
     Array.from(element.childNodes).forEach(function (child) {
       if (child.nodeType !== Node.ELEMENT_NODE) {
         clone.appendChild(inertDocument.importNode(child, false));
