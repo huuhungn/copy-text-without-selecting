@@ -1,6 +1,8 @@
 function createContentOverlay(context, targeting, extraction) {
   const hoverState = context.state.hoverState;
 
+  let measuredText = null;
+
   function settings() {
     return context.state.settings;
   }
@@ -67,7 +69,7 @@ function createContentOverlay(context, targeting, extraction) {
       overlayState.targetBadge.style.display = "none";
     }
 
-    const textLength = extraction.getText(precisionTarget).length;
+    const textLength = getTextLength(precisionTarget);
     if (textLength > 3000) {
       overlayState.warnBadge.textContent = "! " + Math.round(textLength / 1000) + "k chars";
       overlayState.warnBadge.style.display = "block";
@@ -77,7 +79,17 @@ function createContentOverlay(context, targeting, extraction) {
     }
   }
 
+  // Reading a big table takes longer than a frame, so it is read once while the pointer stays on it.
+  function getTextLength(target) {
+    const node = ["table", "code", "list"].includes(target.kind) ? target.node : null;
+    if (!node || !measuredText || measuredText.node !== node) {
+      measuredText = { node: node, length: extraction.getText(target).length };
+    }
+    return measuredText.length;
+  }
+
   function hidePreview() {
+    measuredText = null;
     if (hoverState.previewAnimationFrame) {
       window.cancelAnimationFrame(hoverState.previewAnimationFrame);
       hoverState.previewAnimationFrame = 0;
