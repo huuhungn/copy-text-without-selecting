@@ -303,6 +303,7 @@ function createContentExtraction(context, targeting) {
 
   function createLineWriter() {
     let text = "";
+    let endsWithSpace = false;
     let breaks = 0;
     let space = false;
 
@@ -312,12 +313,13 @@ function createContentExtraction(context, targeting) {
       }
       if (text && breaks) {
         text += "\n".repeat(breaks);
-      } else if (text && space && !/\s$/.test(text)) {
+      } else if (text && space && !endsWithSpace) {
         text += " ";
       }
       breaks = 0;
       space = false;
       text += value;
+      endsWithSpace = /\s/.test(value[value.length - 1]);
     }
 
     return {
@@ -335,16 +337,25 @@ function createContentExtraction(context, targeting) {
     };
   }
 
-  function getTextBoundary(style) {
+  function getTextBoundary(element, style) {
     const display = style ? style.display : "";
+    if (/^(title|desc)$/.test(element.nodeName)) {
+      // An SVG description (lower-case name) is a label of its own.
+      return "space";
+    }
     if (!display || /^(inline|contents|ruby|ruby-base)$/.test(display)) {
       return "";
     }
-    return /^(inline-|table-cell$|ruby-text)/.test(display) ? "space" : "block";
+    const isOutOfFlow = /^(left|right)$/.test(style.float) || /^(absolute|fixed)$/.test(style.position);
+    if (!isOutOfFlow && !/^(inline-|table-cell$|ruby-text)/.test(display)) {
+      return "block";
+    }
+    // Drop caps and animated headings wrap single letters of a word.
+    return /^\s*\p{L}\s*$/u.test(element.textContent) ? "" : "space";
   }
 
   function writeBoundary(element, style, writer) {
-    const boundary = getTextBoundary(style);
+    const boundary = getTextBoundary(element, style);
     if (boundary === "block") {
       writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
     } else if (boundary) {
@@ -358,6 +369,7 @@ function createContentExtraction(context, targeting) {
       const slice = options.slices.find(function (candidate) { return candidate.node === node; });
       value = slice ? value.slice(slice.startOffset, slice.endOffset) : "";
     }
+    value = cleanText(value);
     const whiteSpace = parentStyle ? parentStyle.whiteSpace : "";
     if (!/^(pre|pre-wrap|pre-line|break-spaces)$/.test(whiteSpace)) {
       writer.writeCollapsed(value);
@@ -382,7 +394,7 @@ function createContentExtraction(context, targeting) {
   function isBetweenBlocks(node) {
     const siblings = [node.previousElementSibling, node.nextElementSibling].filter(Boolean);
     return siblings.length > 0 && siblings.every(function (sibling) {
-      return getTextBoundary(getStyle(sibling)) === "block";
+      return getTextBoundary(sibling, getStyle(sibling)) === "block";
     });
   }
 
@@ -409,7 +421,7 @@ function createContentExtraction(context, targeting) {
       const alternative = options.slices ? "" : String(node.getAttribute("alt") || "").trim();
       if (alternative) {
         // An emoji drawn as an image belongs to the word next to it; any other image is a word of its own.
-        writer.writeCollapsed(/^\p{Extended_Pictographic}/u.test(alternative) ? alternative : " " + alternative + " ");
+        writer.writeCollapsed(/^[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(alternative) ? alternative : " " + alternative + " ");
       }
       return;
     }
@@ -459,11 +471,7 @@ function createContentExtraction(context, targeting) {
       return cleanText(clone.textContent)
         .replace(/^(\r?\n)+|\s+$/g, "");
     }
-    return sanitizeText(collectVisibleText(clone));
-  }
-
-  function isListElement(element) {
-    return /^(UL|OL)$/i.test(element.nodeName);
+    return collectVisibleText(container);
   }
 
   function extractListAsText(container) {
@@ -480,10 +488,11 @@ function createContentExtraction(context, targeting) {
       }
       const prefix = isOrdered ? number + ". " : "- ";
       number += step;
-      const nestedLines = Array.from(li.querySelectorAll("ul, ol")).filter(function (nested) {
+      const nestedLists = Array.from(li.querySelectorAll("ul, ol"));
+      const nestedLines = nestedLists.filter(function (nested) {
         return nested.parentElement.closest("ul, ol") === container && targeting.isNodeVisible(nested);
       }).map(extractListAsText).filter(Boolean).join("\n");
-      const mainText = collectVisibleText(li, { skip: isListElement });
+      const mainText = collectVisibleText(li, { skip: function (element) { return nestedLists.includes(element); } });
       if (!mainText && !nestedLines) {
         return "";
       }
@@ -564,12 +573,17 @@ function createContentExtraction(context, targeting) {
 
       const node = target.node;
       const element = targeting.getElementNode(node);
-      if (node && node.nodeType === Node.TEXT_NODE && collectVisibleText(node) !== collectVisibleText(element)) {
-        // Only this run of text is outlined and copied, not the rest of its paragraph.
-        return textToHtml(getText(target));
+      if (node && node.nodeType === Node.TEXT_NODE) {
+        // Only this run of text is outlined and copied, not the rest of its paragraph. HTML also needs explicit
+        // breaks for lines that come from white-space: pre-wrap.
+        const text = getText(target);
+        if (text.includes("\n") || collectVisibleText(node) !== collectVisibleText(element)) {
+          return textToHtml(text);
+        }
       }
       if (element && element.outerHTML) {
-        return sanitizeHtml(cloneVisible(element).outerHTML);
+        // An inert document neither loads the copied images nor runs custom element code.
+        return sanitizeHtml(cloneVisible(element, document.implementation.createHTMLDocument("")).outerHTML);
       }
     } catch (error) {
       // Fall back to plain text when DOM serialization is unavailable.
@@ -582,13 +596,13 @@ function createContentExtraction(context, targeting) {
     return escapeHtmlText(text).replace(/\n/g, "<br>");
   }
 
-  function cloneVisible(element) {
-    const clone = element.cloneNode(false);
+  function cloneVisible(element, inertDocument) {
+    const clone = inertDocument.importNode(element, false);
     Array.from(element.childNodes).forEach(function (child) {
       if (child.nodeType !== Node.ELEMENT_NODE) {
-        clone.appendChild(child.cloneNode(false));
+        clone.appendChild(inertDocument.importNode(child, false));
       } else if (targeting.isElementShown(child, getStyle(child))) {
-        clone.appendChild(cloneVisible(child));
+        clone.appendChild(cloneVisible(child, inertDocument));
       }
     });
     return clone;

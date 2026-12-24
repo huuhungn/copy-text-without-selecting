@@ -165,7 +165,8 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
   }
 
   function collapseText(text) {
-    return String(text || "").replace(/\s+/g, " ").trim();
+    // Copied text has no invisible characters, so the page text it is compared with must not either.
+    return String(text || "").replace(/[\u00AD\u200B\uFEFF]/g, "").replace(/\s+/g, " ").trim();
   }
 
   // When a short target text also appears earlier on the page, the neighbouring blocks' text picks the clicked copy.
