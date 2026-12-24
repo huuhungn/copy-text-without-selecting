@@ -346,12 +346,18 @@ function createContentExtraction(context, targeting) {
     if (!display || /^(inline|contents|ruby|ruby-base)$/.test(display)) {
       return "";
     }
-    const isOutOfFlow = /^(left|right)$/.test(style.float) || /^(absolute|fixed)$/.test(style.position);
-    if (!isOutOfFlow && !/^(inline-|table-cell$|ruby-text)/.test(display)) {
+    const isFloating = /^(left|right)$/.test(style.float);
+    if (!isFloating && !/^(inline-|table-cell$|ruby-text)/.test(display)) {
       return "block";
     }
-    // Drop caps and animated headings wrap single letters of a word.
-    return /^\s*\p{L}\s*$/u.test(element.textContent) ? "" : "space";
+    // A drop cap, or a heading animated letter by letter, is still one word.
+    const isWordPart = isSingleLetter(element) && (isFloating || (/^inline-/.test(display)
+      && (isSingleLetter(element.previousElementSibling) || isSingleLetter(element.nextElementSibling))));
+    return isWordPart ? "" : "space";
+  }
+
+  function isSingleLetter(element) {
+    return !!element && /^\s*\p{L}\s*$/u.test(element.textContent);
   }
 
   function writeBoundary(element, style, writer) {
