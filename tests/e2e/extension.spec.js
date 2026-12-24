@@ -394,6 +394,8 @@ test("copied text keeps the characters, spaces and lines the page shows", async 
       return (await readClipboard(page)).replace(/\r\n/g, "\n");
     }, { message: selector }).toBe(expected);
   }
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
   await page.close();
 });
 
