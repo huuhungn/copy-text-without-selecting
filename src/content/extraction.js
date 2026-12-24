@@ -30,18 +30,15 @@ function createContentExtraction(context, targeting) {
     let raw;
     switch (extractionContext.kind) {
       case "selection":
-        raw = extractionContext.text;
-        break;
+        return cleanText(extractionContext.text).trim();
       case "scope":
-        raw = extractionContext.text || collectVisibleText(extractionContext.node).trim();
-        break;
+        return finishLines(extractionContext.text || collectVisibleLines(extractionContext.node));
       case "table":
         return sanitizeTableText(extractTableAsTsv(extractionContext.table));
       case "code":
         return extractCodeText(extractionContext.container);
       case "list":
-        raw = extractListAsText(extractionContext.container);
-        break;
+        return cleanText(extractListAsText(extractionContext.container) || collectVisibleLines(extractionContext.container)).trim();
       case "image":
         raw = getImageText(extractionContext.element);
         break;
@@ -52,10 +49,9 @@ function createContentExtraction(context, targeting) {
         raw = extractionContext.label || "";
         break;
       case "control":
-        raw = getPlainText(extractionContext.element).trim();
-        break;
+        return getPlainText(extractionContext.element).trim();
       default:
-        raw = collectVisibleText(extractionContext.node).trim();
+        return finishLines(collectVisibleLines(extractionContext.node));
     }
 
     return sanitizeText(raw);
@@ -200,7 +196,7 @@ function createContentExtraction(context, targeting) {
   }
 
   function getLinkCopyPayload(anchor) {
-    const rawHref = anchor && anchor.href ? String(anchor.href) : "";
+    const rawHref = getLinkHref(anchor);
     const href = context.state.settings.cleanLinkTracking === false ? rawHref : context.utils.stripTrackingParams(rawHref);
     const accessibleLabel = getAccessibleLinkLabel(anchor).text;
     if (!isSafeLinkHref(href)) {
@@ -224,6 +220,19 @@ function createContentExtraction(context, targeting) {
     }
   }
 
+  function getLinkHref(anchor) {
+    const href = anchor && anchor.href;
+    // An SVG link exposes an SVGAnimatedString instead of a resolved URL.
+    if (href && typeof href === "object") {
+      try {
+        return new URL(href.baseVal, document.baseURI).href;
+      } catch (error) {
+        return "";
+      }
+    }
+    return String(href || "");
+  }
+
   function isSafeLinkHref(href) {
     try {
       return ["http:", "https:", "mailto:", "tel:"].includes(new URL(href, document.baseURI).protocol.toLowerCase());
@@ -233,11 +242,12 @@ function createContentExtraction(context, targeting) {
   }
 
   function escapeMarkdownLabel(value) {
-    return String(value || "").replace(/([\\`*_[\]{}<>#!|~])/g, "\\$1");
+    return String(value || "").replace(/([\\`*_[\]<>])/g, "\\$1");
   }
 
+  // Percent-encoding, unlike a backslash, also keeps the URL valid when it is cut out of the Markdown.
   function escapeMarkdownDestination(value) {
-    return String(value || "").replace(/\\/g, "\\\\").replace(/([()])/g, "\\$1");
+    return String(value || "").replace(/\\/g, "%5C").replace(/\(/g, "%28").replace(/\)/g, "%29");
   }
 
   function getCopyMetadata(target) {
@@ -264,61 +274,185 @@ function createContentExtraction(context, targeting) {
   }
 
   function getImageText(node) {
-    return node.getAttribute("src") || node.getAttribute("alt") || "";
+    const source = node.currentSrc || node.src || "";
+    const alternative = node.getAttribute("alt") || "";
+    // An inline data: image is usually a lazy-loading placeholder; its description says more.
+    return /^data:/i.test(source) ? alternative || source : source || alternative;
   }
 
-  function collectVisibleText(node) {
-    if (!node) {
+  // Visible text on one line, for labels, cells and list items.
+  function collectVisibleText(node, options) {
+    return collectVisibleLines(node, options).replace(/\s+/g, " ").trim();
+  }
+
+  // Visible text the way the page lays it out: blocks and <br> start a new line, inline markup adds nothing.
+  // options.skip(element) leaves an element out; options.slices limits the text to parts of some text nodes.
+  function collectVisibleLines(node, options) {
+    if (!node || !targeting.isNodeVisible(node)) {
       return "";
     }
-
-    if (node.nodeType == Node.TEXT_NODE) {
-      return targeting.isNodeVisible(node) ? String(node.textContent || "") : "";
-    }
-
-    const parts = [];
-    collectComposedText(node, parts);
-
-    return parts.join(" ").replace(/\s+/g, " ").trim();
+    const writer = createLineWriter();
+    const parentStyle = getStyle(targeting.getElementNode(node));
+    writeComposedText(node, parentStyle, writer, options || {});
+    return writer.getText();
   }
 
-  function collectComposedText(node, parts) {
-    if (!node) {
-      return;
-    }
-    if (node.nodeType == Node.TEXT_NODE) {
-      if (targeting.isNodeVisible(node) && String(node.textContent || "").trim()) {
-        parts.push(String(node.textContent || "").trim());
-      }
-      return;
-    }
-    if (node.nodeType == Node.ELEMENT_NODE && !targeting.isNodeVisible(node)) {
-      return;
-    }
-    if (node.nodeType == Node.ELEMENT_NODE) {
-      const tagName = node.nodeName.toUpperCase();
-      if (tagName === "IMG" || (tagName === "INPUT" && String(node.type || "").toLowerCase() === "image")) {
-        const alternative = String(node.getAttribute("alt") || "").trim();
-        if (alternative) {
-          parts.push(alternative);
-        }
+  function getStyle(element) {
+    return element && window.getComputedStyle ? window.getComputedStyle(element) : null;
+  }
+
+  function createLineWriter() {
+    let text = "";
+    let endsWithSpace = false;
+    let breaks = 0;
+    let space = false;
+
+    function write(value) {
+      if (!value) {
         return;
       }
+      if (text && breaks) {
+        text += "\n".repeat(breaks);
+      } else if (text && space && !endsWithSpace) {
+        text += " ";
+      }
+      breaks = 0;
+      space = false;
+      text += value;
+      endsWithSpace = /\s/.test(value[value.length - 1]);
     }
 
-    let children;
-    if (node.nodeType == Node.ELEMENT_NODE && node.nodeName.toUpperCase() === "SLOT" && typeof node.assignedNodes == "function") {
-      const assignedNodes = node.assignedNodes({ flatten: true });
-      children = assignedNodes.length ? assignedNodes : Array.from(node.childNodes || []);
-    } else if (node.nodeType == Node.ELEMENT_NODE && node.shadowRoot) {
-      children = Array.from(node.shadowRoot.childNodes || []);
-    } else {
-      children = Array.from(node.childNodes || []);
-    }
+    return {
+      write: write,
+      writeCollapsed: function (value) {
+        const collapsed = value.replace(/\s+/g, " ");
+        space = space || collapsed.startsWith(" ");
+        write(collapsed.trim());
+        space = space || collapsed.endsWith(" ");
+      },
+      newLine: function () { breaks += 1; },
+      startBlock: function (count) { breaks = Math.max(breaks, count); },
+      addSpace: function () { space = true; },
+      getText: function () { return text; },
+    };
+  }
 
-    children.forEach(function (child) {
-      collectComposedText(child, parts);
+  function getTextBoundary(element, style) {
+    const display = style ? style.display : "";
+    if (/^(title|desc)$/.test(element.nodeName)) {
+      // An SVG description (lower-case name) is a label of its own.
+      return "space";
+    }
+    if (!display || /^(inline|contents|ruby|ruby-base)$/.test(display)) {
+      return "";
+    }
+    const isFloating = /^(left|right)$/.test(style.float);
+    if (!isFloating && !/^(inline-|table-cell$|ruby-text)/.test(display)) {
+      return "block";
+    }
+    // A drop cap, or a heading animated letter by letter, is still one word.
+    const isWordPart = isSingleLetter(element) && (isFloating || (/^inline-/.test(display)
+      && (isSingleLetter(element.previousElementSibling) || isSingleLetter(element.nextElementSibling))));
+    return isWordPart ? "" : "space";
+  }
+
+  function isSingleLetter(element) {
+    return !!element && /^\s*\p{L}\s*$/u.test(element.textContent);
+  }
+
+  function writeBoundary(element, style, writer) {
+    const boundary = getTextBoundary(element, style);
+    if (boundary === "block") {
+      writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
+    } else if (boundary) {
+      writer.addSpace();
+    }
+  }
+
+  function writeTextNode(node, parentStyle, writer, options) {
+    let value = String(node.textContent || "");
+    if (options.slices) {
+      const slice = options.slices.find(function (candidate) { return candidate.node === node; });
+      value = slice ? value.slice(slice.startOffset, slice.endOffset) : "";
+    }
+    value = cleanText(value);
+    const whiteSpace = parentStyle ? parentStyle.whiteSpace : "";
+    if (!/^(pre|pre-wrap|pre-line|break-spaces)$/.test(whiteSpace)) {
+      writer.writeCollapsed(value);
+      return;
+    }
+    if (!value.trim() && isBetweenBlocks(node)) {
+      // The source line break between two block-level lines would double the break they already make.
+      return;
+    }
+    value.split(/\r?\n/).forEach(function (line, index) {
+      if (index) {
+        writer.newLine();
+      }
+      if (whiteSpace === "pre-line") {
+        writer.writeCollapsed(line);
+      } else {
+        writer.write(line);
+      }
     });
+  }
+
+  function isBetweenBlocks(node) {
+    const siblings = [node.previousElementSibling, node.nextElementSibling].filter(Boolean);
+    return siblings.length > 0 && siblings.every(function (sibling) {
+      return getTextBoundary(sibling, getStyle(sibling)) === "block";
+    });
+  }
+
+  // The caller has checked that the node's ancestors are visible.
+  function writeComposedText(node, parentStyle, writer, options) {
+    if (node.nodeType == Node.TEXT_NODE) {
+      writeTextNode(node, parentStyle, writer, options);
+      return;
+    }
+    if (node.nodeType != Node.ELEMENT_NODE) {
+      return;
+    }
+    const style = getStyle(node);
+    if (!targeting.isElementShown(node, style) || (options.skip && options.skip(node))) {
+      return;
+    }
+
+    const tagName = node.nodeName.toUpperCase();
+    if (tagName === "BR") {
+      writer.newLine();
+      return;
+    }
+    if (tagName === "IMG" || (tagName === "INPUT" && String(node.type || "").toLowerCase() === "image")) {
+      const alternative = options.slices ? "" : String(node.getAttribute("alt") || "").trim();
+      if (alternative) {
+        // An emoji drawn as an image belongs to the word next to it; any other image is a word of its own.
+        writer.writeCollapsed(/^[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(alternative) ? alternative : " " + alternative + " ");
+      }
+      return;
+    }
+    if (tagName === "SELECT") {
+      if (!options.slices) {
+        writer.writeCollapsed(" " + getPlainText(node) + " ");
+      }
+      return;
+    }
+
+    writeBoundary(node, style, writer);
+    getComposedChildren(node).forEach(function (child) {
+      writeComposedText(child, style, writer, options);
+    });
+    writeBoundary(node, style, writer);
+  }
+
+  function getComposedChildren(node) {
+    if (node.nodeName.toUpperCase() === "SLOT" && typeof node.assignedNodes == "function") {
+      const assignedNodes = node.assignedNodes({ flatten: true });
+      if (assignedNodes.length) {
+        return assignedNodes;
+      }
+    }
+    return Array.from((node.shadowRoot || node).childNodes || []);
   }
 
   function extractTableAsTsv(table) {
@@ -340,12 +474,10 @@ function createContentExtraction(context, targeting) {
     const whiteSpace = window.getComputedStyle ? window.getComputedStyle(container).whiteSpace : "";
     if (/^(pre|pre-wrap|break-spaces)$/.test(whiteSpace)) {
       // Preformatted code: keep line breaks and indentation, drop only invisible characters.
-      return String(clone.textContent || "")
-        .replace(/[\u200B-\u200D\uFEFF]/g, "")
-        .replace(/\u00a0/g, " ")
+      return cleanText(clone.textContent)
         .replace(/^(\r?\n)+|\s+$/g, "");
     }
-    return sanitizeText(collectVisibleText(clone));
+    return collectVisibleText(container);
   }
 
   function extractListAsText(container) {
@@ -353,54 +485,45 @@ function createContentExtraction(context, targeting) {
     const items = Array.from(container.children).filter(function (child) {
       return child.nodeName.toUpperCase() === "LI" && targeting.isNodeVisible(child);
     });
+    const step = container.reversed ? -1 : 1;
+    let number = container.reversed && !container.hasAttribute("start") ? items.length : container.start;
 
-    return items.map(function (li, index) {
-      const nestedList = li.querySelector("ul, ol");
-      let mainText = "";
-
-      if (nestedList) {
-        const clone = li.cloneNode(true);
-        Array.from(clone.querySelectorAll("ul, ol")).forEach(function (nested) {
-          nested.remove();
-        });
-        mainText = collectVisibleText(clone).trim();
-      } else {
-        mainText = collectVisibleText(li).trim();
+    return items.map(function (li) {
+      if (isOrdered && li.hasAttribute("value")) {
+        number = li.value;
       }
-
-      const prefix = isOrdered ? (index + 1) + ". " : "- ";
-      let line = prefix + mainText;
-
-      if (nestedList) {
-        const nestedLines = extractListAsText(nestedList).split("\n").map(function (nestedLine) {
-          return "  " + nestedLine;
-        }).join("\n");
-        line += "\n" + nestedLines;
+      const prefix = isOrdered ? number + ". " : "- ";
+      number += step;
+      const nestedLists = Array.from(li.querySelectorAll("ul, ol"));
+      const nestedLines = nestedLists.filter(function (nested) {
+        return nested.parentElement.closest("ul, ol") === container && targeting.isNodeVisible(nested);
+      }).map(extractListAsText).filter(Boolean).join("\n");
+      const mainText = collectVisibleText(li, { skip: function (element) { return nestedLists.includes(element); } });
+      if (!mainText && !nestedLines) {
+        return "";
       }
+      return prefix + mainText + (nestedLines ? "\n" + nestedLines.replace(/^/gm, "  ") : "");
+    }).filter(Boolean).join("\n");
+  }
 
-      return line;
-    }).join("\n");
+  // Drops invisible characters but keeps the zero-width joiners: Persian, Indic scripts and joined emoji need them.
+  function cleanText(text) {
+    return String(text || "").replace(/[\u00AD\u200B\uFEFF]/g, "").replace(/\u00A0/g, " ");
+  }
+
+  function finishLines(text) {
+    return cleanText(text).replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
   }
 
   function sanitizeText(text) {
-    return String(text || "")
-      .replace(/\u200B/g, "")
-      .replace(/\u200C/g, "")
-      .replace(/\u200D/g, "")
-      .replace(/\uFEFF/g, "")
-      .replace(/\u00A0/g, " ")
+    return cleanText(text)
       .replace(/[ \t]+/g, " ")
       .replace(/(\r?\n){3,}/g, "\n\n")
       .trim();
   }
 
   function sanitizeTableText(text) {
-    return String(text || "")
-      .replace(/\u200B/g, "")
-      .replace(/\u200C/g, "")
-      .replace(/\u200D/g, "")
-      .replace(/\uFEFF/g, "")
-      .replace(/\u00A0/g, " ")
+    return cleanText(text)
       .replace(/[ ]+\t/g, "\t")
       .replace(/\t[ ]+/g, "\t")
       .replace(/(\r?\n){3,}/g, "\n\n")
@@ -441,7 +564,7 @@ function createContentExtraction(context, targeting) {
         return escapeHtmlText(extractionContext.label || "");
       }
       if (extractionContext && extractionContext.kind === "scope") {
-        return escapeHtmlText(getText(target));
+        return textToHtml(getText(target));
       }
       if (extractionContext && extractionContext.kind === "link") {
         return getLinkCopyPayload(extractionContext.anchor).html;
@@ -456,14 +579,39 @@ function createContentExtraction(context, targeting) {
 
       const node = target.node;
       const element = targeting.getElementNode(node);
+      if (node && node.nodeType === Node.TEXT_NODE) {
+        // Only this run of text is outlined and copied, not the rest of its paragraph. HTML also needs explicit
+        // breaks for lines that come from white-space: pre-wrap.
+        const text = getText(target);
+        if (text.includes("\n") || collectVisibleText(node) !== collectVisibleText(element)) {
+          return textToHtml(text);
+        }
+      }
       if (element && element.outerHTML) {
-        return sanitizeHtml(element.outerHTML);
+        // An inert document neither loads the copied images nor runs custom element code.
+        return sanitizeHtml(cloneVisible(element, document.implementation.createHTMLDocument("")).outerHTML);
       }
     } catch (error) {
       // Fall back to plain text when DOM serialization is unavailable.
     }
 
     return "";
+  }
+
+  function textToHtml(text) {
+    return escapeHtmlText(text).replace(/\n/g, "<br>");
+  }
+
+  function cloneVisible(element, inertDocument) {
+    const clone = inertDocument.importNode(element, false);
+    Array.from(element.childNodes).forEach(function (child) {
+      if (child.nodeType !== Node.ELEMENT_NODE) {
+        clone.appendChild(inertDocument.importNode(child, false));
+      } else if (targeting.isElementShown(child, getStyle(child))) {
+        clone.appendChild(cloneVisible(child, inertDocument));
+      }
+    });
+    return clone;
   }
 
   function serializeNodeChildrenToHtml(node) {
@@ -579,7 +727,7 @@ function createContentExtraction(context, targeting) {
     getExtractionNode,
     getImageText,
     collectVisibleText,
-    collectComposedText,
+    collectVisibleLines,
     extractTableAsTsv,
     extractCodeText,
     extractListAsText,
