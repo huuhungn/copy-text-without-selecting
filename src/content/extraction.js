@@ -139,7 +139,10 @@ function createContentExtraction(context, targeting) {
     const container = getClosestMatchingElement(element, "pre, code");
     const block = getClosestMatchingElement(container, "pre");
     // Some highlighters wrap every line of the block in its own <code>.
-    return block && block.querySelectorAll("code").length > 1 ? block : container;
+    const isSplit = block && block.querySelectorAll("code").length > 1 && Array.from(block.childNodes).every(function (child) {
+      return child.nodeType !== Node.TEXT_NODE || !child.textContent.trim();
+    });
+    return isSplit ? block : container;
   }
 
   function getComposedParentElement(element) {
@@ -317,12 +320,12 @@ function createContentExtraction(context, targeting) {
 
   function hasComposedText(node) {
     if (node.nodeType == Node.TEXT_NODE) {
-      return !!String(node.textContent || "").trim();
+      return !!cleanText(node.textContent).trim();
     }
     if (node.nodeType != Node.ELEMENT_NODE || !targeting.isElementShown(node, getStyle(node))) {
       return false;
     }
-    if (node.nodeName.toUpperCase() === "IMG") {
+    if (/^(IMG|INPUT)$/i.test(node.nodeName)) {
       return !!String(node.getAttribute("alt") || "").trim();
     }
     return getComposedChildren(node).some(hasComposedText);
@@ -354,6 +357,8 @@ function createContentExtraction(context, targeting) {
     }
 
     return {
+      isEmptySince: function (mark) { return mark === text.length + ":" + breaks; },
+      mark: function () { return text.length + ":" + breaks; },
       write: write,
       writeCollapsed: function (value) {
         const collapsed = value.replace(/\s+/g, " ");
@@ -377,21 +382,31 @@ function createContentExtraction(context, targeting) {
     if (!display || /^(inline|contents|ruby|ruby-base)$/.test(display)) {
       return "";
     }
-    const isOutOfFlow = /^(left|right)$/.test(style.float) || /^(absolute|fixed)$/.test(style.position);
-    if (!isOutOfFlow && !/^(inline-|table-cell$|ruby-text)/.test(display)) {
+    const isFloating = /^(left|right)$/.test(style.float);
+    if (!isFloating && !/^(inline-|table-cell$|ruby-text)/.test(display)) {
       return "block";
     }
-    // Drop caps and animated headings wrap single letters of a word.
-    return display !== "table-cell" && /^\s*\p{L}\s*$/u.test(element.textContent) ? "" : "space";
+    // A drop cap, or a heading animated letter by letter, is still one word.
+    const isWordPart = isSingleLetter(element) && (isFloating || (/^inline-/.test(display)
+      && (isSingleLetter(element.previousElementSibling) || isSingleLetter(element.nextElementSibling))));
+    return isWordPart ? "" : "space";
+  }
+
+  function isSingleLetter(element) {
+    return !!element && /^\s*\p{L}\s*$/u.test(element.textContent);
   }
 
   function writeBoundary(element, style, writer) {
     const boundary = getTextBoundary(element, style);
     if (boundary === "block") {
       writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
-    } else if (boundary) {
+    } else if (boundary && !isPreformatted(style)) {
       writer.addSpace();
     }
+  }
+
+  function isPreformatted(style) {
+    return !!style && /^(pre|pre-wrap|pre-line|break-spaces)$/.test(style.whiteSpace);
   }
 
   function writeTextNode(node, parentStyle, writer, options) {
@@ -401,8 +416,7 @@ function createContentExtraction(context, targeting) {
       value = slice ? value.slice(slice.startOffset, slice.endOffset) : "";
     }
     value = cleanText(value);
-    const whiteSpace = parentStyle ? parentStyle.whiteSpace : "";
-    if (!/^(pre|pre-wrap|pre-line|break-spaces)$/.test(whiteSpace)) {
+    if (!isPreformatted(parentStyle)) {
       writer.writeCollapsed(value);
       return;
     }
@@ -414,7 +428,7 @@ function createContentExtraction(context, targeting) {
       if (index) {
         writer.newLine();
       }
-      if (whiteSpace === "pre-line") {
+      if (parentStyle.whiteSpace === "pre-line") {
         writer.writeCollapsed(line);
       } else {
         writer.write(line);
@@ -464,9 +478,13 @@ function createContentExtraction(context, targeting) {
     }
 
     writeBoundary(node, style, writer);
+    const start = writer.mark();
     getComposedChildren(node).forEach(function (child) {
       writeComposedText(child, style, writer, options);
     });
+    if (options.keepEmptyLines && writer.isEmptySince(start) && getTextBoundary(node, style) === "block") {
+      writer.newLine();
+    }
     writeBoundary(node, style, writer);
   }
 
@@ -486,7 +504,8 @@ function createContentExtraction(context, targeting) {
     rows.forEach(function (row, rowIndex) {
       let column = 0;
       Array.from(row.cells || []).filter(function (cell) {
-        return targeting.isElementShown(cell, getStyle(cell));
+        // An invisible cell still takes up its column; it is copied as a blank one.
+        return getStyle(cell).display !== "none";
       }).forEach(function (cell) {
         while (grid[rowIndex][column] !== undefined) {
           column += 1;
@@ -512,17 +531,19 @@ function createContentExtraction(context, targeting) {
   }
 
   function extractCodeText(container) {
-    const text = cleanText(collectVisibleLines(container, { skip: createCodeExtrasFilter(container) }));
-    // Keep the indentation of the first line.
-    return text.replace(/^(\r?\n)+|\s+$/g, "");
+    // Prompts and line numbers are often marked unselectable; that says nothing when all of the code is.
+    return readCode(container, isUnselectable) || readCode(container, function () { return false; });
   }
 
-  function createCodeExtrasFilter(container) {
-    const isSelectable = !isUnselectable(container);
-    return function (element) {
-      // Prompts and line numbers are often marked unselectable; that says nothing when the whole block is.
-      return element !== container && (element.matches(CODE_EXTRAS_SELECTOR) || (isSelectable && isUnselectable(element)));
-    };
+  function readCode(container, isExtra) {
+    const lines = collectVisibleLines(container, {
+      keepEmptyLines: true,
+      skip: function (element) {
+        return element !== container && (element.matches(CODE_EXTRAS_SELECTOR) || isExtra(element));
+      },
+    });
+    // Keep the indentation of the first line.
+    return cleanText(lines).replace(/^(\r?\n)+|\s+$/g, "");
   }
 
   function isUnselectable(element) {

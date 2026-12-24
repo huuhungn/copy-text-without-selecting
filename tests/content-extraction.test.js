@@ -103,6 +103,13 @@ test("reading a long paragraph of inline pieces stays fast", function () {
   assert.ok(Date.now() - started < 1500, "took " + (Date.now() - started) + " ms");
 });
 
+test("positioned rows stay on their own lines and floated letters stay in their word", function () {
+  const row = function (value) { return element("DIV", { position: "absolute" }, [text(value)]); };
+  assert.equal(visibleLines(element("DIV", {}, [row("Row 1"), row("Row 2")])), "Row 1\nRow 2");
+  assert.equal(visibleLines(element("DIV", {}, [element("SPAN", { float: "left" }, [text("O")]), text("nce")])), "Once");
+  assert.equal(visibleLines(element("DIV", {}, [text("Grade"), element("SPAN", { display: "inline-block" }, [text("A")])])), "Grade A");
+});
+
 test("preformatted lines keep blank lines without doubling the source line breaks", function () {
   const pre = { whiteSpace: "pre" };
   const line = function (value) { return element("DIV", pre, [text(value)]); };
