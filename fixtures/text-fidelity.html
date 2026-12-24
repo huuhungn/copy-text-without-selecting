@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Text fidelity fixture</title>
+    <style>
+      body { font: 16px/1.5 sans-serif; margin: 24px; }
+      .hidden { display: none; }
+      .badge { display: inline-block; padding: 0 6px; }
+    </style>
+  </head>
+  <body>
+    <p id="persian" dir="rtl">من می&zwnj;خواهم بروم</p>
+    <p id="emoji">Family &#x1F468;&zwj;&#x1F469;&zwj;&#x1F467; photo</p>
+    <p id="invisible">Zero&#x200B;width and soft&shy;hyphen</p>
+    <p id="wrapped-source">Hello wide
+      world of
+      text</p>
+    <div id="chat" style="white-space: pre-wrap">line one
+  line two</div>
+    <ul id="inline-list">
+      <li>Use <code>npm ci</code>, then <b>run</b>.</li>
+      <li>日本<b>語</b>の文 <span class="badge">New</span><span class="badge">Sale</span></li>
+      <li>Hi<img alt="👋" width="16" height="16">! <img alt="Logo" width="16" height="16">Acme</li>
+      <li>Size: <select><option>S<option selected>M</select></li>
+    </ul>
+    <button id="inline-button">Sa<b>ve</b></button>
+    <ol id="ordered" start="5">
+      <li>five</li>
+      <li class="hidden">hidden item</li>
+      <li>six
+        <ul><li>alpha <span class="hidden">secret</span><ol><li>deep</li></ol></li></ul>
+        <ul><li>beta</li></ul>
+      </li>
+      <li value="10">ten</li>
+    </ol>
+    <ol id="reversed" reversed><li>b</li><li>a</li></ol>
+    <ul id="odd-list"><div>Loose text in a list</div></ul>
+    <textarea id="code-textarea">a
+  b</textarea>
+    <img id="relative-image" src="/icons/icon-48.png" alt="Icon" width="48" height="48">
+    <img id="placeholder-image" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="Red mug" width="48" height="48">
+    <svg width="300" height="40"><a id="svg-link" href="/chart"><text x="5" y="25">Chart link</text></a></svg>
+    <p id="partial">Plain start <b>bold middle</b> plain end.</p>
+    <h2 id="rich-hidden">Title <em>kept</em><span class="hidden"> tracking-id</span></h2>
+    <section id="article"><p id="article-first">First paragraph,<br>second line.</p><p>Next paragraph.</p></section>
+  </body>
+</html>

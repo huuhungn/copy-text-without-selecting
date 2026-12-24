@@ -99,17 +99,20 @@ async function launchExtensionContext() {
   }
 
   extensionId = new URL(serviceWorker.url()).host;
-  await serviceWorker.evaluate(function () {
+  // Calls into a fresh service worker can hang until a page exists, so initialize through an extension page.
+  const extensionPage = await openExtensionPage("popup.html");
+  await extensionPage.evaluate(function () {
     return chrome.storage.sync.set({ copyTextE2EInitialize: Date.now() });
   });
   await expect.poll(function () {
-    return serviceWorker.evaluate(async function () {
+    return extensionPage.evaluate(async function () {
       const scripts = await chrome.scripting.getRegisteredContentScripts({
         ids: ["copy-text-with-alt-click-content"],
       });
       return scripts.length;
     });
   }, { timeout: 15000 }).toBe(1);
+  await extensionPage.close();
 }
 
 async function closeExtensionContext() {
@@ -364,6 +367,65 @@ test("copies preformatted code whose lines are separated by line break elements"
   await page.close();
 });
 
+test("copied text keeps the characters, spaces and lines the page shows", async function () {
+  const { page } = await openPage("fixtures/text-fidelity.html");
+  const cases = [
+    ["#persian", "من می\u200Cخواهم بروم"],
+    ["#emoji", "Family \u{1F468}\u200D\u{1F469}\u200D\u{1F467} photo"],
+    ["#invisible", "Zerowidth and softhyphen"],
+    ["#wrapped-source", "Hello wide world of text"],
+    ["#chat", "line one\n  line two"],
+    ["#inline-list li", "- Use npm ci, then run.\n- 日本語の文 New Sale\n- Hi\u{1F44B}! Logo Acme\n- Size: M"],
+    ["#inline-button", "Save"],
+    ["#ordered li", "5. five\n6. six\n  - alpha\n    1. deep\n  - beta\n10. ten"],
+    ["#reversed li", "2. b\n1. a"],
+    ["#odd-list div", "Loose text in a list"],
+    ["#code-textarea", "a\n  b"],
+    ["#relative-image", `${baseUrl}/icons/icon-48.png`],
+    ["#placeholder-image", "Red mug"],
+    ["#svg-link", `[Chart link](${baseUrl}/chart)`],
+  ];
+  for (const [selector, expected] of cases) {
+    await clearClipboard(page);
+    await altClick(page.locator(selector).first());
+    await expect.poll(async function () {
+      return (await readClipboard(page)).replace(/\r\n/g, "\n");
+    }, { message: selector }).toBe(expected);
+  }
+  await page.close();
+});
+
+test("rich clipboard content matches the outlined text", async function () {
+  const { page } = await openPage("fixtures/text-fidelity.html");
+  const start = await getTextRangePoint(page, "#partial", "Plain start");
+  await page.keyboard.down("Alt");
+  await page.mouse.click(start.x, start.y);
+  await page.keyboard.up("Alt");
+  await expect.poll(async function () { return readClipboard(page); }).toBe("Plain start");
+  expect(await readClipboardHtml(page)).toBe("Plain start");
+
+  await altClick(page.locator("#rich-hidden em"));
+  await expect.poll(async function () { return readClipboardHtml(page); }).toBe("<em>kept</em>");
+  await page.close();
+});
+
+test("wider scopes keep the line breaks between paragraphs", async function () {
+  const { page } = await openPage("fixtures/text-fidelity.html");
+  const point = await getTextRangePoint(page, "#article-first", "First paragraph");
+  await page.keyboard.down("Alt");
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.wheel(0, -100);
+  await page.mouse.wheel(0, -100);
+  await page.mouse.wheel(0, -100);
+  await page.mouse.click(point.x, point.y);
+  await page.keyboard.up("Alt");
+  await expect.poll(async function () {
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
+  }).toBe("First paragraph,\nsecond line.\n\nNext paragraph.");
+  expect(await readClipboardHtml(page)).toBe("First paragraph,<br>second line.<br><br>Next paragraph.");
+  await page.close();
+});
+
 test("copies a list item that contains a text node directly under a shadow root", async function () {
   const { page } = await openPage("fixtures/audit-regressions.html");
   await altClick(page.locator("#shadow-text-item"));
@@ -609,7 +671,7 @@ test("copies regular, icon-only, and unlabeled links in every configured format"
       regular: "[Example search result](https://example.com/search-result)",
       icon: "[Open documentation](https://example.com/icon-docs)",
       unlabeled: "[https://example.com/url-only](https://example.com/url-only)",
-      escaped: "[Docs \\[Beta\\] \\*Guide\\* \\_v2\\_ \\`code\\` \\<raw\\>](https://example.com/docs\\(v2\\))",
+      escaped: "[Docs \\[Beta\\] \\*Guide\\* \\_v2\\_ \\`code\\` \\<raw\\>](https://example.com/docs%28v2%29)",
       unsafe: "Danger *link* _under_ `code` <raw>",
     },
     {
@@ -1323,7 +1385,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
     return readClipboard(page);
-  }).toBe("First bold target words ending here. Next sentence. Container sibling.");
+  }).toBe("First bold target words ending here. Next sentence.\n\nContainer sibling.");
 
   await page.keyboard.down("Alt");
   await page.mouse.move(inlinePoint.x, inlinePoint.y);

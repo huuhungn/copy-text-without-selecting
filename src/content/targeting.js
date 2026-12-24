@@ -125,7 +125,7 @@ function createContentTargeting(context, dependencies) {
     return {
       range: range,
       rect: getVisibleSentenceRect(textNodes, target.start, target.end),
-      text: text.slice(target.start, target.end).trim(),
+      text: extraction().collectVisibleLines(paragraphElement, { slices: sentenceTextSlices }).trim(),
       textNodes: sentenceTextNodes,
       textSlices: sentenceTextSlices,
     };
@@ -316,7 +316,7 @@ function createContentTargeting(context, dependencies) {
       kind: "scope",
       node: element,
       rect: element.getBoundingClientRect ? element.getBoundingClientRect() : null,
-      text: extraction().collectVisibleText(element).trim(),
+      text: extraction().collectVisibleLines(element).trim(),
       textNodes: textNodes,
       textSlices: textNodes.map(createWholeTextSlice),
       scopeLevel: level,
@@ -610,16 +610,20 @@ function createContentTargeting(context, dependencies) {
     }
 
     while (current) {
-      if (current.hidden || current.getAttribute("aria-hidden") == "true") {
-        return false;
-      }
-      const style = window.getComputedStyle ? window.getComputedStyle(current) : null;
-      if (style && (style.display == "none" || style.visibility == "hidden")) {
+      if (!isElementShown(current, window.getComputedStyle ? window.getComputedStyle(current) : null)) {
         return false;
       }
       current = extraction().getComposedParentElement(current);
     }
     return true;
+  }
+
+  // Looks at the element alone; isNodeVisible also checks its ancestors.
+  function isElementShown(element, style) {
+    if (element.hidden || element.getAttribute("aria-hidden") == "true") {
+      return false;
+    }
+    return !style || (style.display != "none" && style.visibility != "hidden");
   }
 
   function getRangeBoundingRect(range) {
@@ -902,6 +906,7 @@ function createContentTargeting(context, dependencies) {
     createElementTarget,
     hasMeaningfulText,
     isNodeVisible,
+    isElementShown,
     getRangeBoundingRect,
     isPointInsideRect,
     shouldIgnoreElement,

@@ -2,36 +2,93 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createContentExtraction } = require("../src/content/extraction.js");
 
-function createContainer(whiteSpace, textContent) {
-  return {
-    whiteSpace: whiteSpace,
-    cloneNode: function () {
-      return { textContent: textContent, querySelectorAll: function () { return []; } };
-    },
-  };
+const NODE = { ELEMENT_NODE: 1, TEXT_NODE: 3 };
+
+function text(value) {
+  return { nodeType: NODE.TEXT_NODE, nodeName: "#text", textContent: value };
 }
 
-function extractCodeText(container) {
-  const previousWindow = globalThis.window;
-  globalThis.window = { getComputedStyle: function (element) { return { whiteSpace: element.whiteSpace }; } };
+function element(nodeName, style, children) {
+  const childNodes = children || [];
+  const node = {
+    nodeType: NODE.ELEMENT_NODE,
+    nodeName: nodeName,
+    style: Object.assign({ display: "block", whiteSpace: "normal" }, style),
+    childNodes: childNodes,
+    getAttribute: function () { return null; },
+    querySelectorAll: function () { return []; },
+    cloneNode: function () { return node; },
+    get textContent() { return childNodes.map(function (child) { return child.textContent; }).join(""); },
+  };
+  childNodes.forEach(function (child, index) {
+    child.parentElement = node;
+    child.previousElementSibling = childNodes.slice(0, index).reverse().find(isElement) || null;
+    child.nextElementSibling = childNodes.slice(index + 1).find(isElement) || null;
+  });
+  return node;
+}
+
+function isElement(node) {
+  return node.nodeType === NODE.ELEMENT_NODE;
+}
+
+function withExtraction(callback) {
+  const previous = { window: globalThis.window, Node: globalThis.Node };
+  globalThis.Node = NODE;
+  globalThis.window = { getComputedStyle: function (node) { return node.style; } };
   try {
-    return createContentExtraction({}, {}).extractCodeText(container);
+    return callback(createContentExtraction({}, {
+      isNodeVisible: function () { return true; },
+      isElementShown: function (node) { return node.style.display !== "none"; },
+      getElementNode: function (node) { return isElement(node) ? node : node.parentElement; },
+    }));
   } finally {
-    if (previousWindow === undefined) {
-      delete globalThis.window;
-    } else {
-      globalThis.window = previousWindow;
-    }
+    Object.keys(previous).forEach(function (key) {
+      if (previous[key] === undefined) {
+        delete globalThis[key];
+      } else {
+        globalThis[key] = previous[key];
+      }
+    });
   }
+}
+
+function extractCodeText(whiteSpace, source) {
+  return withExtraction(function (extraction) {
+    return extraction.extractCodeText(element("PRE", { whiteSpace: whiteSpace }, [text(source)]));
+  });
+}
+
+function visibleLines(node) {
+  return withExtraction(function (extraction) { return extraction.collectVisibleLines(node); });
 }
 
 test("code blocks keep line breaks and indentation", function () {
   const source = "const a = 1;\n  if (a) {\n    run();\n  }";
-  assert.equal(extractCodeText(createContainer("pre", source)), source);
-  assert.equal(extractCodeText(createContainer("pre-wrap", source)), source);
+  assert.equal(extractCodeText("pre", source), source);
+  assert.equal(extractCodeText("pre-wrap", source), source);
 });
 
 test("code blocks drop surrounding blank lines and invisible characters only", function () {
-  const container = createContainer("pre", "\n  indented\u200B\u00a0line\n\n");
-  assert.equal(extractCodeText(container), "  indented line");
+  assert.equal(extractCodeText("pre", "\n  indented\u200B\u00a0line\n\n"), "  indented line");
+  assert.equal(extractCodeText("pre", "x = '\u{1F468}\u200D\u{1F469}'"), "x = '\u{1F468}\u200D\u{1F469}'");
+});
+
+test("visible lines break at blocks and line breaks, not at inline markup", function () {
+  const inline = { display: "inline" };
+  assert.equal(visibleLines(element("DIV", {}, [
+    text("\n  See "), element("B", inline, [text("this")]), text(", or H"), element("SUB", inline, [text("2")]), text("O.\n"),
+    element("BR", inline),
+    text("Next line"),
+    element("DIV", { display: "none" }, [text("hidden")]),
+    element("P", {}, [text("Paragraph")]),
+    element("DIV", {}, [text("After")]),
+  ])), "See this, or H2O.\nNext line\n\nParagraph\n\nAfter");
+});
+
+test("preformatted lines keep blank lines without doubling the source line breaks", function () {
+  const pre = { whiteSpace: "pre" };
+  const line = function (value) { return element("DIV", pre, [text(value)]); };
+  assert.equal(visibleLines(element("PRE", pre, [line("a"), text("\n"), line("  b")])), "a\n  b");
+  assert.equal(visibleLines(element("PRE", pre, [line("a\n"), line("\n"), line("  b\n")])), "a\n\n  b");
 });
