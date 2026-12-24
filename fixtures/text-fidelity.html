@@ -24,6 +24,16 @@
       <li>Hi<img alt="👋" width="16" height="16">! <img alt="Logo" width="16" height="16">Acme</li>
       <li>Size: <select><option>S<option selected>M</select></li>
     </ul>
+    <ul id="layout-list">
+      <li><span style="float: left">O</span>nce <span class="badge">H</span><span class="badge">i</span></li>
+      <li>Menu <span id="shadow-list"></span></li>
+      <li><code id="code-lines"><span style="display: block">npm i</span><span style="display: block">npm start</span></code></li>
+      <li><svg width="16" height="16"><title>GitHub</title></svg>Profile</li>
+    </ul>
+    <p>Run <code id="inline-code-lines"><span style="display: block">npm i</span><span style="display: block">npm start</span></code></p>
+    <script>
+      document.getElementById("shadow-list").attachShadow({ mode: "open" }).innerHTML = "<ul><li>One</li></ul>";
+    </script>
     <button id="inline-button">Sa<b>ve</b></button>
     <ol id="ordered" start="5">
       <li>five</li>
@@ -42,7 +52,6 @@
     <img id="placeholder-image" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==" alt="Red mug" width="48" height="48">
     <svg width="300" height="40"><a id="svg-link" href="/chart"><text x="5" y="25">Chart link</text></a></svg>
     <p id="partial">Plain start <b>bold middle</b> plain end.</p>
-    <h2 id="rich-hidden">Title <em>kept</em><span class="hidden"> tracking-id</span></h2>
     <section id="article"><p id="article-first">First paragraph,<br>second line.</p><p>Next paragraph.</p></section>
   </body>
 </html>

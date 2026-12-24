@@ -376,6 +376,8 @@ test("copied text keeps the characters, spaces and lines the page shows", async 
     ["#wrapped-source", "Hello wide world of text"],
     ["#chat", "line one\n  line two"],
     ["#inline-list li", "- Use npm ci, then run.\n- 日本語の文 New Sale\n- Hi\u{1F44B}! Logo Acme\n- Size: M"],
+    ["#layout-list li", "- Once Hi\n- Menu One\n- npm i npm start\n- GitHub Profile"],
+    ["#inline-code-lines", "npm i\\nnpm start"],
     ["#inline-button", "Save"],
     ["#ordered li", "5. five\n6. six\n  - alpha\n    1. deep\n  - beta\n10. ten"],
     ["#reversed li", "2. b\n1. a"],
@@ -397,6 +399,7 @@ test("copied text keeps the characters, spaces and lines the page shows", async 
 
 test("rich clipboard content matches the outlined text", async function () {
   const { page } = await openPage("fixtures/text-fidelity.html");
+  await page.locator("#partial").scrollIntoViewIfNeeded();
   const start = await getTextRangePoint(page, "#partial", "Plain start");
   await page.keyboard.down("Alt");
   await page.mouse.click(start.x, start.y);
@@ -404,13 +407,18 @@ test("rich clipboard content matches the outlined text", async function () {
   await expect.poll(async function () { return readClipboard(page); }).toBe("Plain start");
   expect(await readClipboardHtml(page)).toBe("Plain start");
 
-  await altClick(page.locator("#rich-hidden em"));
-  await expect.poll(async function () { return readClipboardHtml(page); }).toBe("<em>kept</em>");
+  await altClick(page.locator("#ordered li").first());
+  await expect.poll(async function () { return readClipboardHtml(page); }).toContain("alpha");
+  expect(await readClipboardHtml(page)).not.toMatch(/secret|hidden item/);
+
+  await altClick(page.locator("#chat"));
+  await expect.poll(async function () { return readClipboardHtml(page); }).toBe("line one<br>  line two");
   await page.close();
 });
 
 test("wider scopes keep the line breaks between paragraphs", async function () {
   const { page } = await openPage("fixtures/text-fidelity.html");
+  await page.locator("#article-first").scrollIntoViewIfNeeded();
   const point = await getTextRangePoint(page, "#article-first", "First paragraph");
   await page.keyboard.down("Alt");
   await page.mouse.move(point.x, point.y);

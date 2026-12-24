@@ -20,10 +20,16 @@ function element(nodeName, style, children) {
     cloneNode: function () { return node; },
     get textContent() { return childNodes.map(function (child) { return child.textContent; }).join(""); },
   };
-  childNodes.forEach(function (child, index) {
+  let previous = null;
+  childNodes.forEach(function (child) {
     child.parentElement = node;
-    child.previousElementSibling = childNodes.slice(0, index).reverse().find(isElement) || null;
-    child.nextElementSibling = childNodes.slice(index + 1).find(isElement) || null;
+    child.previousElementSibling = previous;
+    previous = isElement(child) ? child : previous;
+  });
+  let next = null;
+  childNodes.slice().reverse().forEach(function (child) {
+    child.nextElementSibling = next;
+    next = isElement(child) ? child : next;
   });
   return node;
 }
@@ -84,6 +90,17 @@ test("visible lines break at blocks and line breaks, not at inline markup", func
     element("P", {}, [text("Paragraph")]),
     element("DIV", {}, [text("After")]),
   ])), "See this, or H2O.\nNext line\n\nParagraph\n\nAfter");
+});
+
+test("reading a long paragraph of inline pieces stays fast", function () {
+  const pieces = [];
+  for (let index = 0; index < 20000; index += 1) {
+    pieces.push(element("A", { display: "inline" }, [text("link")]), text(" and "));
+  }
+  const started = Date.now();
+  const lines = visibleLines(element("P", {}, pieces));
+  assert.ok(lines.startsWith("link and link and"));
+  assert.ok(Date.now() - started < 1500, "took " + (Date.now() - started) + " ms");
 });
 
 test("preformatted lines keep blank lines without doubling the source line breaks", function () {
