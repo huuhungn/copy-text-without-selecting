@@ -23,7 +23,8 @@ function createPopupHistoryView(context) {
 
       const hint = document.createElement("div");
       hint.className = "empty-state-hint";
-      hint.textContent = context.ui.t("popup_history_onboarding", "Hold " + (context.getSettings().metaKey || "Alt").replace(/([a-z])(?=[A-Z])/g, "$1 + ") + " + Click any text to copy it.");
+      hint.textContent = context.ui.t("popup_history_onboarding", "Hold {key} and click any text to copy it.")
+        .replace("{key}", (context.getSettings().metaKey || "Alt").replace(/([a-z])(?=[A-Z])/g, "$1 + "));
 
       empty.appendChild(text);
       empty.appendChild(hint);
@@ -143,7 +144,7 @@ function createPopupHistoryView(context) {
     meta.className = "history-meta";
     meta.appendChild(context.ui.createHistoryChip(sourceMap[item.source] || item.source || context.ui.t("copy_history_source_click", "Extension click"), "source-" + context.ui.normalizeSourceClass(item.source)));
 
-    const timeChip = context.ui.createHistoryChip(context.ui.formatRelativeTime(context.ui.t, item.createdAt), "time-chip");
+    const timeChip = context.ui.createHistoryChip(context.utils.formatRelativeTime(context.ui.t, item.createdAt), "time-chip");
     timeChip.title = context.ui.formatAbsoluteTime(item.createdAt);
     meta.appendChild(timeChip);
 

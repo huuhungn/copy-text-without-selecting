@@ -252,13 +252,18 @@ async function clearClipboard(page) {
 }
 
 async function readClipboardHtml(page) {
-  return page.evaluate(async function () {
-    const items = await navigator.clipboard.read();
-    const item = items.find(function (candidate) {
-      return candidate.types.includes("text/html");
-    });
-    if (!item) return "";
-    return (await item.getType("text/html")).text();
+  return page.evaluate(async function readHtml(attempt) {
+    try {
+      const items = await navigator.clipboard.read();
+      const item = items.find(function (candidate) {
+        return candidate.types.includes("text/html");
+      });
+      return item ? await (await item.getType("text/html")).text() : "";
+    } catch (error) {
+      // The copy under test landed between read() and getType().
+      if (error.name === "InvalidStateError" && (attempt || 0) < 3) return readHtml((attempt || 0) + 1);
+      throw error;
+    }
   });
 }
 
@@ -1141,6 +1146,54 @@ test("unlocking a site lets the page be selected, right-clicked and copied", asy
     await updateSyncSettings({ unlockCopyDomains: [] });
     await page.close();
   }
+});
+
+test("popup hides the site switches on a page it cannot run on", async function () {
+  const popup = await openExtensionPage("popup.html");
+  await popup.bringToFront();
+  await popup.reload();
+  await expect(popup.locator("#current_site_status")).toHaveText("Unsupported");
+  await expect(popup.locator("#unlock_copy_row")).toBeHidden();
+  await expect(popup.locator("#toggle_site")).toBeHidden();
+  await popup.close();
+});
+
+test("clearing the history needs a second click", async function () {
+  const popup = await openExtensionPage("popup.html");
+  await popup.evaluate(function () {
+    return chrome.storage.local.set({ copyHistory: [{ id: "a", text: "Keep me", createdAt: Date.now(), source: "click", mode: "copy", pinned: true }] });
+  });
+  const button = popup.locator("#clear_history");
+  await button.click();
+  await expect(button).toHaveText("Click again to clear all");
+  expect((await readHistoryEntries()).length).toBeGreaterThan(0);
+  await popup.locator("#popup_meta_key").focus();
+  await expect(button).toHaveText("Clear history");
+  await button.dblclick();
+  await expect(button).toHaveText("Click again to clear all");
+  expect((await readHistoryEntries()).length).toBeGreaterThan(0);
+  await popup.waitForTimeout(600);
+  await button.click();
+  await expect.poll(async function () { return (await readHistoryEntries()).length; }).toBe(0);
+  await expect(button).toHaveText("Clear history");
+  await popup.close();
+});
+
+test("a click on a button without any label says so and leaves the clipboard alone", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  await altClick(page.locator("#plain"));
+  await expect.poll(async function () { return readClipboard(page); }).toBe("Plain words");
+  const toastsBefore = await readStatusToastCount();
+  await page.evaluate(function () {
+    const box = document.createElement("button");
+    box.id = "no-text";
+    box.style.cssText = "width: 60px; height: 30px";
+    document.body.prepend(box);
+  });
+  await altClick(page.locator("#no-text"));
+  await expect.poll(readStatusToastCount).toBe(toastsBefore + 1);
+  expect(await readClipboard(page)).toBe("Plain words");
+  await page.close();
 });
 
 test("popup unlock switch saves the current site", async function () {

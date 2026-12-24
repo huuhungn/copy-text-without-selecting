@@ -14,25 +14,6 @@ function createOptionsHistoryView(context) {
     return chip;
   }
 
-  function formatRelativeTime(value) {
-    const delta = Date.now() - Number(value || 0);
-    if (!Number.isFinite(delta) || delta < 60000) {
-      return context.ui.t("history_recency_now", "Just now");
-    }
-
-    const minutes = Math.round(delta / 60000);
-    if (minutes < 60) {
-      return minutes + "m ago";
-    }
-
-    const hours = Math.round(minutes / 60);
-    if (hours < 24) {
-      return hours + "h ago";
-    }
-
-    return Math.round(hours / 24) + "d ago";
-  }
-
   function formatAbsoluteTime(value) {
     const timestamp = Number(value || 0);
     if (!Number.isFinite(timestamp) || !timestamp) {
@@ -245,7 +226,7 @@ function createOptionsHistoryView(context) {
     meta.className = "history-meta";
     meta.appendChild(createHistoryChip(sourceMap[item.source] || item.source, "source-" + normalizeSourceClass(item.source)));
 
-    const timeChip = createHistoryChip(formatRelativeTime(item.createdAt), "time-chip");
+    const timeChip = createHistoryChip(context.utils.formatRelativeTime(context.ui.t, item.createdAt), "time-chip");
     timeChip.title = formatAbsoluteTime(item.createdAt);
     meta.appendChild(timeChip);
 

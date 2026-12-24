@@ -6,25 +6,6 @@ function normalizeSourceClass(source) {
   return "unknown";
 }
 
-function formatRelativeTime(t, value) {
-  const delta = Date.now() - Number(value || 0);
-  if (!Number.isFinite(delta) || delta < 60000) {
-    return t("history_recency_now", "Just now");
-  }
-
-  const minutes = Math.round(delta / 60000);
-  if (minutes < 60) {
-    return minutes + "m ago";
-  }
-
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) {
-    return hours + "h ago";
-  }
-
-  return Math.round(hours / 24) + "d ago";
-}
-
 function formatAbsoluteTime(value) {
   const timestamp = Number(value || 0);
   if (!Number.isFinite(timestamp) || !timestamp) {
@@ -89,6 +70,7 @@ function createPopupUi(context) {
   }
 
   function applyMessages() {
+    document.documentElement.lang = context.utils.getLanguage(context.getSettings(), chrome.i18n.getUILanguage()) === "vi" ? "vi" : "en";
     setText("popup_title", "Copy text with Alt-Click");
     setText("popup_site_label", "Current site");
     setText("popup_modifier_label", "Copy modifier");
@@ -128,7 +110,6 @@ function createPopupUi(context) {
     applyMessages,
     showStatus,
     createHistoryChip,
-    formatRelativeTime,
     formatAbsoluteTime,
     normalizeSourceClass,
   };

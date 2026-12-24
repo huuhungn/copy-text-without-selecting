@@ -91,7 +91,7 @@ const { createPopupHistoryView } = require("./history-view.js");
         reportPopupError("Toggling copy unlock failed.", error);
       });
     });
-    elements.clearHistory.addEventListener("click", function () {
+    utils.addConfirmedClick(elements.clearHistory, function () { return context.ui.t("clear_confirm", "Click again to clear all"); }, function () {
       context.historyView.clearHistory().catch(function (error) {
         reportPopupError("Clearing popup history failed.", error);
       });
