@@ -110,10 +110,10 @@ async function seedReleaseData(context, extensionId) {
       },
       {
         id: "release-link",
-        text: "[Installation guide](https://github.com/anhtahaylove/copy-text-without-selecting)",
+        text: "[Installation guide](https://github.com/huuhungn/copy-text-without-selecting)",
         createdAt: now - 70 * 60 * 1000,
         source: "native",
-        url: "https://github.com/anhtahaylove/copy-text-without-selecting",
+        url: "https://github.com/huuhungn/copy-text-without-selecting",
         hostname: "github.com",
         mode: "copy",
         format: "plain",
@@ -171,9 +171,15 @@ async function captureScreenshots(context, extensionId, baseUrl) {
 
   const popupPage = await context.newPage();
   await popupPage.setViewportSize({ width: 380, height: 760 });
+  // The popup reads the active tab. Point it at the fixture here, because reloading the popup
+  // in a background tab can hang.
+  await popupPage.addInitScript(function (url) {
+    const query = chrome.tabs.query.bind(chrome.tabs);
+    chrome.tabs.query = async function () {
+      return query({ url });
+    };
+  }, `${baseUrl.replace(/:\d+$/, "")}/*`);
   await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
-  await fixturePage.bringToFront();
-  await popupPage.reload();
   await popupPage.locator("#history_list").waitFor();
   await popupPage.screenshot({
     path: path.join(SCREENSHOT_ROOT, "popup.png"),

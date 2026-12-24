@@ -4,7 +4,7 @@ An independently maintained Chrome MV3 extension for copying text without
 manually selecting it first.
 
 This repository is the canonical home of the project:
-[anhtahaylove/copy-text-without-selecting](https://github.com/anhtahaylove/copy-text-without-selecting).
+[huuhungn/copy-text-without-selecting](https://github.com/huuhungn/copy-text-without-selecting).
 
 The extension is distributed free through GitHub Releases and loaded as an
 unpacked Chrome extension. It is not distributed through the Chrome Web Store.
@@ -41,7 +41,7 @@ unpacked Chrome extension. It is not distributed through the Chrome Web Store.
 
 ## Download
 
-- [Latest GitHub release](https://github.com/anhtahaylove/copy-text-without-selecting/releases/latest)
+- [Latest GitHub release](https://github.com/huuhungn/copy-text-without-selecting/releases/latest)
 
 Download the Chrome zip, extract it, open `chrome://extensions`, enable
 **Developer mode**, choose **Load unpacked**, and select the extracted folder.
