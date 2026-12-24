@@ -49,4 +49,4 @@ retention behavior.
 
 Material privacy changes will be documented in release notes and this file.
 Questions can be opened at
-<https://github.com/anhtahaylove/copy-text-without-selecting/issues>.
+<https://github.com/huuhungn/copy-text-without-selecting/issues>.

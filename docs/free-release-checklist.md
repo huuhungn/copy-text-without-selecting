@@ -87,7 +87,7 @@ git diff --check
 - [ ] Download the published Chrome zip and verify it with GitHub CLI:
 
   ```powershell
-  gh attestation verify .\copy-text-with-alt-click-chrome-vX.Y.Z.zip --repo anhtahaylove/copy-text-without-selecting
+  gh attestation verify .\copy-text-with-alt-click-chrome-vX.Y.Z.zip --repo huuhungn/copy-text-without-selecting
   ```
 
 - [ ] If the automatic release event did not run, dispatch the workflow

@@ -16,7 +16,7 @@ to the Chrome Web Store, so Chrome must load it as an unpacked extension.
 3. If GitHub CLI is installed, also verify the GitHub artifact attestation:
 
    ```powershell
-   gh attestation verify .\copy-text-with-alt-click-chrome-vX.Y.Z.zip --repo anhtahaylove/copy-text-without-selecting
+   gh attestation verify .\copy-text-with-alt-click-chrome-vX.Y.Z.zip --repo huuhungn/copy-text-without-selecting
    ```
 
    This confirms that the published zip matches the checksum-verified artifact
@@ -51,6 +51,6 @@ Open `chrome://extensions`, find Copy Text Without Selecting, and select
 
 ## Source and support
 
-- Source: <https://github.com/anhtahaylove/copy-text-without-selecting>
-- Releases: <https://github.com/anhtahaylove/copy-text-without-selecting/releases>
-- Issues: <https://github.com/anhtahaylove/copy-text-without-selecting/issues>
+- Source: <https://github.com/huuhungn/copy-text-without-selecting>
+- Releases: <https://github.com/huuhungn/copy-text-without-selecting/releases>
+- Issues: <https://github.com/huuhungn/copy-text-without-selecting/issues>

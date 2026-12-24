@@ -110,10 +110,10 @@ async function seedReleaseData(context, extensionId) {
       },
       {
         id: "release-link",
-        text: "[Installation guide](https://github.com/anhtahaylove/copy-text-without-selecting)",
+        text: "[Installation guide](https://github.com/huuhungn/copy-text-without-selecting)",
         createdAt: now - 70 * 60 * 1000,
         source: "native",
-        url: "https://github.com/anhtahaylove/copy-text-without-selecting",
+        url: "https://github.com/huuhungn/copy-text-without-selecting",
         hostname: "github.com",
         mode: "copy",
         format: "plain",
