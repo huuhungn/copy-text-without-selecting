@@ -1,0 +1,32 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createContentTargeting } = require("../src/content/targeting.js");
+
+const { isSecretField } = createContentTargeting({ utils: {}, state: { hoverState: {} } }, {});
+
+function field(attributes) {
+  return Object.assign({
+    nodeName: "INPUT",
+    type: "text",
+    name: "",
+    id: "",
+    getAttribute: function (name) { return attributes[name] || null; },
+  }, attributes);
+}
+
+test("fields that hold a secret are recognised by type, autocomplete, name or id", function () {
+  assert.equal(isSecretField(field({ type: "password" })), true);
+  assert.equal(isSecretField(field({ autocomplete: "one-time-code" })), true);
+  for (const name of ["pass", "user_password", "matKhau", "cvv", "cvc2", "cardnumber", "card_number", "otp", "otpCode", "securityCode"]) {
+    assert.equal(isSecretField(field({ name: name })), true, name);
+    assert.equal(isSecretField(field({ id: name })), true, name);
+  }
+});
+
+test("ordinary fields are still recorded", function () {
+  for (const name of ["email", "passenger", "compass", "shipping", "code", "discardnote", "coupon_code"]) {
+    assert.equal(isSecretField(field({ name: name })), false, name);
+  }
+  assert.equal(isSecretField({ nodeName: "P" }), false);
+  assert.equal(isSecretField(null), false);
+});

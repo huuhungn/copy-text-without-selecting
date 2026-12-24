@@ -83,6 +83,16 @@ The clicked text is copied immediately without manual selection in the common ca
 - **Link to text**: a double-click with the copy modifier copies a `#:~:text=` link to the clicked text. When the same short text appears more than once, the link adds the neighbouring text so it opens the copy you clicked
 - **Unlock copy on this site** (popup): restores text selection, the context menu, and copy keys on the current site; off by default. Editors and form fields keep their own copy behavior, and a block the page sets up before the extension loads can still win. The Sites tab of the options page lists unlocked sites and removes them
 
+## Limits
+
+- Chrome's built-in PDF viewer, `chrome://` pages, and the Chrome Web Store do not
+  allow extensions, so nothing can be copied there. PDF viewers that render text
+  in the page itself work like any other page.
+- Closed shadow roots cannot be read. Alt-Click copies the text around them; open
+  shadow roots and iframes, including `srcdoc` and `blob:` frames, are supported.
+- Password, one-time-code, and card fields can be copied, but their value is left out of
+  the copy history.
+
 ## Development Target
 
 - The repository is maintained for **Chrome MV3**
@@ -146,11 +156,14 @@ The repo includes fixture pages and a checklist for manual browser verification:
 
 - `fixtures/basic-copy.html`
 - `fixtures/editable-surfaces.html`
+- `fixtures/frames-and-dialogs.html`
 - `fixtures/keyboard-shortcut.html`
 - `fixtures/locked-copy.html`
 - `fixtures/repeated-text.html`
 - `fixtures/selection-copy.html`
 - `fixtures/table-copy.html`
+- `fixtures/tables-and-code.html`
+- `fixtures/text-fidelity.html`
 - `docs/browser-manual-test-checklist.md`
 
 Serve the fixtures over HTTP before testing:

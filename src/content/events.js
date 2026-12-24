@@ -1,7 +1,10 @@
+const { getPageAddress } = require("./page-address.js");
+
 function createContentEvents(context) {
   const utils = context.utils;
   const hoverState = context.state.hoverState;
   const helpers = context.helpers;
+  let pressedControl = null;
 
   function handleClick(event) {
     if (!context.isExtensionUsable()) {
@@ -13,7 +16,7 @@ function createContentEvents(context) {
       if (copyMode && context.isCurrentHostExcluded()) {
         helpers.saveAnalyticsEvent({
           type: "blockedExcluded",
-          hostname: window.location.hostname,
+          hostname: getPageAddress().hostname,
         });
       }
       return;
@@ -24,12 +27,14 @@ function createContentEvents(context) {
     if (helpers.shouldIgnoreElement(deepTarget)) {
       helpers.saveAnalyticsEvent({
         type: "editableSkipped",
-        hostname: window.location.hostname,
+        hostname: getPageAddress().hostname,
       });
       return;
     }
 
-    claimCopyGesture(event);
+    if (event.type !== "pointerup") {
+      claimCopyGesture(event);
+    }
     helpers.syncPointerState(event);
     hoverState.hoveredElement = deepTarget;
     const targetOptions = {
@@ -48,6 +53,31 @@ function createContentEvents(context) {
       console.error("Copy failed.", error);
       helpers.showStatusToast(context.t("toast_copy_failed", "Copy failed"));
     });
+  }
+
+  // Chrome sends no click for a disabled button or field, only pointer events.
+  function handleDisabledControlPress(event) {
+    const control = getDisabledControl(event);
+    if (event.type === "pointerdown") {
+      pressedControl = control;
+    } else if (control && control === pressedControl) {
+      handleClick(event);
+    }
+  }
+
+  function getDisabledControl(event) {
+    const target = event.composedPath ? event.composedPath()[0] : event.target;
+    // The text and links of a disabled fieldset still get clicks.
+    return event.button === 0 && target && typeof target.closest === "function"
+      ? target.closest(":disabled:not(fieldset)")
+      : null;
+  }
+
+  // Alt+Tab never delivers the keyup, so the outline would stay on the page behind.
+  function handleWindowBlur() {
+    hoverState.previewModifierActive = false;
+    helpers.resetScopeState();
+    helpers.hidePreview();
   }
 
   // A double-click with the copy modifier is the "link to text" gesture: keep the browser from selecting
@@ -163,13 +193,13 @@ function createContentEvents(context) {
     }
 
     const copiedText = helpers.getNativeCopiedText();
-    if (!copiedText) {
+    if (!copiedText || helpers.isSecretField(helpers.getDeepActiveElement(document))) {
       return;
     }
 
     helpers.saveAnalyticsEvent({
       type: "nativeCopy",
-      hostname: window.location.hostname,
+      hostname: getPageAddress().hostname,
     });
     helpers.saveHistory(copiedText, "copied", "native");
   }
@@ -293,6 +323,8 @@ function createContentEvents(context) {
 
   return {
     handleClick,
+    handleDisabledControlPress,
+    handleWindowBlur,
     handleDoubleClickGesture,
     handleMouseMove,
     handleMouseOver,

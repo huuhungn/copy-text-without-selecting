@@ -2,6 +2,7 @@
   const { createContentHelpers } = require("./helpers.js");
   const { createContentEvents } = require("./events.js");
   const { createCopyUnlock } = require("./unlock.js");
+  const { getPageAddress } = require("./page-address.js");
 
   const previousState = globalThis.__copyTextWithAltClickContentScriptState;
   if (previousState && typeof previousState.dispose === "function") {
@@ -44,7 +45,7 @@
   }
 
   function isCurrentHostExcluded() {
-    return utils.isExcludedHost(window.location.hostname, state.settings.excludedDomains);
+    return utils.isExcludedHost(getPageAddress().hostname, state.settings.excludedDomains);
   }
 
   function t(key, fallback) {
@@ -63,7 +64,11 @@
   const helpers = createContentHelpers(context);
   context.helpers = helpers;
   const events = createContentEvents(context);
-  const copyUnlock = createCopyUnlock({ onNativeCopy: events.handleNativeCopy, isUsable: isExtensionUsable });
+  const copyUnlock = createCopyUnlock({
+    onNativeCopy: events.handleNativeCopy,
+    isUsable: isExtensionUsable,
+    isOwnCopy: function () { return state.suppressNativeCopyTracking; },
+  });
   state.scriptState = { dispose: dispose, getCollect: function () { return state.collect; } };
   if (state.collect) {
     state.collect.onChange = reportCollectBadge;
@@ -73,6 +78,9 @@
   updateSettings();
   attachExtensionListeners();
   attachDomListeners();
+  // document.open() drops every listener of a page; adding one that is still there changes nothing.
+  const rewriteObserver = new MutationObserver(attachDomListeners);
+  rewriteObserver.observe(document, { childList: true });
 
   function onStorageChanged(changes, areaName) {
     if (!isExtensionUsable()) {
@@ -102,7 +110,7 @@
       if (isCurrentHostExcluded()) {
         helpers.saveAnalyticsEvent({
           type: "blockedExcluded",
-          hostname: window.location.hostname,
+          hostname: getPageAddress().hostname,
           toastKind: "status",
         });
       }
@@ -122,7 +130,7 @@
     if (!shortcutTarget) {
       helpers.saveAnalyticsEvent({
         toastKind: "status",
-        hostname: window.location.hostname,
+        hostname: getPageAddress().hostname,
       });
       helpers.showStatusToast(t("shortcut_unavailable", "No hovered or focused target to copy."));
       sendResponse({ ok: false, copied: false, reason: "no-target" });
@@ -132,7 +140,7 @@
     if (helpers.shouldIgnoreElement(shortcutTarget)) {
       helpers.saveAnalyticsEvent({
         type: "editableSkipped",
-        hostname: window.location.hostname,
+        hostname: getPageAddress().hostname,
         toastKind: "status",
       });
       helpers.showStatusToast(t("unsupported_surface_status", "Editing surface skipped"));
@@ -232,9 +240,13 @@
   }
 
   function attachDomListeners() {
-    document.addEventListener("click", events.handleClick, true);
-    document.addEventListener("mousedown", events.handleDoubleClickGesture, true);
-    document.addEventListener("dblclick", events.handleDoubleClickGesture, true);
+    // On window, ahead of pages that stop clicks at window capture.
+    window.addEventListener("click", events.handleClick, true);
+    window.addEventListener("pointerdown", events.handleDisabledControlPress, true);
+    window.addEventListener("pointerup", events.handleDisabledControlPress, true);
+    window.addEventListener("mousedown", events.handleDoubleClickGesture, true);
+    window.addEventListener("dblclick", events.handleDoubleClickGesture, true);
+    window.addEventListener("blur", events.handleWindowBlur);
     document.addEventListener("mousemove", events.handleMouseMove, true);
     document.addEventListener("mouseover", events.handleMouseOver, true);
     document.addEventListener("mouseout", events.handleMouseOut, true);
@@ -250,9 +262,12 @@
   }
 
   function removeDomListeners() {
-    document.removeEventListener("click", events.handleClick, true);
-    document.removeEventListener("mousedown", events.handleDoubleClickGesture, true);
-    document.removeEventListener("dblclick", events.handleDoubleClickGesture, true);
+    window.removeEventListener("click", events.handleClick, true);
+    window.removeEventListener("pointerdown", events.handleDisabledControlPress, true);
+    window.removeEventListener("pointerup", events.handleDisabledControlPress, true);
+    window.removeEventListener("mousedown", events.handleDoubleClickGesture, true);
+    window.removeEventListener("dblclick", events.handleDoubleClickGesture, true);
+    window.removeEventListener("blur", events.handleWindowBlur);
     document.removeEventListener("mousemove", events.handleMouseMove, true);
     document.removeEventListener("mouseover", events.handleMouseOver, true);
     document.removeEventListener("mouseout", events.handleMouseOut, true);
@@ -290,6 +305,7 @@
     }
 
     removeExtensionListeners();
+    rewriteObserver.disconnect();
     removeDomListeners();
     copyUnlock.setActive(false);
     helpers.hidePreview();
@@ -310,7 +326,7 @@
       }
 
       state.settings = utils.mergeSettings(items);
-      copyUnlock.setActive(utils.isExcludedHost(window.location.hostname, state.settings.unlockCopyDomains));
+      copyUnlock.setActive(utils.isExcludedHost(getPageAddress().hostname, state.settings.unlockCopyDomains));
 
       if (isCurrentHostExcluded() || !state.hoverState.previewModifierActive) {
         helpers.hidePreview();

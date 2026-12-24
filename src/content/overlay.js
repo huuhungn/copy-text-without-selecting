@@ -2,6 +2,7 @@ function createContentOverlay(context, targeting, extraction) {
   const hoverState = context.state.hoverState;
 
   let measuredText = null;
+  let raisedOver = null;
 
   function settings() {
     return context.state.settings;
@@ -57,6 +58,7 @@ function createContentOverlay(context, targeting, extraction) {
     hoverState.lastRenderedTarget = precisionTarget;
 
     const overlayState = getOverlayState();
+    raiseOverlay(overlayState.host, precisionTarget);
     positionOverlayBox(overlayState.preview, rect, 2);
     overlayState.preview.classList.add("visible");
 
@@ -90,6 +92,7 @@ function createContentOverlay(context, targeting, extraction) {
 
   function hidePreview() {
     measuredText = null;
+    raisedOver = null;
     if (hoverState.previewAnimationFrame) {
       window.cancelAnimationFrame(hoverState.previewAnimationFrame);
       hoverState.previewAnimationFrame = 0;
@@ -104,10 +107,12 @@ function createContentOverlay(context, targeting, extraction) {
     context.state.overlayState.preview.classList.remove("visible");
     context.state.overlayState.targetBadge.style.display = "none";
     context.state.overlayState.warnBadge.style.display = "none";
+    lowerOverlay();
   }
 
   function showCopyFeedback(rect, result, details) {
     const overlayState = getOverlayState();
+    raiseOverlay(overlayState.host, details && details.target);
 
     if (hasRenderableRect(rect)) {
       positionOverlayBox(overlayState.feedback, rect, 4);
@@ -222,11 +227,13 @@ function createContentOverlay(context, targeting, extraction) {
     toast.style.visibility = "";
     toast.addEventListener("animationend", function () {
       toast.remove();
+      lowerOverlay();
     }, { once: true });
   }
 
   function showStatusToast(label) {
     const overlayState = getOverlayState();
+    raiseOverlay(overlayState.host, { node: hoverState.hoveredElement });
     const toast = document.createElement("div");
     toast.className = "cursor-toast";
     toast.textContent = label;
@@ -237,6 +244,7 @@ function createContentOverlay(context, targeting, extraction) {
     overlayState.layer.appendChild(toast);
     toast.addEventListener("animationend", function () {
       toast.remove();
+      lowerOverlay();
     }, { once: true });
   }
 
@@ -342,6 +350,41 @@ function createContentOverlay(context, targeting, extraction) {
     element.classList.add(className);
   }
 
+  // Modal dialogs, popovers and fullscreen elements sit in the browser's top layer, above any z-index.
+  // Showing the overlay as a popover puts it on top of them.
+  function raiseOverlay(host, target) {
+    const topElement = getTopLayerElement(targeting.getElementNode(target && target.node));
+    if (!topElement || topElement === raisedOver || typeof host.showPopover !== "function") {
+      return;
+    }
+    host.setAttribute("popover", "manual");
+    if (host.matches(":popover-open")) {
+      host.hidePopover();
+    }
+    host.showPopover();
+    raisedOver = topElement;
+  }
+
+  // Pages look for open popovers of their own, so the overlay is one only while it shows something.
+  function lowerOverlay() {
+    const { host, layer, preview } = context.state.overlayState;
+    if (host.hasAttribute("popover") && !preview.classList.contains("visible") && !layer.querySelector(".cursor-toast")) {
+      host.removeAttribute("popover");
+      raisedOver = null;
+    }
+  }
+
+  function getTopLayerElement(element) {
+    let current = element;
+    while (current) {
+      if (typeof current.matches === "function" && current.matches(":modal, :popover-open, :fullscreen")) {
+        return current;
+      }
+      current = extraction.getComposedParentElement(current);
+    }
+    return null;
+  }
+
   function getOverlayState() {
     if (context.state.overlayState && context.state.overlayState.host.isConnected) {
       return context.state.overlayState;
@@ -364,6 +407,7 @@ function createContentOverlay(context, targeting, extraction) {
     const style = document.createElement("style");
     style.textContent = [
       ":host { all: initial; }",
+      ":host::backdrop { display: none !important; }",
       ".layer { position: relative; pointer-events: none; }",
       ".preview, .feedback, .cursor-toast, .target-badge, .warn-badge { position: absolute; pointer-events: none; box-sizing: border-box; }",
       ".preview { z-index: 99998; opacity: 0; border: 2px solid rgba(250, 204, 21, 0.7); border-radius: 6px; background: rgba(250, 204, 21, 0.18); mix-blend-mode: multiply; box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.08), inset 0 0 12px rgba(250, 204, 21, 0.12); transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1); }",

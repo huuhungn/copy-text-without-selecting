@@ -25,7 +25,7 @@ function createCopyUnlock(options) {
       setActive(false);
       return;
     }
-    if (!active || (event.type === "keydown" && !isCopyKeystroke(event)) || isInsideEditor(event)) {
+    if (!active || (typeof options.isOwnCopy === "function" && options.isOwnCopy()) || (event.type === "keydown" && !isCopyKeystroke(event)) || isInsideEditor(event)) {
       return;
     }
     if (event.type === "copy" && typeof options.onNativeCopy === "function") {

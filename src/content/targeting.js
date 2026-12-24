@@ -853,6 +853,17 @@ function createContentTargeting(context, dependencies) {
     return selection ? String(selection.toString() || "").trim() : "";
   }
 
+  // Fields whose value must never be written to the stored history.
+  function isSecretField(element) {
+    if (!element || element.nodeName != "INPUT") {
+      return false;
+    }
+    const hints = [element.getAttribute("autocomplete"), element.name, element.id].join(" ")
+      .replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]/g, " ").toLowerCase();
+    return element.type == "password"
+      || /passw|pass ?(code|phrase)|pwd|mat ?khau|one ?time|security ?code|card ?num|cc (number|csc)|\b(otp|totp|cvv|cvc)|\b(pass|pin|csc)\b/.test(hints);
+  }
+
   function getElementNode(node) {
     if (!node) {
       return null;
@@ -906,6 +917,7 @@ function createContentTargeting(context, dependencies) {
     isFrameElement,
     getDeepActiveElement,
     getNativeCopiedText,
+    isSecretField,
     getElementNode,
   };
 }

@@ -1,3 +1,5 @@
+const { getPageAddress } = require("./page-address.js");
+
 function createContentPersistence(context) {
   const utils = context.utils;
 
@@ -6,13 +8,14 @@ function createContentPersistence(context) {
   }
 
   async function saveHistory(text, result, source, isSelectionBased, metadata) {
+    const address = getPageAddress();
     const entry = {
       text: text,
       snippet: utils.getTextSnippet(text),
       source: source,
       mode: "copy",
-      url: window.location.href,
-      hostname: window.location.hostname,
+      url: address.url,
+      hostname: address.hostname,
       pinned: false,
       replayCount: 0,
       lastReplayedAt: isSelectionBased ? Date.now() : 0,

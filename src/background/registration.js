@@ -24,6 +24,8 @@ async function syncContentScriptRegistration(utils, settings, contentScriptId) {
     js: ["shared.js", "menu.js"],
     runAt: "document_start",
     allFrames: true,
+    // Also about:blank, srcdoc and blob: frames that belong to a matching page.
+    matchOriginAsFallback: true,
     persistAcrossSessions: true,
   };
   const registered = await utils.safeChromeAsync(function () {
