@@ -1391,7 +1391,8 @@ test("scrolling down narrows a table to one cell and a list to one item", async 
   const clickAndRead = async function (selector) {
     await page.locator(selector).click();
     await page.waitForTimeout(200);
-    return readClipboard(page);
+    // Windows stores line breaks as CRLF.
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   };
 
   await page.keyboard.down("Alt");
