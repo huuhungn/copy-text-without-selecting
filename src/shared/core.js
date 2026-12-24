@@ -52,7 +52,7 @@ var DEFAULT_SETTINGS = {
         general_section_title: "Điều khiển chung", sites_section_title: "Domain loại trừ",
         meta_key_label: "Phím thao tác copy", meta_key_help: "Giữ phím copy rồi click để copy nhanh nội dung trên trang.",
         preview_enabled_label: "Xem trước khi rê chuột", preview_enabled_help: "Giữ phím copy để xem trước. Cuộn khi khung đang hiển thị để mở rộng hoặc thu hẹp vùng copy.",
-        scope_sentence: "Câu", scope_paragraph: "Đoạn", scope_container: "Vùng chứa",
+        scope_cell: "Ô", scope_item: "Mục", scope_sentence: "Câu", scope_paragraph: "Đoạn", scope_container: "Vùng chứa",
         target_type_action: "Thao tác", target_type_link: "Liên kết", target_type_table: "Bảng", target_type_code: "Mã", target_type_list: "Danh sách",
         target_type_image: "Hình ảnh", target_type_control: "Điều khiển", target_type_selection: "Vùng chọn", target_type_text: "Văn bản",
         link_copy_format_label: "Định dạng khi copy liên kết", link_copy_format_help: "Chọn Markdown, chỉ nhãn hiển thị hoặc URL đầy đủ khi copy liên kết.",

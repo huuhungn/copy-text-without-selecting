@@ -116,6 +116,7 @@ test("wheel at the maximum scope does not consume page scrolling", function () {
       },
     },
     helpers: {
+      SCOPE_PART: -1,
       SCOPE_EXACT: 0,
       SCOPE_CONTAINER: 3,
       shouldShowPreview: function () { return true; },
@@ -151,6 +152,7 @@ test("wheel skips scope levels that would shrink the exact target", function () 
     utils: {},
     state: { settings: {}, hoverState },
     helpers: {
+      SCOPE_PART: -1,
       SCOPE_EXACT: 0,
       SCOPE_CONTAINER: 3,
       shouldShowPreview: function () { return true; },
