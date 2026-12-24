@@ -116,3 +116,84 @@ test("preformatted lines keep blank lines without doubling the source line break
   assert.equal(visibleLines(element("PRE", pre, [line("a"), text("\n"), line("  b")])), "a\n  b");
   assert.equal(visibleLines(element("PRE", pre, [line("a\n"), line("\n"), line("  b\n")])), "a\n\n  b");
 });
+
+// The markup of katex.renderToString: MathML with the TeX source, then an aria-hidden drawing of the same formula.
+function katex(tex, glyphs) {
+  const inline = { display: "inline" };
+  const annotation = element("ANNOTATION", { display: "none" }, [text(tex || "")]);
+  const math = element("MATH", inline, [element("SEMANTICS", inline, [
+    element("MROW", inline, [text(glyphs)]),
+  ].concat(tex ? [annotation] : []))]);
+  // display none stands in for aria-hidden: the fake visibility check above only reads styles.
+  const drawing = element("SPAN", { display: "none" }, [text(glyphs)]);
+  const node = element("SPAN", inline, [element("SPAN", inline, [math]), drawing]);
+  node.classList = { contains: function (name) { return name === "katex"; } };
+  node.querySelector = function (selector) {
+    return tex && selector === 'annotation[encoding="application/x-tex"]' ? annotation : null;
+  };
+  node.contains = function contains(other) {
+    for (let current = other; current; current = current.parentElement) {
+      if (current === node) { return true; }
+    }
+    return false;
+  };
+  return node;
+}
+
+function katexDisplay(tex, glyphs) {
+  const node = element("SPAN", { display: "block" }, [katex(tex, glyphs)]);
+  node.classList = { contains: function (name) { return name === "katex-display"; } };
+  return node;
+}
+
+test("a KaTeX formula is copied once, as its TeX source", function () {
+  const paragraph = element("P", {}, [
+    text("Energy "), katex("E = mc^2", "E=mc2"), text(" holds."),
+    katexDisplay("\\frac{a}{b}", "ab"),
+  ]);
+  assert.equal(visibleLines(paragraph), "Energy $E = mc^2$ holds.\n$$\\frac{a}{b}$$");
+});
+
+test("MathML without a TeX annotation is copied as before", function () {
+  assert.equal(visibleLines(element("P", {}, [text("Let "), katex("", "x+1")])), "Let x+1");
+});
+
+test("a sentence holds the formulas its text slices reach", function () {
+  const before = text("One ");
+  const inside = katex("a_1", "a1");
+  const after = katex("b_2", "b2");
+  const paragraph = element("P", {}, [before, inside, text(". Two "), after]);
+  const glyphs = inside.childNodes[0].childNodes[0].childNodes[0].childNodes[0].childNodes[0];
+  const slices = [before, glyphs].map(function (node) {
+    return { node: node, startOffset: 0, endOffset: node.textContent.length };
+  });
+  assert.equal(withExtraction(function (extraction) {
+    return extraction.collectVisibleLines(paragraph, { slices: slices });
+  }), "One $a_1$");
+});
+
+test("the HTML copy of a formula carries the same TeX source", function () {
+  const paragraph = element("P", {}, [text("Energy "), katex("E = mc^2", "E=mc2")]);
+  paragraph.outerHTML = "<p>";
+  const inertDocument = {
+    importNode: function (node) {
+      let children = [];
+      return {
+        appendChild: function (child) { children.push(child); },
+        set textContent(value) { children = [{ outerHTML: value }]; },
+        get outerHTML() {
+          return isElement(node) ? children.map(function (child) { return child.outerHTML; }).join("") : node.textContent;
+        },
+      };
+    },
+  };
+  const previous = globalThis.document;
+  globalThis.document = { implementation: { createHTMLDocument: function () { return inertDocument; } } };
+  try {
+    assert.equal(withExtraction(function (extraction) {
+      return extraction.getHtmlContent({ kind: "element", node: paragraph });
+    }), "Energy $E = mc^2$");
+  } finally {
+    globalThis.document = previous;
+  }
+});
