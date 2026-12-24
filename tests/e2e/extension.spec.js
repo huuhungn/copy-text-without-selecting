@@ -377,7 +377,7 @@ test("copied text keeps the characters, spaces and lines the page shows", async 
     ["#chat", "line one\n  line two"],
     ["#inline-list li", "- Use npm ci, then run.\n- 日本語の文 New Sale\n- Hi\u{1F44B}! Logo Acme\n- Size: M"],
     ["#layout-list li", "- Once Hi\n- Menu One\n- npm i npm start\n- GitHub Profile"],
-    ["#inline-code-lines", "npm i\\nnpm start"],
+    ["#inline-code-lines", "npm i\nnpm start"],
     ["#inline-button", "Save"],
     ["#ordered li", "5. five\n6. six\n  - alpha\n    1. deep\n  - beta\n10. ten"],
     ["#reversed li", "2. b\n1. a"],
