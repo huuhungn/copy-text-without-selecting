@@ -32,6 +32,7 @@ unpacked Chrome extension. It is not distributed through the Chrome Web Store.
 - Search and filter controls for local copy history
 - Local analytics dashboard for copy, shortcut, block, domain, and selection activity
 - Keyboard shortcut mode for hovered or focused targets
+- Scroll while holding the copy modifier to change what is copied: down for one table cell or one list item, up for the sentence, paragraph, or container around a text
 - Collect mode (`Alt+Shift+A`): join several copies into one clipboard entry
 - Hold the copy modifier and double-click to copy a link that opens the page scrolled to that text, highlighted
 - Per-site copy unlock from the popup for pages that block selecting, right-click, or `Ctrl+C`

@@ -2,6 +2,8 @@ function createContentTargeting(context, dependencies) {
   const utils = context.utils;
   const hoverState = context.state.hoverState;
 
+  // One cell of a table or one item of a list, which are otherwise copied whole.
+  const SCOPE_PART = -1;
   const SCOPE_EXACT = 0;
   const SCOPE_SENTENCE = 1;
   const SCOPE_PARAGRAPH = 2;
@@ -38,7 +40,12 @@ function createContentTargeting(context, dependencies) {
   }
 
   function resolveScopedTarget(sourceNode, clientX, clientY, level, baseTarget) {
-    if (level <= SCOPE_EXACT) {
+    if (level === SCOPE_PART) {
+      const selector = { table: "td, th", list: "li" }[baseTarget && baseTarget.kind];
+      const part = selector && extraction().getClosestMatchingElement(getElementNode(hoverState.hoveredElement || sourceNode), selector);
+      return part && baseTarget.node.contains(part) ? createScopeElementTarget(part, SCOPE_PART) : null;
+    }
+    if (level === SCOPE_EXACT) {
       return null;
     }
 
@@ -330,7 +337,7 @@ function createContentTargeting(context, dependencies) {
     const requestedScopeLevel = Number.isFinite(localContext.scopeLevel) ? localContext.scopeLevel : hoverState.scopeLevel;
     const scopeClientX = hoverState.scopeAnchorClientX !== null ? hoverState.scopeAnchorClientX : clientX;
     const scopeClientY = hoverState.scopeAnchorClientY !== null ? hoverState.scopeAnchorClientY : clientY;
-    if (requestedScopeLevel > SCOPE_EXACT) {
+    if (requestedScopeLevel !== SCOPE_EXACT) {
       const scopedTarget = resolveScopedTarget(sourceElement, scopeClientX, scopeClientY, requestedScopeLevel, hoverState.scopeBaseTarget);
       if (scopedTarget) {
         return scopedTarget;
@@ -878,6 +885,7 @@ function createContentTargeting(context, dependencies) {
   }
 
   return {
+    SCOPE_PART,
     SCOPE_EXACT,
     SCOPE_SENTENCE,
     SCOPE_PARAGRAPH,

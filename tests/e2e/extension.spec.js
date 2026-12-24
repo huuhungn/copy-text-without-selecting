@@ -1384,6 +1384,45 @@ test("copies a focused icon-only action through the shortcut path", async functi
   await page.close();
 });
 
+test("scrolling down narrows a table to one cell and a list to one item", async function () {
+  const { page } = await openPage("fixtures/scope-preview.html");
+  await page.locator("#part-list").scrollIntoViewIfNeeded();
+  const scrollBefore = await page.evaluate(function () { return window.scrollY; });
+  const clickAndRead = async function (selector) {
+    await page.locator(selector).click();
+    await page.waitForTimeout(200);
+    // Windows stores line breaks as CRLF.
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
+  };
+
+  await page.keyboard.down("Alt");
+  await page.locator("#part-tea").hover();
+  await page.mouse.wheel(0, 100);
+  // The narrow scope follows the pointer to the next cell.
+  await page.locator("#part-price").hover();
+  expect(await clickAndRead("#part-price")).toBe("4.50");
+  // A copy ends the narrow scope.
+  expect(await clickAndRead("#part-tea")).toBe("Item\tPrice\nGreen tea\t4.50\nCoffee beans\t3.20");
+
+  await page.mouse.wheel(0, 100);
+  await page.mouse.wheel(0, -100);
+  expect(await clickAndRead("#part-tea")).toBe("Item\tPrice\nGreen tea\t4.50\nCoffee beans\t3.20");
+
+  // Sideways scrolling is left to the page, and a link inside the next cell does not end the narrow scope.
+  await page.mouse.wheel(100, 0);
+  expect(await clickAndRead("#part-tea")).toContain("Coffee beans");
+  await page.mouse.wheel(0, 100);
+  await page.locator("#part-link").hover();
+  expect(await clickAndRead("#part-link")).toBe("Coffee beans");
+
+  await page.locator("#part-second").hover();
+  await page.mouse.wheel(0, 100);
+  expect(await clickAndRead("#part-second")).toBe("Second step");
+  await page.keyboard.up("Alt");
+  expect(await page.evaluate(function () { return window.scrollY; })).toBe(scrollBefore);
+  await page.close();
+});
+
 test("keeps expanded scope through tiny pointer movement and supports contraction", async function () {
   const { page } = await openPage("fixtures/scope-preview.html");
   const point = await getTextRangePoint(page, "#inline-scope-text strong", "bold target words");

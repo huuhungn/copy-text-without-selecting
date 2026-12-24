@@ -19,6 +19,7 @@ function createOverlay(scopeLevel, linkCopyFormat) {
     },
   };
   const targeting = {
+    SCOPE_PART: -1,
     SCOPE_SENTENCE: 1,
     SCOPE_PARAGRAPH: 2,
     SCOPE_CONTAINER: 3,
@@ -72,4 +73,12 @@ test("copy toast detail describes what landed on the clipboard", function () {
   assert.equal(overlay.getCopyToastDetail({ target: { kind: "selection" }, text: "single" }), "1 word");
   assert.equal(overlay.getCopyToastDetail({ target: { kind: "text" }, text: "   " }), "");
   assert.equal(overlay.getCopyToastDetail(undefined), "");
+});
+
+test("target badge names a single cell or list item", function () {
+  const overlay = createOverlay(-1);
+  assert.equal(overlay.getTargetBadgeText({ kind: "scope", scopeLevel: -1, node: { nodeName: "TD" } }), "Cell");
+  assert.equal(overlay.getTargetBadgeText({ kind: "scope", scopeLevel: -1, node: { nodeName: "LI" } }), "List item");
+  // Over a caption there is no cell to narrow to, so the whole table stays the target.
+  assert.equal(overlay.getTargetBadgeText({ kind: "table", node: { nodeName: "TABLE" } }), "");
 });

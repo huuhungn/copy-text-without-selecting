@@ -125,14 +125,16 @@ function createContentEvents(context) {
     helpers.syncPointerState(event);
     const composedTarget = event.composedPath ? event.composedPath()[0] : event.target;
     const nextHoveredElement = helpers.getElementNode(helpers.pierceShadowDOM(composedTarget, event.clientX, event.clientY));
-    if (hoverState.scopeLevel > helpers.SCOPE_EXACT && hoverState.scopeBaseTarget) {
+    if (hoverState.scopeLevel !== helpers.SCOPE_EXACT && hoverState.scopeBaseTarget) {
       const nextBaseTarget = helpers.resolvePrecisionTarget(nextHoveredElement, {
         clientX: event.clientX,
         clientY: event.clientY,
         preferSelection: true,
         scopeLevel: helpers.SCOPE_EXACT,
       });
-      if (!helpers.isSamePrecisionTarget(hoverState.scopeBaseTarget, nextBaseTarget)) {
+      // The next cell may start with a link or an image; it is still a cell of the same table.
+      const isSameWhole = hoverState.scopeLevel === helpers.SCOPE_PART && hoverState.scopeBaseTarget.node.contains(nextHoveredElement);
+      if (!isSameWhole && !helpers.isSamePrecisionTarget(hoverState.scopeBaseTarget, nextBaseTarget)) {
         helpers.resetScopeState();
       }
     }
@@ -260,8 +262,13 @@ function createContentEvents(context) {
       return;
     }
 
-    const direction = event.deltaY < 0 ? 1 : -1;
-    if (hoverState.scopeLevel + direction < helpers.SCOPE_EXACT || hoverState.scopeLevel + direction > helpers.SCOPE_CONTAINER) {
+    // Shift turns the wheel sideways; any other sideways scroll belongs to the page.
+    const delta = event.deltaY || (event.shiftKey ? event.deltaX : 0);
+    if (!delta) {
+      return;
+    }
+    const direction = delta < 0 ? 1 : -1;
+    if (hoverState.scopeLevel + direction < helpers.SCOPE_PART || hoverState.scopeLevel + direction > helpers.SCOPE_CONTAINER) {
       return;
     }
     const anchorClientX = hoverState.scopeAnchorClientX !== null ? hoverState.scopeAnchorClientX : hoverState.pointerClientX;
@@ -285,12 +292,13 @@ function createContentEvents(context) {
 
     let nextLevel = hoverState.scopeLevel + direction;
     let nextTarget = null;
-    while (nextLevel >= helpers.SCOPE_EXACT && nextLevel <= helpers.SCOPE_CONTAINER) {
+    while (nextLevel >= helpers.SCOPE_PART && nextLevel <= helpers.SCOPE_CONTAINER) {
       const candidate = nextLevel === helpers.SCOPE_EXACT
         ? baseTarget
         : helpers.resolveScopedTarget(hoverState.hoveredElement, anchorClientX, anchorClientY, nextLevel, baseTarget);
-      const containsBase = nextLevel === helpers.SCOPE_EXACT || (candidate && helpers.doesTargetContain(candidate, baseTarget));
-      const isMonotonic = direction > 0
+      const isPartStep = Math.min(nextLevel, hoverState.scopeLevel) === helpers.SCOPE_PART;
+      const containsBase = isPartStep || nextLevel === helpers.SCOPE_EXACT || (candidate && helpers.doesTargetContain(candidate, baseTarget));
+      const isMonotonic = isPartStep ? candidate : direction > 0
         ? candidate && helpers.doesTargetContain(candidate, currentTarget)
         : candidate && helpers.doesTargetContain(currentTarget, candidate);
       if (containsBase && isMonotonic) {

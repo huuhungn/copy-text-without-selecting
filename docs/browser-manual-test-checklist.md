@@ -82,6 +82,7 @@ python -m http.server 4173
 - [ ] Holding the configured modifier shows preview overlay
 - [ ] Releasing the modifier hides preview instantly
 - [ ] Scroll and resize keep the preview aligned
+- Automated by Playwright: scrolling down over a table or list narrows the copy to one cell or item, scrolling up returns to the whole.
 - [ ] Excluded domains suppress hover preview
 - Automated by Playwright: the outline shows above modal dialogs, popovers, and fullscreen elements.
 

@@ -289,6 +289,10 @@ function createContentOverlay(context, targeting, extraction) {
   }
 
   function getTargetBadgeText(target) {
+    if (target.scopeLevel === targeting.SCOPE_PART) {
+      return target.node.nodeName === "LI" ? context.t("scope_item", "List item") : context.t("scope_cell", "Cell");
+    }
+
     const scopeLabel = getScopeLabel(hoverState.scopeLevel);
     if (scopeLabel) {
       return getTargetTypeLabel(target) + " \u00b7 " + scopeLabel;
