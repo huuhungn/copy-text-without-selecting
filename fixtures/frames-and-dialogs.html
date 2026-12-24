@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Frames and dialogs fixture</title>
+    <style>
+      body { font: 16px/1.5 sans-serif; margin: 24px; }
+      iframe { width: 240px; height: 60px; }
+      dialog, [popover] { width: 320px; }
+    </style>
+    <script>
+      if (location.search === "?greedy") {
+        window.addEventListener("click", function (event) { event.stopImmediatePropagation(); }, true);
+      }
+    </script>
+  </head>
+  <body>
+    <p id="plain">Plain words</p>
+    <p><a id="link" href="https://example.com/docs">Docs</a></p>
+    <iframe id="srcdoc-frame" srcdoc="<p>Srcdoc words</p>"></iframe>
+    <iframe id="blank-frame"></iframe>
+    <iframe id="blob-frame"></iframe>
+    <p><input id="password" type="password" value="hunter2"> <input id="one-time-code" autocomplete="one-time-code" value="889900"></p>
+    <p><button id="disabled-button" disabled>Pay now</button> <input id="disabled-field" value="ID-99" disabled></p>
+    <p><label><input id="checkbox" type="checkbox"> Accept terms</label></p>
+    <div id="popover" popover><p id="popover-text">Popover words</p></div>
+    <dialog id="dialog"><p id="dialog-text">Dialog words</p></dialog>
+    <script>
+      document.getElementById("blank-frame").contentDocument.body.innerHTML = "<p>Blank words</p>";
+      document.getElementById("blob-frame").src = URL.createObjectURL(new Blob(["<p>Blob words</p>"], { type: "text/html" }));
+    </script>
+  </body>
+</html>

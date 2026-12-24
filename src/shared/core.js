@@ -99,6 +99,7 @@ var DEFAULT_SETTINGS = {
         backup_imported: "Đã nhập bản sao lưu", backup_invalid: "File này không phải bản sao lưu hợp lệ.",
         backup_import_confirm: "Nhập sẽ thay cài đặt hiện tại (số mục lịch sử không bị giảm) và thêm các mục lịch sử chưa có. Tiếp tục?",
         toast_copy_failed: "Copy thất bại", toast_fragment_link: "Link tới đoạn chữ này", toast_fragment_unavailable: "Không có chữ hiển thị để tạo link", toast_collected: "Đã gom {n}",
+        toast_not_saved: "Không lưu vào lịch sử",
         collect_mode_on: "Bật chế độ gom: các lần copy được nối lại", collect_mode_off: "Tắt chế độ gom ({n})",
         popup_unlock_label: "Mở khoá copy trên trang này", popup_unlock_hint: "Cho bôi đen, chuột phải và Ctrl+C ở trang chặn copy.", backup_export_failed: "Xuất bản sao lưu thất bại", backup_import_failed: "Nhập bản sao lưu thất bại",
         popup_more_label: "Thiết lập khác", popup_view_all_history: "Xem toàn bộ lịch sử", history_transform_button: "Biến đổi",

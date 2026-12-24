@@ -49,6 +49,9 @@ async function startFixtureServer() {
 
     response.statusCode = 200;
     response.setHeader("Content-Type", contentTypeFor(absolutePath));
+    if (request.url.includes("no-clipboard-api")) {
+      response.setHeader("Permissions-Policy", "clipboard-write=()");
+    }
     response.end(fs.readFileSync(absolutePath));
   });
 
@@ -475,6 +478,126 @@ test("copies text inside a cross-origin iframe", async function () {
   await expect.poll(async function () {
     return readClipboard(page);
   }).toContain("Embedded frame paragraph");
+  await page.close();
+});
+
+test("copies text inside frames that have no address of their own", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  for (const [frame, expected] of [["#srcdoc-frame", "Srcdoc words"], ["#blank-frame", "Blank words"], ["#blob-frame", "Blob words"]]) {
+    await clearClipboard(page);
+    await altClick(page.frameLocator(frame).locator("p"));
+    await expect.poll(async function () { return readClipboard(page); }, { message: frame }).toBe(expected);
+    await expect.poll(async function () {
+      const latest = (await readHistoryEntries())[0];
+      return latest && [latest.text, latest.hostname];
+    }).toEqual([expected, HOST]);
+  }
+  await page.close();
+});
+
+test("excluded domains also cover srcdoc frames", async function () {
+  await updateSyncSettings({ excludedDomains: [HOST] });
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  try {
+    await clearClipboard(page);
+    await altClick(page.frameLocator("#srcdoc-frame").locator("p"));
+    await page.waitForTimeout(400);
+    expect(await readClipboard(page)).toBe("");
+  } finally {
+    await updateSyncSettings({ excludedDomains: [] });
+    await page.close();
+  }
+});
+
+test("password and one-time-code values are copied but never stored in the history", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  await clearHistory();
+  for (const [selector, value] of [["#password", "hunter2"], ["#one-time-code", "889900"]]) {
+    await altClick(page.locator(selector));
+    await expect.poll(async function () { return readClipboard(page); }).toBe(value);
+  }
+  await page.locator("#one-time-code").focus();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+c");
+  await page.locator("#disabled-field").click({ modifiers: ["Alt"], force: true });
+  await expect.poll(readHistoryTexts).toEqual(["ID-99"]);
+  await page.close();
+});
+
+test("copies disabled controls and the label of a checkbox", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  for (const [selector, expected] of [["#disabled-button", "Pay now"], ["#disabled-field", "ID-99"], ["#checkbox", "Accept terms"]]) {
+    await clearClipboard(page);
+    await page.locator(selector).click({ modifiers: ["Alt"], force: true });
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+  await page.close();
+});
+
+test("copies on a page that stops every click at window capture", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html?greedy");
+  await altClick(page.locator("#plain"));
+  await expect.poll(async function () { return readClipboard(page); }).toBe("Plain words");
+  await page.close();
+});
+
+test("without the Clipboard API a copy keeps rich text and focus, also inside a modal dialog", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html?no-clipboard-api");
+  const reader = (await openPage("fixtures/basic-copy.html")).page;
+  await page.bringToFront();
+  await page.locator("#disabled-field").scrollIntoViewIfNeeded();
+  await page.locator("#one-time-code").focus();
+  await altClick(page.locator("#link"));
+  await expect.poll(async function () { return readLatestHistoryText(); }).toBe("[Docs](https://example.com/docs)");
+  expect(await page.evaluate(function () { return document.activeElement.id; })).not.toBe("");
+  await reader.bringToFront();
+  expect(await readClipboard(reader)).toBe("[Docs](https://example.com/docs)");
+  expect(await readClipboardHtml(reader)).toBe('<a href="https://example.com/docs">Docs</a>');
+
+  await page.bringToFront();
+  await page.evaluate(function () { document.getElementById("dialog").showModal(); });
+  await altClick(page.locator("#dialog-text"));
+  await expect.poll(async function () { return readLatestHistoryText(); }).toBe("Dialog words");
+  await reader.bringToFront();
+  expect(await readClipboard(reader)).toBe("Dialog words");
+  await reader.close();
+  await page.close();
+});
+
+test("the hover outline is raised above modal dialogs, popovers and fullscreen elements", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  const overlay = page.locator("[data-copy-text-overlay-root]");
+  const isRaised = function () {
+    return overlay.evaluate(function (element) { return element.matches(":popover-open"); });
+  };
+  const hover = async function (selector) {
+    await page.keyboard.down("Alt");
+    await page.locator(selector).hover();
+    await expect(overlay).toHaveCount(1);
+  };
+
+  await hover("#plain");
+  expect(await isRaised()).toBe(false);
+  await page.keyboard.up("Alt");
+
+  await page.evaluate(function () { document.getElementById("popover").showPopover(); });
+  await hover("#popover-text");
+  await expect.poll(isRaised).toBe(true);
+  await page.keyboard.up("Alt");
+  // The page's own popover stays open.
+  expect(await page.evaluate(function () { return document.getElementById("popover").matches(":popover-open"); })).toBe(true);
+
+  // A dialog that opens later covers the raised overlay until it is raised again.
+  await page.evaluate(function () {
+    window.overlayToggles = 0;
+    document.querySelector("[data-copy-text-overlay-root]").addEventListener("beforetoggle", function (event) {
+      window.overlayToggles += event.newState === "open" ? 1 : 0;
+    });
+    document.getElementById("dialog").showModal();
+  });
+  await hover("#dialog-text");
+  await expect.poll(function () { return page.evaluate(function () { return window.overlayToggles; }); }).toBe(1);
+  await page.keyboard.up("Alt");
   await page.close();
 });
 

@@ -29,6 +29,10 @@ test("clipboard fallback rejects instead of recording a false success", async fu
     },
     execCommand: function () { return false; },
   });
+  const restoreWindow = replaceGlobal("window", {
+    addEventListener: function () {},
+    removeEventListener: function () {},
+  });
   const context = {
     state: {
       hoverState: {},
@@ -40,6 +44,7 @@ test("clipboard fallback rejects instead of recording a false success", async fu
   try {
     await assert.rejects(clipboard.copy("text", ""), /Copy failed/);
   } finally {
+    restoreWindow();
     restoreDocument();
     restoreNavigator();
   }
@@ -94,6 +99,7 @@ test("successful precision copy resets expanded scope", async function () {
   const clipboard = createContentClipboard({
     state: { hoverState: {} },
   }, {
+    isSecretField: function () { return false; },
     resetScopeState: function () { resets += 1; },
   }, {
     getText: function () { return "Copied text"; },
@@ -133,6 +139,7 @@ test("precision copy snapshots history metadata before the async clipboard write
   const clipboard = createContentClipboard({
     state: { hoverState: {} },
   }, {
+    isSecretField: function () { return false; },
     resetScopeState: function () {},
   }, {
     getText: function () { return "[Docs](https://example.com/docs)"; },

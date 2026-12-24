@@ -83,6 +83,13 @@ python -m http.server 4173
 - [ ] Releasing the modifier hides preview instantly
 - [ ] Scroll and resize keep the preview aligned
 - [ ] Excluded domains suppress hover preview
+- Automated by Playwright: the outline shows above modal dialogs, popovers, and fullscreen elements.
+
+## Frames, Disabled Controls, and Secrets
+
+- Automated by Playwright: `srcdoc`, `about:blank`, and `blob:` frames, disabled controls, pages that stop clicks at window capture, pages without the Clipboard API.
+- [ ] Password and one-time-code values are copied, and the toast says they were not saved
+- [ ] Password and one-time-code values do not appear in Recent copies
 
 ## Safe Mode / Editable Surfaces
 

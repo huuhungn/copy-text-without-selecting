@@ -7,7 +7,8 @@ telemetry, cloud history, or a desktop companion application.
 ## Data handled
 
 - Text copied by the user, source URLs/hostnames, timestamps, and history action
-  metadata are stored in `chrome.storage.local` for copy history.
+  metadata are stored in `chrome.storage.local` for copy history. Values of
+  password, one-time-code, and card fields are copied but not stored.
 - Usage counters shown in the local analytics view are stored in
   `chrome.storage.local`.
 - Preferences and excluded domains are stored in `chrome.storage.sync`. Chrome
