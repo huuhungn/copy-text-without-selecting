@@ -1960,6 +1960,7 @@ test("popup shows five recent copies, links to the full history and keeps transf
   const popupPage = await openExtensionPage("popup.html");
   try {
     await expect(popupPage.locator("#history_list .history-item")).toHaveCount(5);
+    await expect(popupPage.getByRole("main").getByRole("list", { name: "Recent copies" }).getByRole("listitem")).toHaveCount(5);
     await expect(popupPage.locator("#view_all_history")).toBeVisible();
     await expect(popupPage.locator("#view_all_history")).toContainText("(7)");
 
@@ -2110,4 +2111,35 @@ test("extension reload plus page refresh does not break copy or spam invalidatio
 
     await page.close();
   });
+});
+
+test("options lists and the duration slider have names and items for screen readers", async function () {
+  const optionsPage = await openExtensionPage("options.html");
+  try {
+    await optionsPage.evaluate(async function () {
+      const createdAt = Date.now();
+      await chrome.storage.sync.set({ excludedDomains: ["example.com"], unlockCopyDomains: [] });
+      await chrome.storage.local.set({
+        copyHistory: ["one.example", "two.example"].map(function (host, index) {
+          return { id: host, text: `Text ${index}`, url: `https://${host}/`, source: "click", mode: "copy", createdAt };
+        }),
+      });
+    });
+    await optionsPage.reload();
+
+    await optionsPage.getByRole("tab", { name: "Sites" }).click();
+    await expect(optionsPage.getByRole("listitem").filter({ hasText: "example.com" })).toHaveCount(1);
+    await expect(optionsPage.getByRole("list", { name: "Unlocked sites" }).getByRole("listitem")).toHaveCount(1);
+
+    await optionsPage.getByRole("tab", { name: "Feedback" }).click();
+    await expect(optionsPage.getByRole("slider", { name: "Feedback duration" })).toBeVisible();
+
+    await optionsPage.getByRole("tab", { name: "History" }).click();
+    const history = optionsPage.getByRole("list", { name: "Copy history" });
+    await expect(history.getByRole("listitem")).toHaveCount(2);
+    await optionsPage.locator("#history_group").selectOption("domain");
+    await expect(history.getByRole("list", { name: "one.example" }).getByRole("listitem")).toHaveCount(1);
+  } finally {
+    await optionsPage.close();
+  }
 });
