@@ -474,6 +474,7 @@ test("a selection with a formula handles empty cells, unselectable wrappers and 
     [first + "<table><tr><td>a</td><td>b</td></tr><tr><td><p></p><br></td><td>c</td></tr></table>", "$n$\n\na\tb\n\tc"],
     [first + '<table><tr><td>a</td><td style="visibility: hidden">b<i style="visibility: visible">V</i></td><td>c</td></tr></table>', "$n$\n\na\tV\tc"],
     [first + 'See this<span style="user-select: none; display: inline-block">[1]</span>, and<span style="user-select: none">x<br>y</span>', "$n$\n\nSee this, and"],
+    ["<p>Let " + formula("n") + '<span style="position: absolute; visibility: hidden">tip</span>, then <span style="position: absolute; user-select: none">tip</span>go.</p>', "Let $n$, then go."],
     ['<div style="user-select: none">no <p style="user-select: text">yes ' + formula("n") + "</p></div>", "yes $n$"],
   ]) {
     await page.evaluate(function (value) {
