@@ -493,6 +493,8 @@ test("a selection with a formula handles empty cells, unselectable wrappers and 
   }, '<a href="https://example.com/x">' + formula("]0,1[") + "</a>");
   await altClick(page.locator("mi"));
   await expect.poll(async function () { return readClipboard(page); }).toBe("[$\\]0,1\\[$](https://example.com/x)");
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
   await page.close();
 });
 
@@ -517,6 +519,8 @@ test("cells stay apart when a table is copied with the text around it", async fu
     await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: html }).toBe(expected);
     await page.mouse.move(1, 1);
   }
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
   await page.close();
 });
 
@@ -540,6 +544,8 @@ test("the wheel widens a formula without a drawing to its sentence and paragraph
     await expect.poll(async function () { return readClipboard(page); }).toBe(expected);
     await page.mouse.move(1, 1);
   }
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
   await page.close();
 });
 
