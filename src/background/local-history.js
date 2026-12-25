@@ -204,18 +204,22 @@ function createLocalHistoryController(utils) {
   function trimLocalHistory(limit) {
     return enqueueStorage(async function () {
       const normalizedLimit = utils.normalizeCopyHistoryLimit(limit);
+      const current = await utils.safeStorageGet("local", { copyHistory: [] });
       const history = trimHistoryToStorageBudget(
-        utils.pushHistoryEntry(await readHistory(), null, normalizedLimit)
+        utils.pushHistoryEntry(normalizeHistory(current.copyHistory), null, normalizedLimit)
       );
-      return writeHistory(history);
+      // Every settings change trims, so leave a history that already fits alone.
+      return serializeHistory(history) === serializeHistory(current.copyHistory) || writeHistory(history);
     });
   }
 
   async function readHistory() {
     const current = await utils.safeStorageGet("local", { copyHistory: [] });
-    return Array.isArray(current.copyHistory)
-      ? current.copyHistory.map(utils.normalizeHistoryEntry).filter(Boolean)
-      : [];
+    return normalizeHistory(current.copyHistory);
+  }
+
+  function normalizeHistory(copyHistory) {
+    return Array.isArray(copyHistory) ? copyHistory.map(utils.normalizeHistoryEntry).filter(Boolean) : [];
   }
 
   function writeHistory(copyHistory) {
@@ -231,6 +235,15 @@ function createLocalHistoryController(utils) {
       return cleanupLegacyCompanionState(utils);
     },
   };
+}
+
+// Chrome hands stored objects back with their keys sorted.
+function serializeHistory(history) {
+  return JSON.stringify(history, function (key, value) {
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; }))
+      : value;
+  });
 }
 
 function trimHistoryToStorageBudget(history) {
