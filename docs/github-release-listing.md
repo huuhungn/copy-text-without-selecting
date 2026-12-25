@@ -35,6 +35,12 @@ can unlock copying on sites that block selection or right-click. The toolbar
 icon counts collected copies, links to text that repeats on the page open the
 copy that was clicked, and the options page lists unlocked sites.
 
+Text is copied the way the page lays it out, with its lines, list numbers, and
+table columns. Scrolling down with the copy modifier narrows a table or list to
+one cell or item, and KaTeX formulas are copied as their TeX source. Values of
+password, code, and card fields never enter the history, and nothing copied in
+an Incognito window is stored.
+
 All history and analytics remain in the local Chrome profile. Preferences use
 Chrome's settings sync when available. The extension has no project-operated
 server, account, advertising, telemetry, cloud history, or companion app.
@@ -51,6 +57,10 @@ Chế độ gom nối nhiều lần copy thành một, nhấp đúp kèm phím c
 tới đúng đoạn chữ, và popup có công tắc mở khoá copy cho trang chặn bôi đen.
 Icon trên thanh công cụ đếm số mục đang gom, link tới đoạn chữ lặp lại mở đúng
 chỗ đã nhấp, và trang Options liệt kê các trang đã mở khoá.
+Chữ được copy đúng như cách trang hiển thị, giữ dòng, số thứ tự và cột bảng.
+Lăn chuột xuống khi giữ phím copy để lấy đúng một ô bảng hoặc một mục danh sách,
+và công thức KaTeX được copy dạng TeX. Giá trị ô mật khẩu, mã xác nhận và thẻ
+không vào lịch sử; copy trong cửa sổ ẩn danh cũng không được lưu.
 
 Lịch sử và thống kê chỉ nằm trong Chrome profile hiện tại. Cài đặt có thể được
 Chrome Sync đồng bộ nếu người dùng bật tính năng này. Dự án không có server,

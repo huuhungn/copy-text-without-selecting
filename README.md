@@ -23,6 +23,8 @@ unpacked Chrome extension. It is not distributed through the Chrome Web Store.
 - Click-tracking parameters (`utm_*`, `fbclid`, `gclid`, and similar) removed from copied links
 - Copy toast that says what was copied, such as "Table · 3 rows" or "Link · Markdown"
 - Smart copy formatting for images and structured developer text
+- Text copied the way the page lays it out: lines, list numbers, table columns, and code without its line numbers or copy button
+- KaTeX formulas copied as their TeX source, alone, in a sentence, or in a selection
 - Domain blacklist that disables both preview and copy behavior
 - Quick popup controls for the current site
 - Full tabbed settings center for General, Sites, Feedback, Language, and History
@@ -91,8 +93,9 @@ The clicked text is copied immediately without manual selection in the common ca
   in the page itself work like any other page.
 - Closed shadow roots cannot be read. Alt-Click copies the text around them; open
   shadow roots and iframes, including `srcdoc` and `blob:` frames, are supported.
-- Password, one-time-code, and card fields can be copied, but their value is left out of
-  the copy history.
+- Password, one-time-code, card, and other secret fields can be copied, but their value is
+  left out of the copy history. Nothing copied in an Incognito window is stored.
+- Only real clicks and key presses copy; events a page creates itself are ignored.
 
 ## Development Target
 
