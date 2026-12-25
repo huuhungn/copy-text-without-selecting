@@ -12,7 +12,7 @@ async function triggerShortcutCopy(utils, saveAnalyticsEvent) {
 
   const hostname = utils.getHostnameFromUrl(activeTab.url);
   if (!hostname || utils.isExcludedHost(hostname, settings.excludedDomains)) {
-    if (hostname && utils.isExcludedHost(hostname, settings.excludedDomains)) {
+    if (hostname && !activeTab.incognito) {
       await saveAnalyticsEvent({
         type: "blockedExcluded",
         hostname: hostname,

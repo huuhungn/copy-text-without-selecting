@@ -556,7 +556,7 @@ test("events dispatched by the page do not copy, and its copy-password button is
   await clearHistory();
   await clearClipboard(page);
   await page.evaluate(function () {
-    const target = document.querySelector("#disabled-field");
+    const target = document.querySelector("#disabled-button");
     for (const type of ["pointerdown", "pointerup", "mousedown", "click", "dblclick"]) {
       const Type = type.startsWith("pointer") ? PointerEvent : MouseEvent;
       for (const element of [target, document.querySelector("h1, p, label")]) {
