@@ -372,6 +372,7 @@ function createContentExtraction(context, targeting) {
     let breaks = 0;
     let tabs = 0;
     let space = false;
+    let lineBreaks = 0;
 
     function write(value) {
       if (!value) {
@@ -399,11 +400,20 @@ function createContentExtraction(context, targeting) {
         write(collapsed.trim());
         space = space || collapsed.endsWith(" ");
       },
-      newLine: function () { breaks += 1; },
+      newLine: function () { breaks += 1; lineBreaks += 1; },
       // A block at the start of a table cell stays on the line of the cell.
       startBlock: function (count) { breaks = tabs ? breaks : Math.max(breaks, count); },
-      // Also ends a row, so an empty last cell cannot pull the next text into the table.
-      startRow: function () { tabs = 0; breaks = Math.max(breaks, 1); },
+      startRow: function () {
+        tabs = 0;
+        breaks = Math.max(breaks, 1);
+        return { length: text.length, breaks: breaks, lineBreaks: lineBreaks };
+      },
+      // An empty last cell must not pull the next text into the table, and a blank code line keeps its line.
+      endRow: function (row) {
+        const isBlankLine = text.length === row.length && lineBreaks > row.lineBreaks;
+        tabs = 0;
+        breaks = isBlankLine ? row.breaks + 1 : Math.max(breaks, 1);
+      },
       startCell: function () { return { length: text.length, breaks: breaks, tabs: tabs }; },
       endCell: function (cell, hasNext) {
         const isEmpty = text.length === cell.length;
@@ -545,9 +555,7 @@ function createContentExtraction(context, targeting) {
       return;
     }
 
-    if (options.asSelected && tagName === "TR") {
-      writer.startRow();
-    }
+    const row = options.asSelected && tagName === "TR" ? writer.startRow() : null;
     // A hidden tooltip floats over the line, so it must not break it.
     const aside = isLeftOut(style, options) && /^(absolute|fixed)$/.test(style.position) ? writer.startCell() : null;
     writeBoundary(node, style, writer, options);
@@ -558,8 +566,8 @@ function createContentExtraction(context, targeting) {
     if (options.keepEmptyLines && writer.isEmptySince(start) && getTextBoundary(node, style) === "block") {
       writer.newLine();
     }
-    if (options.asSelected && tagName === "TR") {
-      writer.startRow();
+    if (row) {
+      writer.endRow(row);
     }
     writeBoundary(node, style, writer, options);
     if (aside && writer.getText().length === aside.length) {
