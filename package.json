@@ -1,6 +1,6 @@
 {
   "name": "copy-text-without-selecting",
-  "version": "2.9.1",
+  "version": "2.9.2",
   "private": true,
   "description": "Independently maintained Chrome MV3 extension for copying text with modifier-assisted clicks.",
   "scripts": {
