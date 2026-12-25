@@ -548,6 +548,8 @@ function createContentExtraction(context, targeting) {
     if (options.asSelected && tagName === "TR") {
       writer.startRow();
     }
+    // A hidden tooltip floats over the line, so it must not break it.
+    const aside = isLeftOut(style, options) && /^(absolute|fixed)$/.test(style.position) ? writer.startCell() : null;
     writeBoundary(node, style, writer, options);
     const start = writer.mark();
     getComposedChildren(node).forEach(function (child) {
@@ -560,6 +562,9 @@ function createContentExtraction(context, targeting) {
       writer.startRow();
     }
     writeBoundary(node, style, writer, options);
+    if (aside && writer.getText().length === aside.length) {
+      writer.endCell(aside, false);
+    }
     if (cell) {
       writer.endCell(cell, !!node.nextElementSibling);
     }
