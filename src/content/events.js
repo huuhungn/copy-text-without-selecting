@@ -89,6 +89,9 @@ function createContentEvents(context) {
     if (menuPressStopped) {
       event.stopImmediatePropagation();
     }
+    if (event.type === "mouseup") {
+      menuPressStopped = false;
+    }
   }
 
   function isMenuCopyPress(event) {

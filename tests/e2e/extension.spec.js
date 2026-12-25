@@ -1417,7 +1417,7 @@ test("the outline stays on its text when the page moves, zooms or scales the roo
   }
 });
 
-test("the outline stays on its text far down a page at 90% browser zoom", async function () {
+test("the outline stays on its text far down a page at other browser zooms", async function () {
   const page = await openHtml("<div style='height:9000px'></div><p id='text' style='font-size:60px'>" + "Outlined text ".repeat(40) + "</p><div style='height:3000px'></div>");
   const setZoom = async function (factor) {
     await (await getServiceWorker()).evaluate(async function (value) {
@@ -1426,22 +1426,24 @@ test("the outline stays on its text far down a page at 90% browser zoom", async 
     }, factor);
   };
   try {
-    await setZoom(0.9);
-    await expect.poll(function () { return page.evaluate(function () { return window.devicePixelRatio; }); }).toBeCloseTo(0.9);
-    await page.locator("#text").evaluate(function (node) { node.scrollIntoView({ block: "center" }); });
-    await page.keyboard.down("Alt");
-    const middle = await page.evaluate(function () { return { x: window.innerWidth / 2, y: window.innerHeight / 2 }; });
-    await page.mouse.move(middle.x * 0.9, middle.y * 0.9);
-    const text = await page.locator("#text").evaluate(function (node) {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      return { x: range.getBoundingClientRect().x, y: range.getBoundingClientRect().y };
-    });
-    await expect.poll(async function () {
-      const box = await readOverlayBox(page, "preview");
-      return !!box && box.visible && Math.abs(box.x + 2 - text.x) < 3 && Math.abs(box.y + 2 - text.y) < 3;
-    }).toBe(true);
-    await page.keyboard.up("Alt");
+    for (const zoom of [0.9, 1.1]) {
+      await setZoom(zoom);
+      await expect.poll(function () { return page.evaluate(function () { return window.devicePixelRatio; }); }).toBeCloseTo(zoom);
+      await page.locator("#text").evaluate(function (node) { node.scrollIntoView({ block: "center" }); });
+      await page.keyboard.down("Alt");
+      const middle = await page.evaluate(function () { return { x: window.innerWidth / 2, y: window.innerHeight / 2 }; });
+      await page.mouse.move(middle.x * zoom, middle.y * zoom);
+      const text = await page.locator("#text").evaluate(function (node) {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return { x: range.getBoundingClientRect().x, y: range.getBoundingClientRect().y };
+      });
+      await expect.poll(async function () {
+        const box = await readOverlayBox(page, "preview");
+        return !!box && box.visible && Math.abs(box.x + 2 - text.x) < 3 && Math.abs(box.y + 2 - text.y) < 3;
+      }).toBe(true);
+      await page.keyboard.up("Alt");
+    }
   } finally {
     await setZoom(1);
     await page.close();
@@ -1490,13 +1492,17 @@ test("moving into a frame removes the outline of the outer page", async function
 });
 
 test("the shortcut copies the focused button while the pointer rests on the empty page", async function () {
-  const page = await openHtml("<button id='go'>Focused button</button><p>Other text</p>");
+  const page = await openHtml("<button id='go'>Focused button</button><main id='main' tabindex='-1'>Other text</main>");
   try {
     await clearClipboard(page);
     await page.mouse.move(900, 500);
     await page.locator("#go").focus();
     await pressShortcut("/fixtures/basic-copy.html");
     await expect.poll(function () { return readClipboard(page); }).toBe("Focused button");
+    await clearClipboard(page);
+    await page.locator("#main").focus();
+    await pressShortcut("/fixtures/basic-copy.html");
+    expect(await readClipboard(page)).toBe("");
   } finally {
     await page.close();
   }

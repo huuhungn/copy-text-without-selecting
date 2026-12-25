@@ -349,18 +349,17 @@ function createContentTargeting(context, dependencies) {
       }
     }
 
-    let fallbackElement = getDeepElementTarget(sourceElement, clientX, clientY);
+    const fallbackElement = getDeepElementTarget(sourceElement, clientX, clientY);
     let semanticElement = extraction().getClosestSemanticElement(fallbackElement);
     let deepTextTarget = semanticElement ? null : getDeepTextTarget(clientX, clientY, fallbackElement);
     // The caret snaps to the nearest text, however far, and the page itself would be copied as a whole.
     if (Number.isFinite(clientX) && Number.isFinite(clientY) && isPageRoot(fallbackElement)
       && !(deepTextTarget && isPointNearRect(deepTextTarget.rect, clientX, clientY, BLANK_SPACE_TOLERANCE))) {
-      // A shortcut has a focused element to fall back on; a click has only this empty spot.
-      fallbackElement = localContext.ignoreSelectionPointer ? getClosestMeaningfulElement(sourceElement) : null;
-      if (!fallbackElement || isPageRoot(fallbackElement)) {
+      // A shortcut may still mean the focused button, link or field, but never a focused container such as <main>.
+      semanticElement = localContext.ignoreSelectionPointer ? extraction().getClosestSemanticElement(sourceElement) : null;
+      if (!semanticElement) {
         return null;
       }
-      semanticElement = extraction().getClosestSemanticElement(fallbackElement);
       deepTextTarget = null;
     }
     const preliminaryTarget = deepTextTarget || createElementTarget(semanticElement || fallbackElement);
