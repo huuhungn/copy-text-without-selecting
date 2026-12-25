@@ -310,7 +310,9 @@ function createContentTargeting(context, dependencies) {
       kind: "scope",
       node: element,
       rect: element.getBoundingClientRect ? element.getBoundingClientRect() : null,
-      text: extraction().collectVisibleLines(element).trim(),
+      text: extraction().collectVisibleLines(element, {
+        skip: function (child) { return child !== element && extraction().isCodeExtra(child); },
+      }).trim(),
       textNodes: textNodes,
       textSlices: textNodes.map(createWholeTextSlice),
       scopeLevel: level,
@@ -535,7 +537,8 @@ function createContentTargeting(context, dependencies) {
       return semanticElement;
     }
 
-    if (isGraphicOnlyTarget(initialElement)) {
+    // KaTeX draws a root sign as an SVG over the formula.
+    if (isGraphicOnlyTarget(initialElement) && !extraction().getEnclosingFormula(initialElement)) {
       return null;
     }
 

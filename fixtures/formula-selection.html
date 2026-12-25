@@ -13,5 +13,21 @@
     <!-- The markup of katex.renderToString: MathML with the TeX source, then a drawing of the same formula. -->
     <p id="sentence">Energy equals <span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>E</mi><mo>=</mo><mi>m</mi></mrow><annotation encoding="application/x-tex">E=m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span id="glyphs">E=m</span></span></span> for any mass.</p>
     <div id="display"><span class="katex-display"><span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><annotation encoding="application/x-tex">a+b</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span>a+b</span></span></span></span></div>
+    <!-- KaTeX paints a root sign over the numbers below it. -->
+    <p id="root">Root <span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">\sqrt{y}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span style="position:relative">y<svg id="radical" width="20" height="24" style="position:absolute;left:0;top:0"><path d="M0 0h20v24H0z" fill="none" stroke="currentColor" pointer-events="all"></path></svg></span></span></span></p>
+    <p><a id="theorem" href="https://example.com/theorem">Theorem_1 <span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>a1b</mi></mrow><annotation encoding="application/x-tex">\frac{a_1}{b}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span>a1b</span></span></span></a></p>
+    <!-- KaTeX with output: "mathml" has no drawing. -->
+    <p><span class="katex"><math><semantics><mrow><mi id="mathml-only">z</mi><mo>+</mo><mi>w</mi></mrow><annotation encoding="application/x-tex">z+w</annotation></semantics></math></span></p>
+    <div id="mixed">
+      <p>Given <span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span>n</span></span></span></p>
+      <table><tr><td>a</td><td></td><td>c</td></tr><tr><td></td><td><p><span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span>k</span></span></span></p></td><td>f</td></tr></table>
+      <pre>one
+
+
+two</pre>
+      <p style="user-select: none">Not selectable</p>
+      <p aria-hidden="true">Seen</p>
+    </div>
+    <table id="blank-cell"><tr><td>a</td><td style="visibility: hidden">b</td><td>c</td></tr></table>
   </body>
 </html>

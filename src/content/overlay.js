@@ -83,9 +83,10 @@ function createContentOverlay(context, targeting, extraction) {
 
   // Reading a big table takes longer than a frame, so it is read once while the pointer stays on it.
   function getTextLength(target) {
-    const node = ["table", "code", "list"].includes(target.kind) ? target.node : null;
-    if (!node || !measuredText || measuredText.node !== node) {
-      measuredText = { node: node, length: extraction.getText(target).length };
+    // A selection has no single node; its text tells whether it changed.
+    const key = target.kind === "selection" ? target.text : ["table", "code", "list"].includes(target.kind) ? target.node : null;
+    if (!key || !measuredText || measuredText.key !== key) {
+      measuredText = { key: key, length: extraction.getText(target).length };
     }
     return measuredText.length;
   }

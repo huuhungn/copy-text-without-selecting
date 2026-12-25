@@ -430,6 +430,76 @@ test("a selection that touches a KaTeX formula is copied with its TeX source", a
   await page.close();
 });
 
+test("a KaTeX formula is copied as TeX from under its root sign, in a link and without a drawing", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  for (const [selector, expected] of [
+    ["#radical", "$\\sqrt{y}$"],
+    ["#theorem", "[Theorem\\_1 $\\frac{a_1}{b}$](https://example.com/theorem)"],
+    ["#mathml-only", "$z+w$"],
+  ]) {
+    await clearClipboard(page);
+    await altClick(page.locator(selector));
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+
+  // The page holds the glyphs, not the TeX, so no link can point at it.
+  await page.locator("#mathml-only").dblclick({ modifiers: ["Alt"] });
+  await page.waitForTimeout(700);
+  expect(await readClipboard(page)).toBe("$z+w$");
+  await page.close();
+});
+
+test("a selection with a formula keeps its cells, blank lines and visible text", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#mixed")); });
+  await altClick(page.locator("#mixed pre"));
+  await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); })
+    .toBe("Given $n$\n\na\t\tc\n\t$k$\tf\none\n\n\ntwo\n\nSeen");
+  await page.close();
+});
+
+test("the HTML of a table keeps a blank cell for an invisible one", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  await altClick(page.locator("#blank-cell td").first());
+  await expect.poll(async function () { return readClipboard(page); }).toBe("a\t\tc");
+  expect((await readClipboardHtml(page)).replace(/\s/g, "")).toContain("<td>a</td><td></td><td>c</td>");
+  await page.close();
+});
+
+test("holding the modifier over a large selection of formulas stays quick and runs no page code", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  await page.evaluate(function () {
+    window.constructed = 0;
+    customElements.define("count-me", class extends HTMLElement { constructor() { super(); window.constructed += 1; } });
+    const sentence = document.querySelector("#sentence").outerHTML;
+    const box = document.createElement("div");
+    box.innerHTML = "<count-me>x</count-me>" + sentence.repeat(3000);
+    document.body.replaceChildren(box);
+    getSelection().selectAllChildren(box);
+    window.constructed = 0;
+  });
+  const longest = page.evaluate(function () {
+    return new Promise(function (resolve) {
+      let longestTask = 0;
+      new PerformanceObserver(function (list) {
+        list.getEntries().forEach(function (entry) { longestTask = Math.max(longestTask, entry.duration); });
+      }).observe({ type: "longtask" });
+      window.finishMeasuring = function () { setTimeout(function () { resolve(longestTask); }, 300); };
+    });
+  });
+  await page.keyboard.down("Alt");
+  for (let step = 0; step < 4; step += 1) {
+    await page.mouse.move(120 + step * 10, 120);
+    await page.waitForTimeout(50);
+  }
+  await page.keyboard.up("Alt");
+  await page.evaluate(function () { window.finishMeasuring(); });
+  // Quadratic work took over three seconds here; reading each formula once takes a few hundred milliseconds.
+  expect(await longest).toBeLessThan(1500);
+  expect(await page.evaluate(function () { return window.constructed; })).toBe(0);
+  await page.close();
+});
+
 test("rich clipboard content matches the outlined text", async function () {
   const { page } = await openPage("fixtures/text-fidelity.html");
   await page.locator("#partial").scrollIntoViewIfNeeded();
@@ -1403,6 +1473,18 @@ test("copies a focused icon-only action through the shortcut path", async functi
   await expect.poll(async function () {
     return readClipboard(page);
   }).toBe("bcd");
+  await page.close();
+});
+
+test("one copied list item leaves out the line numbers and buttons of its code", async function () {
+  const { page } = await openPage("fixtures/scope-preview.html");
+  await page.locator("#code-item").scrollIntoViewIfNeeded();
+  await page.keyboard.down("Alt");
+  await page.locator("#code-item").hover({ position: { x: 10, y: 8 } });
+  await page.mouse.wheel(0, 100);
+  await page.locator("#code-item").click({ position: { x: 10, y: 8 } });
+  await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }).toMatch(/^Run this\n+npm ci$/);
+  await page.keyboard.up("Alt");
   await page.close();
 });
 
