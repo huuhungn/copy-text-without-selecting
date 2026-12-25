@@ -16,6 +16,7 @@ function createPopupHistoryView(context) {
     if (!history.length) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
+      empty.setAttribute("role", "listitem");
 
       const text = document.createElement("div");
       text.className = "empty-state-text";
@@ -56,6 +57,7 @@ function createPopupHistoryView(context) {
   function createHistoryItem(item) {
     const wrapper = document.createElement("div");
     wrapper.className = "history-item";
+    wrapper.setAttribute("role", "listitem");
 
     const top = document.createElement("div");
     top.className = "history-top";

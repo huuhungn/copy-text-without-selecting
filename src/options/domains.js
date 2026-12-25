@@ -43,6 +43,7 @@ function createDomainsController(context) {
     if (!domains.length) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
+      empty.setAttribute("role", "listitem");
       empty.textContent = emptyText;
       list.appendChild(empty);
       return;
@@ -51,6 +52,7 @@ function createDomainsController(context) {
     domains.forEach(function (domain) {
       const item = document.createElement("div");
       item.className = "domain-item";
+      item.setAttribute("role", "listitem");
 
       const row = document.createElement("div");
       row.className = "domain-row";
