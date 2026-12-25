@@ -2,6 +2,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const utils = require("../src/shared/core.js");
 
+test("getHostnameFromUrl only names web pages", function () {
+  assert.equal(utils.getHostnameFromUrl("https://Docs.Example.com:8443/a?b"), "docs.example.com");
+  assert.equal(utils.getHostnameFromUrl("http://127.0.0.1/"), "127.0.0.1");
+  for (const url of ["chrome-extension://ggchiidgpafdpaoffodfobpdajggcdln/options.html", "chrome://extensions/", "file:///C:/a.html", "", undefined]) {
+    assert.equal(utils.getHostnameFromUrl(url), "", String(url));
+  }
+});
+
 test("normalizeDomain strips protocol, paths, and leading dots", function () {
   assert.equal(utils.normalizeDomain("https://docs.google.com/document/d/123"), "docs.google.com");
   assert.equal(utils.normalizeDomain(".figma.com"), "figma.com");

@@ -37,7 +37,7 @@ jobs:
           fi
 
       - name: Check out release tag
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
 
@@ -66,7 +66,7 @@ jobs:
           echo "ARCHIVE_NAME=copy-text-with-alt-click-chrome-${RELEASE_TAG}.zip" >> "$GITHUB_ENV"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
           cache: "npm"
@@ -88,7 +88,7 @@ jobs:
         run: sha256sum --check SHA256SUMS.txt
 
       - name: Upload release assets
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chrome-release-${{ env.RELEASE_TAG }}
           path: |
@@ -108,7 +108,7 @@ jobs:
       attestations: write
     steps:
       - name: Download release assets
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: chrome-release-${{ github.ref_name }}
 
@@ -116,6 +116,6 @@ jobs:
         run: sha256sum --check SHA256SUMS.txt
 
       - name: Attest Chrome ZIP
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: copy-text-with-alt-click-chrome-${{ github.ref_name }}.zip
