@@ -317,7 +317,11 @@ var DEFAULT_SETTINGS = {
     }
 
     function getHostnameFromUrl(url) {
-        try { return new URL(url).hostname.toLowerCase(); } catch (error) { return ""; }
+        try {
+            var parsed = new URL(url);
+            // The extension runs on web pages only; its own pages also have a "hostname", the extension ID.
+            return /^https?:$/.test(parsed.protocol) ? parsed.hostname.toLowerCase() : "";
+        } catch (error) { return ""; }
     }
 
     function getTextSnippet(text, maxLength) {
