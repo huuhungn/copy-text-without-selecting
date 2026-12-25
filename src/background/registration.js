@@ -71,7 +71,10 @@ function initializeExtension(utils, contentScriptId, trimHistory) {
 
     const settings = await ensureSettings(utils);
     await syncContentScriptRegistration(utils, settings, contentScriptId);
-    await injectContentScriptsIntoOpenTabs(utils, settings);
+    // Not awaited: a tab that never finishes loading would hold back every later settings change.
+    injectContentScriptsIntoOpenTabs(utils, settings).catch(function (error) {
+      reportBackgroundError(utils, "Injecting content scripts into open tabs failed.", error);
+    });
     await trimHistory(settings.copyHistoryLimit);
   });
   initializationQueue = next.catch(function () {});

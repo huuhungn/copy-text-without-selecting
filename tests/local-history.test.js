@@ -313,3 +313,29 @@ test("trimming with a blank limit keeps the history instead of clearing it", asy
   await controller.trimHistory("");
   assert.equal(storage.read().copyHistory.length, 1);
 });
+
+test("trimming writes only when it changes the stored history", async function () {
+  const entries = [1, 2, 3].map(function (id) {
+    return { id: "h" + id, text: "Entry " + id, url: "https://a.example/x?token=" + id, createdAt: id };
+  });
+  const storage = createStorage({ copyHistory: entries });
+  const write = storage.utils.safeStorageSet;
+  let writes = 0;
+  storage.utils.safeStorageSet = function (area, value) {
+    writes += 1;
+    // Like Chrome, which hands stored objects back with their keys sorted.
+    return write(area, { copyHistory: value.copyHistory.map(function (entry) { return Object.fromEntries(Object.entries(entry).sort()); }) });
+  };
+  const controller = createLocalHistoryController(storage.utils);
+
+  // The first pass still brings entries of an older version up to date.
+  assert.equal(await controller.trimHistory(20), true);
+  assert.equal(writes, 1);
+  assert.equal(storage.read().copyHistory[0].url, "https://a.example/x");
+  assert.equal(await controller.trimHistory(20), true);
+  assert.equal(writes, 1);
+
+  await controller.trimHistory(2);
+  assert.equal(writes, 2);
+  assert.equal(storage.read().copyHistory.length, 2);
+});
