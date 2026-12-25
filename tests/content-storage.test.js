@@ -332,3 +332,30 @@ test("content history forwards optional target and link format metadata", async 
     restoreChrome();
   }
 });
+
+test("nothing is stored for copies made in an Incognito window", async function () {
+  let calls = 0;
+  const countCall = async function () { calls += 1; return { ok: true }; };
+  const restoreChrome = replaceGlobal("chrome", {
+    extension: { inIncognitoContext: true },
+    runtime: { id: "test-extension", sendMessage: countCall },
+    storage: { local: { get: countCall, set: countCall } },
+  });
+  const restoreWindow = replaceGlobal("window", {
+    location: { href: "https://example.com/page", hostname: "example.com" },
+  });
+  const persistence = createContentPersistence({
+    utils: core,
+    state: { settings: core.mergeSettings() },
+    handleExtensionContextError: function () { return false; },
+  });
+
+  try {
+    await persistence.saveHistory("text", "copied", "click", false);
+    await persistence.saveAnalyticsEvent({ type: "copy", hostname: "example.com" });
+    assert.equal(calls, 0);
+  } finally {
+    restoreWindow();
+    restoreChrome();
+  }
+});

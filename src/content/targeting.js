@@ -865,13 +865,14 @@ function createContentTargeting(context, dependencies) {
 
   // Fields whose value must never be written to the stored history.
   function isSecretField(element) {
-    if (!element || element.nodeName != "INPUT") {
+    if (!element || (element.nodeName != "INPUT" && element.nodeName != "TEXTAREA")) {
       return false;
     }
     const hints = [element.getAttribute("autocomplete"), element.name, element.id].join(" ")
       .replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]/g, " ").toLowerCase();
     return element.type == "password"
-      || /passw|pass ?(code|phrase)|pwd|mat ?khau|one ?time|security ?code|card ?num|cc (number|csc)|\b(otp|totp|cvv|cvc)|\b(pass|pin|csc)\b/.test(hints);
+      || /passw|pass ?(code|phrase)|pwd|mat ?khau|one ?time|security ?code|card ?num|cc (number|csc)|\b(otp|totp|cvv|cvc)|\b(pass|pin|csc|mfa|2fa)\b|(secret|token)\b/.test(hints)
+      || /\bcc ?num|(api|private|secret|access|encryption|signing|ssh|recovery|backup) ?key|(verification|auth|authentication|access|sms|factor|recovery|backup) ?code|(seed|recovery) ?phrase|mnemonic/.test(hints);
   }
 
   function getElementNode(node) {

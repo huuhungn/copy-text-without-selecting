@@ -195,7 +195,7 @@ function createContentEvents(context) {
     }
 
     const copiedText = helpers.getNativeCopiedText();
-    if (!copiedText || helpers.isSecretField(helpers.getDeepActiveElement(document))) {
+    if (!copiedText || helpers.isSecretField(helpers.getDeepActiveElement(document)) || isSecretFieldValue(copiedText)) {
       return;
     }
 
@@ -204,6 +204,13 @@ function createContentEvents(context) {
       hostname: getPageAddress().hostname,
     });
     helpers.saveHistory(copiedText, "copied", "native");
+  }
+
+  // A page's "copy password" button copies through a temporary field that does not look secret.
+  function isSecretFieldValue(text) {
+    return Array.from(document.querySelectorAll("input, textarea")).some(function (field) {
+      return helpers.isSecretField(field) && field.value.trim() === text.trim();
+    });
   }
 
   function handleModifierChange(event) {
@@ -329,19 +336,29 @@ function createContentEvents(context) {
     helpers.schedulePreviewUpdate();
   }
 
+  // A page can dispatch its own Alt+click or copy event; only the browser's events come from the user.
+  function fromUserOnly(handler) {
+    return function (event) {
+      if (event && event.isTrusted === false) {
+        return;
+      }
+      handler(event);
+    };
+  }
+
   return {
-    handleClick,
-    handleDisabledControlPress,
+    handleClick: fromUserOnly(handleClick),
+    handleDisabledControlPress: fromUserOnly(handleDisabledControlPress),
     handleWindowBlur,
-    handleDoubleClickGesture,
-    handleMouseMove,
-    handleMouseOver,
-    handleMouseOut,
-    handleNativeCopy,
-    handleModifierChange,
+    handleDoubleClickGesture: fromUserOnly(handleDoubleClickGesture),
+    handleMouseMove: fromUserOnly(handleMouseMove),
+    handleMouseOver: fromUserOnly(handleMouseOver),
+    handleMouseOut: fromUserOnly(handleMouseOut),
+    handleNativeCopy: fromUserOnly(handleNativeCopy),
+    handleModifierChange: fromUserOnly(handleModifierChange),
     handleViewportChange,
     handleVisibilityChange,
-    handleWheel,
+    handleWheel: fromUserOnly(handleWheel),
   };
 }
 

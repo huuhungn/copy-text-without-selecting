@@ -79,6 +79,7 @@ function createOptionsHistoryView(context) {
     if (!sortedHistory.length) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
+      empty.setAttribute("role", "listitem");
       empty.textContent = history.length
         ? context.ui.t("history_no_results", "No matching history entries.")
         : context.ui.t("copy_history_empty", "No copied items yet.");
@@ -91,15 +92,21 @@ function createOptionsHistoryView(context) {
       if (context.state.historyFilters.group != "none") {
         const groupWrap = document.createElement("div");
         groupWrap.className = "history-group";
+        groupWrap.setAttribute("role", "listitem");
 
         const groupLabel = document.createElement("div");
         groupLabel.className = "history-group-label";
         groupLabel.textContent = getGroupLabel(group);
         groupWrap.appendChild(groupLabel);
 
+        const groupList = document.createElement("div");
+        groupList.className = "history-group";
+        groupList.setAttribute("role", "list");
+        groupList.setAttribute("aria-label", groupLabel.textContent);
         group.entries.forEach(function (item) {
-          groupWrap.appendChild(createHistoryItem(item));
+          groupList.appendChild(createHistoryItem(item));
         });
+        groupWrap.appendChild(groupList);
         list.appendChild(groupWrap);
         return;
       }
@@ -115,6 +122,7 @@ function createOptionsHistoryView(context) {
   function createHistoryItem(item) {
     const wrapper = document.createElement("div");
     wrapper.className = "history-item";
+    wrapper.setAttribute("role", "listitem");
     wrapper.classList.toggle("selected", context.state.selectedHistoryIds.has(item.id));
 
     const top = document.createElement("div");

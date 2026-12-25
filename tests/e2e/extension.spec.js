@@ -621,6 +621,46 @@ test("password and one-time-code values are copied but never stored in the histo
   await page.close();
 });
 
+test("events dispatched by the page do not copy, and its copy-password button is not recorded", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html?reset_token=abc#access_token=def");
+  await clearHistory();
+  await clearClipboard(page);
+  await page.evaluate(function () {
+    const target = document.querySelector("#disabled-button");
+    for (const type of ["pointerdown", "pointerup", "mousedown", "click", "dblclick"]) {
+      const Type = type.startsWith("pointer") ? PointerEvent : MouseEvent;
+      for (const element of [target, document.querySelector("h1, p, label")]) {
+        element.dispatchEvent(new Type(type, { altKey: true, bubbles: true, cancelable: true, composed: true, detail: 1 }));
+      }
+    }
+    getSelection().selectAllChildren(document.body);
+    document.dispatchEvent(new Event("copy", { bubbles: true }));
+    getSelection().removeAllRanges();
+
+    document.querySelector("#password").value = "hunter2";
+    const button = document.createElement("button");
+    button.id = "copy-password";
+    button.textContent = "Copy password";
+    button.onclick = function () {
+      const field = document.createElement("textarea");
+      field.value = document.querySelector("#password").value;
+      document.body.append(field);
+      field.select();
+      document.execCommand("copy");
+      field.remove();
+    };
+    document.body.prepend(button);
+  });
+  expect(await readClipboard(page)).toBe("");
+
+  await page.locator("#copy-password").click();
+  await expect.poll(async function () { return readClipboard(page); }).toBe("hunter2");
+  await page.locator("#disabled-field").click({ modifiers: ["Alt"], force: true });
+  await expect.poll(readHistoryTexts).toEqual(["ID-99"]);
+  expect((await readHistoryEntries())[0].url).toBe(`${baseUrl}/fixtures/frames-and-dialogs.html`);
+  await page.close();
+});
+
 test("copies disabled controls and the label of a checkbox", async function () {
   const { page } = await openPage("fixtures/frames-and-dialogs.html");
   for (const [selector, expected] of [["#disabled-button", "Pay now"], ["#disabled-field", "ID-99"], ["#checkbox", "Accept terms"]]) {
@@ -2042,6 +2082,7 @@ test("popup shows five recent copies, links to the full history and keeps transf
   const popupPage = await openExtensionPage("popup.html");
   try {
     await expect(popupPage.locator("#history_list .history-item")).toHaveCount(5);
+    await expect(popupPage.getByRole("main").getByRole("list", { name: "Recent copies" }).getByRole("listitem")).toHaveCount(5);
     await expect(popupPage.locator("#view_all_history")).toBeVisible();
     await expect(popupPage.locator("#view_all_history")).toContainText("(7)");
 
@@ -2192,4 +2233,35 @@ test("extension reload plus page refresh does not break copy or spam invalidatio
 
     await page.close();
   });
+});
+
+test("options lists and the duration slider have names and items for screen readers", async function () {
+  const optionsPage = await openExtensionPage("options.html");
+  try {
+    await optionsPage.evaluate(async function () {
+      const createdAt = Date.now();
+      await chrome.storage.sync.set({ excludedDomains: ["example.com"], unlockCopyDomains: [] });
+      await chrome.storage.local.set({
+        copyHistory: ["one.example", "two.example"].map(function (host, index) {
+          return { id: host, text: `Text ${index}`, url: `https://${host}/`, source: "click", mode: "copy", createdAt };
+        }),
+      });
+    });
+    await optionsPage.reload();
+
+    await optionsPage.getByRole("tab", { name: "Sites" }).click();
+    await expect(optionsPage.getByRole("listitem").filter({ hasText: "example.com" })).toHaveCount(1);
+    await expect(optionsPage.getByRole("list", { name: "Unlocked sites" }).getByRole("listitem")).toHaveCount(1);
+
+    await optionsPage.getByRole("tab", { name: "Feedback" }).click();
+    await expect(optionsPage.getByRole("slider", { name: "Feedback duration" })).toBeVisible();
+
+    await optionsPage.getByRole("tab", { name: "History" }).click();
+    const history = optionsPage.getByRole("list", { name: "Copy history" });
+    await expect(history.getByRole("listitem")).toHaveCount(2);
+    await optionsPage.locator("#history_group").selectOption("domain");
+    await expect(history.getByRole("list", { name: "one.example" }).getByRole("listitem")).toHaveCount(1);
+  } finally {
+    await optionsPage.close();
+  }
 });
