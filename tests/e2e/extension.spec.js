@@ -1362,6 +1362,11 @@ test("a feedback duration can be typed digit by digit", async function () {
       await expect(settingsPage.locator(field)).toHaveValue("2500");
       await settingsPage.locator(field).press("Tab");
       await waitForSyncSetting("toastDurationMs", 2500);
+      if (page !== "popup.html") {
+        await settingsPage.locator(field).focus();
+        await updateSyncSettings({ toastDurationMs: 5000 });
+        await expect(settingsPage.locator(field)).toHaveValue("5000");
+      }
       await settingsPage.locator(field).fill("99999");
       await settingsPage.locator(field).press("Tab");
       await expect(settingsPage.locator(field)).toHaveValue("8000");

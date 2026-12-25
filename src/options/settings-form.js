@@ -15,6 +15,9 @@ function createSettingsForm(context) {
 
   async function restoreOptions() {
     const settings = context.utils.mergeSettings(await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS));
+    // A refresh must not overwrite a number that is still being typed.
+    const durationField = document.getElementById("toast_duration");
+    const isTyping = document.activeElement === durationField && durationField.value !== String(context.state.settings.toastDurationMs);
     setSettings(settings);
 
     document.getElementById("meta_key").value = settings.metaKey;
@@ -25,8 +28,7 @@ function createSettingsForm(context) {
     document.getElementById("clean_link_tracking").checked = settings.cleanLinkTracking;
     document.getElementById("ui_language").value = settings.uiLanguage;
     document.getElementById("copy_history_limit").value = String(settings.copyHistoryLimit);
-    // A refresh must not overwrite a number that is still being typed.
-    if (document.activeElement !== document.getElementById("toast_duration")) {
+    if (!isTyping) {
       setDurationControls(settings.toastDurationMs);
     }
     document.getElementById("history_sort").value = context.state.historyFilters.sort;
