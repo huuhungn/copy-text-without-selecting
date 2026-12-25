@@ -78,12 +78,18 @@ const { createPopupHistoryView } = require("./history-view.js");
     elements.metaKey.addEventListener("change", context.state.saveSettings);
     elements.previewEnabled.addEventListener("change", context.state.saveSettings);
     elements.avoidEditable.addEventListener("change", context.state.saveSettings);
-    elements.toastDuration.addEventListener("input", context.state.saveSettings);
+    elements.toastDuration.addEventListener("input", function () {
+      // Closing the popup sends no change event, so a number is saved as soon as it needs no correction.
+      if (Number(elements.toastDuration.value) === utils.normalizeToastDuration(elements.toastDuration.value)) {
+        context.state.saveSettings();
+      }
+    });
     elements.toastDuration.addEventListener("change", context.state.saveSettings);
     elements.copyHistoryLimit.addEventListener("change", context.state.saveSettings);
     elements.toggleSite.addEventListener("click", function () {
       context.state.toggleCurrentSite().catch(function (error) {
         reportPopupError("Toggling popup site state failed.", error);
+        context.ui.showStatus(context.ui.t("save_status_failed", "Could not save. A very long domain list can exceed Chrome's sync limit."));
       });
     });
     elements.unlockCopy.addEventListener("change", function () {

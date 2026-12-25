@@ -82,6 +82,8 @@ var DEFAULT_SETTINGS = {
         history_group_label: "Nhóm theo", history_group_none: "Không nhóm", history_group_domain: "Domain", history_group_source: "Nguồn", history_group_date: "Ngày",
         history_sort_label: "Sắp xếp", history_sort_newest: "Mới nhất", history_sort_oldest: "Cũ nhất", history_sort_replayed: "Copy lại nhiều nhất", history_sort_pinned: "Ưu tiên ghim",
         history_recency_now: "Vừa xong", history_recency_minutes: "{n} phút trước", history_recency_hours: "{n} giờ trước", history_recency_days: "{n} ngày trước",
+        history_group_today: "Hôm nay", history_group_yesterday: "Hôm qua",
+        save_status_failed: "Chưa lưu được. Danh sách domain quá dài có thể vượt giới hạn đồng bộ của Chrome.", domain_invalid: "Chưa lưu. Domain không hợp lệ: {value}",
         history_bulk_toggle_button: "Chọn nhiều mục", clear_history_button: "Xóa lịch sử", clear_confirm: "Bấm lần nữa để xóa hết", popup_history_onboarding: "Giữ {key} rồi click vào chữ bất kỳ để copy.", history_no_results: "Không có mục lịch sử phù hợp.",
         analytics_title: "Phân tích nội bộ", analytics_total_actions: "Tổng hành động", analytics_native_actions: "Lượt copy mặc định",
         analytics_selection_actions: "Lượt copy vùng chọn", analytics_shortcut_actions: "Lượt dùng phím tắt", analytics_blocked_actions: "Lượt bị chặn", analytics_toast_events: "Lượt toast hiển thị",
@@ -123,14 +125,18 @@ var DEFAULT_SETTINGS = {
         if (!normalized || normalized.length > 253 || normalized.includes("*")) return "";
         if (normalized.startsWith("[") && normalized.endsWith("]")) return normalized;
         if (!normalized.split(".").every(function (label) {
-            return !!label && label.length <= 63 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label);
+            return !!label && label.length <= 63 && /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/.test(label);
         })) return "";
         return normalized;
     }
 
+    function splitDomainList(input) {
+        return Array.isArray(input) ? input : String(input || "").split(/[\r\n,]+/);
+    }
+
     function normalizeExcludedDomains(input) {
         var seen = new Set();
-        return (Array.isArray(input) ? input : String(input || "").split(/\r?\n/)).map(normalizeDomain).filter(function (domain) {
+        return splitDomainList(input).map(normalizeDomain).filter(function (domain) {
             if (!domain || seen.has(domain)) return false;
             seen.add(domain);
             return true;
@@ -265,6 +271,10 @@ var DEFAULT_SETTINGS = {
         return normalizeExcludedDomains(excludedDomains).some(function (domain) {
             return normalizedHost === domain || normalizedHost.endsWith("." + domain);
         });
+    }
+
+    function removeCoveringDomains(domains, hostname) {
+        return normalizeExcludedDomains(domains).filter(function (domain) { return !isExcludedHost(hostname, [domain]); });
     }
 
     function buildExcludeMatches(excludedDomains) {
@@ -910,6 +920,13 @@ var DEFAULT_SETTINGS = {
         }
     }
 
+    // The day on the user's clock; an ISO date would be the UTC day.
+    function getLocalDateKey(date) {
+        return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(function (part) {
+            return String(part).padStart(2, "0");
+        }).join("-");
+    }
+
     function groupHistoryEntries(entries, groupBy) {
         if (!groupBy || groupBy === "none") return [{ key: "all", label: "", entries: entries }];
         var groups = new Map();
@@ -917,7 +934,7 @@ var DEFAULT_SETTINGS = {
             var key = "other";
             if (groupBy === "domain") key = entry.hostname || "other";
             else if (groupBy === "source") key = entry.source || "other";
-            else if (groupBy === "date") key = new Date(entry.createdAt).toISOString().slice(0, 10);
+            else if (groupBy === "date") key = getLocalDateKey(new Date(entry.createdAt));
             if (!groups.has(key)) groups.set(key, { key: key, label: key, entries: [] });
             groups.get(key).entries.push(entry);
         });
@@ -1224,6 +1241,9 @@ module.exports = {
     isModifierKeyEvent: isModifierKeyEvent,
     isEditableSurface: isEditableSurface,
     toggleDomain: toggleDomain,
+    splitDomainList: splitDomainList,
+    removeCoveringDomains: removeCoveringDomains,
+    getLocalDateKey: getLocalDateKey,
     getHostnameFromUrl: getHostnameFromUrl,
     getTextSnippet: getTextSnippet,
     detectSmartFormat: detectSmartFormat,

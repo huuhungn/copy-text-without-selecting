@@ -8,6 +8,13 @@ const ROOT = path.join(__dirname, "..");
 const read = function (name) { return fs.readFileSync(path.join(ROOT, name), "utf8"); };
 
 for (const page of ["popup", "options"]) {
+  test(`the English texts in the ${page} code match the English locale file`, function () {
+    const messages = JSON.parse(read("_locales/en/messages.json"));
+    const texts = Array.from(read(`src/${page}/ui.js`).matchAll(/(?:setText|setLabel|t)\("([a-z_]+)", "((?:[^"\\]|\\.)*)"/g));
+    assert.ok(texts.length > 10);
+    assert.deepEqual(texts.filter(function (match) { return messages[match[1]] && messages[match[1]].message !== match[2]; }).map(function (match) { return match[1]; }), []);
+  });
+
   test(`every ${page} label exists on the page and has a Vietnamese text`, function () {
     const html = read(`${page}.html`);
     const ids = Array.from(read(`src/${page}/ui.js`).matchAll(/set(?:Text|Label)\("([a-z_]+)"/g), function (match) { return match[1]; });

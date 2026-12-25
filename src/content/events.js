@@ -5,9 +5,15 @@ function createContentEvents(context) {
   const hoverState = context.state.hoverState;
   const helpers = context.helpers;
   let pressedControl = null;
+  let menuPressStopped = false;
 
   function handleClick(event) {
     if (!context.isExtensionUsable()) {
+      return;
+    }
+
+    // Enter or Space on a focused link or button also sends a click, at (0, 0) and with no click count.
+    if (event.type === "click" && event.detail === 0) {
       return;
     }
 
@@ -71,6 +77,31 @@ function createContentEvents(context) {
     return event.button === 0 && target && typeof target.closest === "function"
       ? target.closest(":disabled:not(fieldset)")
       : null;
+  }
+
+  // Many menus open on press, before the click that copies. Only menu buttons are kept quiet, so that
+  // dragging with the modifier still works in drawing and map pages.
+  function handleMenuPress(event) {
+    // Decided once per press: a page that saw the press must also see its release, wherever that happens.
+    if (event.type === "pointerdown") {
+      menuPressStopped = isMenuCopyPress(event);
+    }
+    if (menuPressStopped) {
+      event.stopImmediatePropagation();
+    }
+    if (event.type === "mouseup") {
+      menuPressStopped = false;
+    }
+  }
+
+  function isMenuCopyPress(event) {
+    if (event.button !== 0 || !context.isExtensionUsable() || context.isCurrentHostExcluded() || !utils.getCopyMode(context.state.settings.metaKey, event)) {
+      return false;
+    }
+    const target = event.composedPath ? event.composedPath()[0] : event.target;
+    return !!target && typeof target.closest === "function"
+      && !!target.closest("[aria-haspopup]:not([aria-haspopup='false'])")
+      && !helpers.shouldIgnoreElement(target);
   }
 
   // Alt+Tab never delivers the keyup, so the outline would stay on the page behind.
@@ -180,7 +211,7 @@ function createContentEvents(context) {
 
     if (helpers.shouldShowPreview()) {
       helpers.schedulePreviewUpdate();
-    } else if (!hoverState.previewModifierActive) {
+    } else {
       helpers.hidePreview();
     }
   }
@@ -349,6 +380,7 @@ function createContentEvents(context) {
   return {
     handleClick: fromUserOnly(handleClick),
     handleDisabledControlPress: fromUserOnly(handleDisabledControlPress),
+    handleMenuPress: fromUserOnly(handleMenuPress),
     handleWindowBlur,
     handleDoubleClickGesture: fromUserOnly(handleDoubleClickGesture),
     handleMouseMove: fromUserOnly(handleMouseMove),

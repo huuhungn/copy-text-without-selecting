@@ -22,8 +22,6 @@
       hoveredElement: null,
       previewModifierActive: false,
       previewAnimationFrame: 0,
-      pointerPageX: null,
-      pointerPageY: null,
       pointerClientX: null,
       pointerClientY: null,
       scopeLevel: 0,
@@ -246,6 +244,10 @@
     window.addEventListener("pointerup", events.handleDisabledControlPress, true);
     window.addEventListener("mousedown", events.handleDoubleClickGesture, true);
     window.addEventListener("dblclick", events.handleDoubleClickGesture, true);
+    // After the handlers above, because it stops the event.
+    ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach(function (type) {
+      window.addEventListener(type, events.handleMenuPress, true);
+    });
     window.addEventListener("blur", events.handleWindowBlur);
     document.addEventListener("mousemove", events.handleMouseMove, true);
     document.addEventListener("mouseover", events.handleMouseOver, true);
@@ -267,6 +269,9 @@
     window.removeEventListener("pointerup", events.handleDisabledControlPress, true);
     window.removeEventListener("mousedown", events.handleDoubleClickGesture, true);
     window.removeEventListener("dblclick", events.handleDoubleClickGesture, true);
+    ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach(function (type) {
+      window.removeEventListener(type, events.handleMenuPress, true);
+    });
     window.removeEventListener("blur", events.handleWindowBlur);
     document.removeEventListener("mousemove", events.handleMouseMove, true);
     document.removeEventListener("mouseover", events.handleMouseOver, true);

@@ -14,6 +14,8 @@ function createContentOverlay(context, targeting, extraction) {
       && !context.isCurrentHostExcluded()
       && !!hoverState.hoveredElement
       && hoverState.hoveredElement.isConnected
+      // The script inside the frame draws its own outline.
+      && !targeting.isFrameElement(hoverState.hoveredElement)
       && !targeting.shouldIgnoreElement(hoverState.hoveredElement);
   }
 
@@ -121,7 +123,7 @@ function createContentOverlay(context, targeting, extraction) {
       restartAnimation(overlayState.feedback, "visible");
     }
 
-    spawnCursorToast(getCopyToastText(result), getToastPageX(rect), getToastPageY(rect), getCopyToastDetail(details));
+    spawnCursorToast(getCopyToastText(result), getToastClientX(rect), getToastClientY(rect), getCopyToastDetail(details));
   }
 
   function getCopyToastText(result) {
@@ -173,23 +175,36 @@ function createContentOverlay(context, targeting, extraction) {
     }
   }
 
-  function getToastPageX(rect) {
-    if (hoverState.pointerPageX !== null) {
-      return hoverState.pointerPageX;
+  function getToastClientX(rect) {
+    if (hoverState.pointerClientX !== null) {
+      return hoverState.pointerClientX;
     }
 
-    return rect.left + window.scrollX + (rect.width / 2);
+    return rect.left + (rect.width / 2);
   }
 
-  function getToastPageY(rect) {
-    if (hoverState.pointerPageY !== null) {
-      return hoverState.pointerPageY;
+  function getToastClientY(rect) {
+    if (hoverState.pointerClientY !== null) {
+      return hoverState.pointerClientY;
     }
 
-    return rect.top + window.scrollY + Math.min(24, rect.height / 2);
+    return rect.top + Math.min(24, rect.height / 2);
   }
 
-  function spawnCursorToast(label, pageX, pageY, detail) {
+  // The overlay sits in <html>, which a page may move, zoom or scale, so places are measured from the overlay itself.
+  function getOrigin() {
+    const host = context.state.overlayState.host;
+    const rect = host.getBoundingClientRect();
+    // offsetWidth is a whole number; at 90% browser zoom the width is not, and the error grows with the scroll distance.
+    return { left: rect.left, top: rect.top, scale: rect.width / parseFloat(window.getComputedStyle(host).width) || 1 };
+  }
+
+  function placeAt(element, clientX, clientY, origin) {
+    element.style.left = Math.round((clientX - origin.left) / origin.scale) + "px";
+    element.style.top = Math.round((clientY - origin.top) / origin.scale) + "px";
+  }
+
+  function spawnCursorToast(label, clientX, clientY, detail) {
     const overlayState = getOverlayState();
     const toast = document.createElement("div");
     toast.className = "cursor-toast";
@@ -203,11 +218,10 @@ function createContentOverlay(context, targeting, extraction) {
     toast.style.visibility = "hidden";
     overlayState.toasts.replaceChildren(toast);
 
-    const toastW = toast.offsetWidth || 80;
-    const toastH = toast.offsetHeight || 28;
+    const origin = getOrigin();
+    const toastW = (toast.offsetWidth || 80) * origin.scale;
+    const toastH = (toast.offsetHeight || 28) * origin.scale;
     const margin = 8;
-    const clientX = pageX - window.scrollX;
-    const clientY = pageY - window.scrollY;
 
     let adjustedClientX = clientX + 16;
     if (adjustedClientX + toastW + margin > window.innerWidth) {
@@ -220,11 +234,7 @@ function createContentOverlay(context, targeting, extraction) {
       adjustedClientY = Math.min(window.innerHeight - toastH - margin, clientY + 24);
     }
 
-    const finalPageX = adjustedClientX + window.scrollX;
-    const finalPageY = adjustedClientY + window.scrollY;
-
-    toast.style.left = Math.round(finalPageX) + "px";
-    toast.style.top = Math.round(finalPageY) + "px";
+    placeAt(toast, adjustedClientX, adjustedClientY, origin);
     toast.style.animationDuration = settings().toastDurationMs + "ms";
     toast.style.visibility = "";
     toast.addEventListener("animationend", function () {
@@ -239,8 +249,7 @@ function createContentOverlay(context, targeting, extraction) {
     const toast = document.createElement("div");
     toast.className = "cursor-toast";
     toast.textContent = label;
-    toast.style.left = Math.round(window.scrollX + (window.innerWidth / 2)) + "px";
-    toast.style.top = Math.round(window.scrollY + Math.min(window.innerHeight * 0.3, 180)) + "px";
+    placeAt(toast, window.innerWidth / 2, Math.min(window.innerHeight * 0.3, 180), getOrigin());
     // Not transform: the animation sets that.
     toast.style.translate = "-50%";
     toast.style.animationDuration = settings().toastDurationMs + "ms";
@@ -252,13 +261,11 @@ function createContentOverlay(context, targeting, extraction) {
   }
 
   function positionOverlayBox(element, rect, expansion) {
-    const pageTop = rect.top + window.scrollY - expansion;
-    const pageLeft = rect.left + window.scrollX - expansion;
-    const width = rect.width + (expansion * 2);
-    const height = rect.height + (expansion * 2);
+    const origin = getOrigin();
+    const width = (rect.width + (expansion * 2)) / origin.scale;
+    const height = (rect.height + (expansion * 2)) / origin.scale;
 
-    element.style.top = Math.round(pageTop) + "px";
-    element.style.left = Math.round(pageLeft) + "px";
+    placeAt(element, rect.left - expansion, rect.top - expansion, origin);
     element.style.width = Math.max(1, Math.round(width)) + "px";
     element.style.height = Math.max(1, Math.round(height)) + "px";
   }
@@ -266,27 +273,19 @@ function createContentOverlay(context, targeting, extraction) {
   function positionBadge(element, rect, alignment) {
     const margin = 8;
     const gap = 6;
-    const badgeWidth = element.offsetWidth;
-    const badgeHeight = element.offsetHeight;
-    const viewportLeft = window.scrollX + margin;
-    const viewportRight = window.scrollX + window.innerWidth - margin;
-    const viewportTop = window.scrollY + margin;
-    const viewportBottom = window.scrollY + window.innerHeight - margin;
-    const rectLeft = rect.left + window.scrollX;
-    const rectRight = rect.right + window.scrollX;
-    const rectTop = rect.top + window.scrollY;
-    const rectBottom = rect.bottom + window.scrollY;
+    const origin = getOrigin();
+    const badgeWidth = element.offsetWidth * origin.scale;
+    const badgeHeight = element.offsetHeight * origin.scale;
 
-    let left = alignment === "right" ? rectRight - badgeWidth : rectLeft;
-    left = Math.max(viewportLeft, Math.min(left, viewportRight - badgeWidth));
+    let left = alignment === "right" ? rect.right - badgeWidth : rect.left;
+    left = Math.max(margin, Math.min(left, window.innerWidth - margin - badgeWidth));
 
-    let top = rectTop - badgeHeight - gap;
-    if (top < viewportTop) {
-      top = Math.min(rectBottom + gap, viewportBottom - badgeHeight);
+    let top = rect.top - badgeHeight - gap;
+    if (top < margin) {
+      top = Math.min(rect.bottom + gap, window.innerHeight - margin - badgeHeight);
     }
 
-    element.style.left = Math.round(left) + "px";
-    element.style.top = Math.round(Math.max(viewportTop, top)) + "px";
+    placeAt(element, left, Math.max(margin, top), origin);
   }
 
   function getTargetBadgeText(target) {
@@ -404,7 +403,8 @@ function createContentOverlay(context, targeting, extraction) {
       position: "absolute",
       top: "0",
       left: "0",
-      width: "0",
+      // Not zero: getOrigin() reads the page's scale from it.
+      width: "1px",
       height: "0",
       zIndex: "2147483647",
       pointerEvents: "none",
@@ -483,8 +483,8 @@ function createContentOverlay(context, targeting, extraction) {
     showCopyFeedback,
     getCopyToastText,
     getCopyToastDetail,
-    getToastPageX,
-    getToastPageY,
+    getToastClientX,
+    getToastClientY,
     spawnCursorToast,
     showStatusToast,
     positionOverlayBox,

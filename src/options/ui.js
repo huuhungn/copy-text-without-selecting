@@ -1,6 +1,8 @@
 function createOptionsUi(context) {
   function t(key, fallback) {
-    return context.utils.translate(context.getSettings(), key, chrome.i18n.getMessage(key) || fallback, chrome.i18n.getUILanguage());
+    // chrome.i18n follows the browser, so it would undo a manual switch to English.
+    const text = context.getSettings().uiLanguage === "en" ? fallback : chrome.i18n.getMessage(key) || fallback;
+    return context.utils.translate(context.getSettings(), key, text, chrome.i18n.getUILanguage());
   }
 
   function setText(id, fallback) {
@@ -46,7 +48,7 @@ function createOptionsUi(context) {
     document.documentElement.lang = context.utils.getLanguage(context.getSettings(), chrome.i18n.getUILanguage()) === "vi" ? "vi" : "en";
     setText("settings_eyebrow", "Settings");
     setText("settings_title", "Copy text with Alt-Click");
-    setText("settings_intro", "Configure how copy gestures, hover previews, safe-mode protections, and history behave across websites.");
+    setText("settings_intro", "Configure how copy gestures, hover previews, and safe-mode protections behave across websites.");
     setText("tab_general", "General");
     setText("tab_sites", "Sites");
     setText("tab_feedback", "Feedback");
@@ -80,10 +82,10 @@ function createOptionsUi(context) {
     setText("excluded_domains_import_label", "Bulk paste domains");
     setText("excluded_domains_import_help", "Paste one domain per line and click Apply.");
     setText("apply_bulk_button", "Apply list");
-    setText("excluded_domains_help", "Excluded domains disable both hover previews and copy actions.");
+    setText("excluded_domains_help", "Enter one domain per line. Excluded domains disable both hover previews and copy actions. Example: figma.com blocks figma.com and all of its subdomains.");
     setText("feedback_title", "Feedback behavior");
     setText("toast_duration_label", "Feedback duration");
-    setText("toast_duration_help", "Custom duration for the floating copy feedback.");
+    setText("toast_duration_help", "Controls how long the floating feedback remains visible.");
     setText("toast_duration_unit", "ms");
     setText("language_title", "Language");
     setText("ui_language_label", "Extension language");
@@ -118,13 +120,13 @@ function createOptionsUi(context) {
     setText("clear_history_button", "Clear history");
   }
 
-  function showStatus(message) {
+  function showStatus(message, durationMs) {
     const status = document.getElementById("save_status");
     status.textContent = message;
     clearTimeout(showStatus.timerId);
     showStatus.timerId = setTimeout(function () {
       status.textContent = "";
-    }, 1800);
+    }, durationMs || 1800);
   }
 
   return {
