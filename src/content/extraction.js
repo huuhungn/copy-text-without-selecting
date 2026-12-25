@@ -118,7 +118,7 @@ function createContentExtraction(context, targeting) {
       return { kind: "list", container: listContainer };
     }
 
-    return { kind: "text", node: node };
+    return { kind: "text", node: getEnclosingFormula(element) || node };
   }
 
   function getClosestSemanticElement(node) {
@@ -232,7 +232,7 @@ function createContentExtraction(context, targeting) {
         return { text: href, html: escapeHtmlText(href) };
       default:
         return {
-          text: "[" + escapeMarkdownLabel(label) + "](" + escapeMarkdownDestination(href) + ")",
+          text: "[" + escapeLinkLabel(anchor, label) + "](" + escapeMarkdownDestination(href) + ")",
           html: '<a href="' + escapeHtmlAttribute(href) + '">' + escapeHtmlText(label) + "</a>",
         };
     }
@@ -257,6 +257,33 @@ function createContentExtraction(context, targeting) {
     } catch (error) {
       return false;
     }
+  }
+
+  // A backslash or an underscore inside a formula is TeX, not Markdown.
+  function escapeLinkLabel(anchor, label) {
+    let rest = label;
+    let escaped = "";
+    Array.from(anchor.querySelectorAll ? anchor.querySelectorAll(".katex") : []).forEach(function (formula) {
+      const tex = getTexSource(formula).replace(/\s+/g, " ");
+      const index = tex ? rest.indexOf(tex) : -1;
+      // An unpaired bracket would end the label early.
+      if (index >= 0 && hasPairedBrackets(tex)) {
+        escaped += escapeMarkdownLabel(rest.slice(0, index)) + tex;
+        rest = rest.slice(index + tex.length);
+      }
+    });
+    return escaped + escapeMarkdownLabel(rest);
+  }
+
+  function hasPairedBrackets(value) {
+    let depth = 0;
+    for (const character of value) {
+      depth += character === "[" ? 1 : character === "]" ? -1 : 0;
+      if (depth < 0) {
+        return false;
+      }
+    }
+    return depth === 0;
   }
 
   function escapeMarkdownLabel(value) {
@@ -304,14 +331,16 @@ function createContentExtraction(context, targeting) {
   }
 
   // Visible text the way the page lays it out: blocks and <br> start a new line, inline markup adds nothing.
-  // options.skip(element) leaves an element out; options.slices limits the text to parts of some text nodes.
+  // options.skip(element) leaves an element out; options.slices limits the text to parts of some text nodes;
+  // options.asSelected reads those slices the way the browser copies a selection.
   function collectVisibleLines(node, options) {
-    if (!node || !targeting.isNodeVisible(node)) {
+    if (!node || !((options && options.asSelected) || targeting.isNodeVisible(node))) {
       return "";
     }
     const writer = createLineWriter();
     const parentStyle = getStyle(targeting.getElementNode(node));
-    writeComposedText(node, parentStyle, writer, options || {});
+    const slices = options && options.slices && new Map(options.slices.map(function (slice) { return [slice.node, slice]; }));
+    writeComposedText(node, parentStyle, writer, Object.assign({}, options, { slices: slices }));
     return writer.getText();
   }
 
@@ -341,18 +370,20 @@ function createContentExtraction(context, targeting) {
     let text = "";
     let endsWithSpace = false;
     let breaks = 0;
+    let tabs = 0;
     let space = false;
 
     function write(value) {
       if (!value) {
         return;
       }
-      if (text && breaks) {
-        text += "\n".repeat(breaks);
+      if (text && (breaks || tabs)) {
+        text += "\n".repeat(breaks) + "\t".repeat(tabs);
       } else if (text && space && !endsWithSpace) {
         text += " ";
       }
       breaks = 0;
+      tabs = 0;
       space = false;
       text += value;
       endsWithSpace = /\s/.test(value[value.length - 1]);
@@ -369,7 +400,16 @@ function createContentExtraction(context, targeting) {
         space = space || collapsed.endsWith(" ");
       },
       newLine: function () { breaks += 1; },
-      startBlock: function (count) { breaks = Math.max(breaks, count); },
+      // A block at the start of a table cell stays on the line of the cell.
+      startBlock: function (count) { breaks = tabs ? breaks : Math.max(breaks, count); },
+      // Also ends a row, so an empty last cell cannot pull the next text into the table.
+      startRow: function () { tabs = 0; breaks = Math.max(breaks, 1); },
+      startCell: function () { return { length: text.length, breaks: breaks, tabs: tabs }; },
+      endCell: function (cell, hasNext) {
+        const isEmpty = text.length === cell.length;
+        breaks = isEmpty ? cell.breaks : 0;
+        tabs = (isEmpty ? cell.tabs : 0) + (hasNext ? 1 : 0);
+      },
       addSpace: function () { space = true; },
       getText: function () { return text; },
     };
@@ -398,11 +438,11 @@ function createContentExtraction(context, targeting) {
     return !!element && /^\s*\p{L}\s*$/u.test(element.textContent);
   }
 
-  function writeBoundary(element, style, writer) {
+  function writeBoundary(element, style, writer, options) {
     const boundary = getTextBoundary(element, style);
     if (boundary === "block") {
       writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
-    } else if (boundary && !isPreformatted(style)) {
+    } else if (boundary && !isPreformatted(style) && !isLeftOut(style, options)) {
       writer.addSpace();
     }
   }
@@ -411,13 +451,26 @@ function createContentExtraction(context, targeting) {
     return !!style && /^(pre|pre-wrap|pre-line|break-spaces)$/.test(style.whiteSpace);
   }
 
+  // The browser leaves such text out of a selection, but its children can be visible or selectable again.
+  function isLeftOut(style, options) {
+    return !!options.asSelected && (style.userSelect === "none" || style.visibility !== "visible");
+  }
+
   function writeTextNode(node, parentStyle, writer, options) {
     let value = String(node.textContent || "");
+    if (isLeftOut(parentStyle, options)) {
+      return;
+    }
     if (options.slices) {
-      const slice = options.slices.find(function (candidate) { return candidate.node === node; });
+      const slice = options.slices.get(node);
       value = slice ? value.slice(slice.startOffset, slice.endOffset) : "";
     }
     value = cleanText(value);
+    if (!value.trim() && node.parentNode && /^(TABLE|THEAD|TBODY|TFOOT|TR)$/i.test(node.parentNode.nodeName)) {
+      // The page never shows the source whitespace between rows and cells, but cells stay apart.
+      writer.addSpace();
+      return;
+    }
     if (!isPreformatted(parentStyle)) {
       writer.writeCollapsed(value);
       return;
@@ -455,22 +508,26 @@ function createContentExtraction(context, targeting) {
       return;
     }
     const style = getStyle(node);
-    if (!targeting.isElementShown(node, style) || (options.skip && options.skip(node))) {
+    const tagName = node.nodeName.toUpperCase();
+    const cell = options.asSelected && /^T[DH]$/.test(tagName) && style.display !== "none" ? writer.startCell() : null;
+    const isShown = options.asSelected ? style.display !== "none" : targeting.isElementShown(node, style);
+    if (!isShown || (options.skip && options.skip(node))) {
       return;
     }
 
     const tex = getTexSource(node);
     if (tex) {
       // A sentence takes the whole formula when it holds any of its text.
-      if (!options.slices || options.slices.some(function (slice) { return node.contains(slice.node); })) {
+      if (!options.slices || (hasSlice(node, options.slices) && !isLeftOut(style, options))) {
         writer.write(tex);
       }
       return;
     }
 
-    const tagName = node.nodeName.toUpperCase();
     if (tagName === "BR") {
-      writer.newLine();
+      if (!isLeftOut(style, options)) {
+        writer.newLine();
+      }
       return;
     }
     if (tagName === "IMG" || (tagName === "INPUT" && String(node.type || "").toLowerCase() === "image")) {
@@ -488,7 +545,12 @@ function createContentExtraction(context, targeting) {
       return;
     }
 
-    writeBoundary(node, style, writer);
+    if (options.asSelected && tagName === "TR") {
+      writer.startRow();
+    }
+    // A hidden tooltip floats over the line, so it must not break it.
+    const aside = isLeftOut(style, options) && /^(absolute|fixed)$/.test(style.position) ? writer.startCell() : null;
+    writeBoundary(node, style, writer, options);
     const start = writer.mark();
     getComposedChildren(node).forEach(function (child) {
       writeComposedText(child, style, writer, options);
@@ -496,7 +558,20 @@ function createContentExtraction(context, targeting) {
     if (options.keepEmptyLines && writer.isEmptySince(start) && getTextBoundary(node, style) === "block") {
       writer.newLine();
     }
-    writeBoundary(node, style, writer);
+    if (options.asSelected && tagName === "TR") {
+      writer.startRow();
+    }
+    writeBoundary(node, style, writer, options);
+    if (aside && writer.getText().length === aside.length) {
+      writer.endCell(aside, false);
+    }
+    if (cell) {
+      writer.endCell(cell, !!node.nextElementSibling);
+    }
+  }
+
+  function hasSlice(node, slices) {
+    return slices.has(node) || Array.from(node.childNodes || []).some(function (child) { return hasSlice(child, slices); });
   }
 
   // KaTeX draws a formula as glyphs; only the TeX source it keeps beside them holds the meaning.
@@ -522,7 +597,10 @@ function createContentExtraction(context, targeting) {
     }
     const start = getEnclosingFormula(range.startContainer);
     const end = getEnclosingFormula(range.endContainer);
-    if (!start && !end && !range.cloneContents().querySelector('.katex annotation[encoding="application/x-tex"]')) {
+    const root = targeting.getElementNode(range.commonAncestorContainer);
+    if (!start && !end && !Array.from(root ? root.querySelectorAll(".katex") : []).some(function (formula) {
+      return range.intersectsNode(formula) && getTexSource(formula);
+    })) {
       return null;
     }
     const whole = range.cloneRange();
@@ -536,9 +614,8 @@ function createContentExtraction(context, targeting) {
   }
 
   function getEnclosingFormula(node) {
-    const element = targeting.getElementNode(node);
-    const formula = element && element.closest(".katex");
-    return formula && getTexSource(formula) ? formula.closest(".katex-display") || formula : null;
+    const formula = getClosestMatchingElement(targeting.getElementNode(node), ".katex");
+    return formula && getTexSource(formula) ? getClosestMatchingElement(formula, ".katex-display") || formula : null;
   }
 
   function getRangeLines(range) {
@@ -554,7 +631,7 @@ function createContentExtraction(context, targeting) {
         });
       }
     }
-    return finishLines(collectVisibleLines(root, { slices: slices }));
+    return cleanText(collectVisibleLines(root, { slices: slices, asSelected: true })).trim();
   }
 
   function getComposedChildren(node) {
@@ -613,6 +690,10 @@ function createContentExtraction(context, targeting) {
     });
     // Keep the indentation of the first line.
     return cleanText(lines).replace(/^(\r?\n)+|\s+$/g, "");
+  }
+
+  function isCodeExtra(element) {
+    return element.matches(CODE_EXTRAS_SELECTOR) && !!element.closest("pre");
   }
 
   function isUnselectable(element) {
@@ -768,6 +849,9 @@ function createContentExtraction(context, targeting) {
         clone.appendChild(inertDocument.importNode(child, false));
       } else if (targeting.isElementShown(child, getStyle(child))) {
         clone.appendChild(cloneVisible(child, inertDocument));
+      } else if (/^T[DH]$/.test(child.nodeName) && getStyle(child).display !== "none") {
+        // An invisible cell still takes up its column.
+        clone.appendChild(inertDocument.importNode(child, false));
       }
     });
     return clone;
@@ -870,6 +954,8 @@ function createContentExtraction(context, targeting) {
     getText,
     resolveExtractionContext,
     getClosestSemanticElement,
+    getEnclosingFormula,
+    isCodeExtra,
     getAccessibleActionLabel,
     getAccessibleElementLabel,
     getClosestMatchingElement,

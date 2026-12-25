@@ -430,6 +430,168 @@ test("a selection that touches a KaTeX formula is copied with its TeX source", a
   await page.close();
 });
 
+test("a KaTeX formula is copied as TeX from under its root sign, in a link and without a drawing", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  for (const [selector, expected] of [
+    ["#radical", "$\\sqrt{y}$"],
+    ["#theorem", "[Theorem\\_1 $\\frac{a_1}{b}$](https://example.com/theorem)"],
+    ["#mathml-only", "$z+w$"],
+  ]) {
+    await clearClipboard(page);
+    await altClick(page.locator(selector));
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+
+  // The page holds the glyphs, not the TeX, so no link can point at it.
+  await page.locator("#mathml-only").dblclick({ modifiers: ["Alt"] });
+  await page.waitForTimeout(700);
+  expect(await readClipboard(page)).toBe("$z+w$");
+  await page.close();
+});
+
+test("a selection with a formula keeps its cells, blank lines and visible text", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#mixed")); });
+  await altClick(page.locator("#mixed pre"));
+  await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); })
+    .toBe("Given $n$\n\na\t\tc\n\t$k$\tf\none\n\n\ntwo\n\nSeen");
+  await page.close();
+});
+
+test("a selection with a formula handles empty cells, unselectable wrappers and unpaired brackets", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  function formula(tex) {
+    return '<span class="katex"><math><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">'
+      + tex + "</annotation></semantics></math></span>";
+  }
+  const first = "<p>" + formula("n") + "</p>";
+  for (const [html, expected] of [
+    [first + "<table><tr><td>a</td><td></td></tr></table>after", "$n$\n\na\nafter"],
+    [first + '<table><tr><td>a</td><td style="visibility: hidden">b</td></tr></table><div>after</div>', "$n$\n\na\nafter"],
+    [first + '<table><tr><td>a</td><td style="visibility: hidden">b</td><td>c</td></tr></table>', "$n$\n\na\t\tc"],
+    [first + '<table><tr><td>a</td><td style="user-select: none">b</td><td>c</td></tr></table>', "$n$\n\na\t\tc"],
+    [first + '<table style="white-space: pre-wrap">\n <tr>\n <td>a</td>\n <td>b</td>\n </tr>\n <tr><td>c</td></tr>\n</table>', "$n$\n\na\tb\nc"],
+    [first + "<table><tr><td>a</td><td>b</td></tr><tr><td><p></p><br></td><td>c</td></tr></table>", "$n$\n\na\tb\n\tc"],
+    [first + '<table><tr><td>a</td><td style="visibility: hidden">b<i style="visibility: visible">V</i></td><td>c</td></tr></table>', "$n$\n\na\tV\tc"],
+    [first + 'See this<span style="user-select: none; display: inline-block">[1]</span>, and<span style="user-select: none">x<br>y</span>', "$n$\n\nSee this, and"],
+    ["<p>Let " + formula("n") + '<span style="position: absolute; visibility: hidden">tip</span>, then <span style="position: absolute; user-select: none">tip</span>go.</p>', "Let $n$, then go."],
+    ['<div style="user-select: none">no <p style="user-select: text">yes ' + formula("n") + "</p></div>", "yes $n$"],
+  ]) {
+    await page.evaluate(function (value) {
+      const box = document.createElement("div");
+      box.innerHTML = value;
+      document.body.replaceChildren(box);
+      getSelection().selectAllChildren(box);
+    }, html);
+    await clearClipboard(page);
+    await altClick(page.locator("mi").first());
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: html }).toBe(expected);
+  }
+
+  await page.evaluate(function (value) {
+    getSelection().removeAllRanges();
+    document.body.innerHTML = value;
+  }, '<a href="https://example.com/x">' + formula("]0,1[") + "</a>");
+  await altClick(page.locator("mi"));
+  await expect.poll(async function () { return readClipboard(page); }).toBe("[$\\]0,1\\[$](https://example.com/x)");
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
+  await page.close();
+});
+
+test("cells stay apart when a table is copied with the text around it", async function () {
+  const { page } = await openPage("fixtures/scope-preview.html");
+  for (const [html, expected] of [
+    ['<div style="white-space: pre-wrap"><p>Prices.</p><table>\n<tr>\n<td>Name</td>\n<td>Price</td>\n</tr>\n<tr>\n<td>Tea</td>\n<td>10</td>\n</tr>\n</table></div>',
+      "Prices.\n\nName Price\nTea 10"],
+    ['<div><p>Prices.</p><table><tr style="display: block">\n<td style="display: inline">Tea:</td>\n<td style="display: inline">10</td>\n</tr></table></div>',
+      "Prices.\n\nTea: 10"],
+  ]) {
+    await page.evaluate(function (value) { document.body.innerHTML = value; }, html);
+    await clearClipboard(page);
+    const box = await page.locator("p").boundingBox();
+    await page.keyboard.down("Alt");
+    await page.mouse.move(box.x + 10, box.y + box.height / 2);
+    for (let step = 0; step < 3; step += 1) {
+      await page.mouse.wheel(0, -100);
+    }
+    await page.mouse.click(box.x + 10, box.y + box.height / 2);
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: html }).toBe(expected);
+    await page.mouse.move(1, 1);
+  }
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
+  await page.close();
+});
+
+test("the wheel widens a formula without a drawing to its sentence and paragraph", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  await page.evaluate(function () {
+    const paragraph = document.querySelector("#mathml-only").closest("p");
+    paragraph.prepend("Before it. The sum ");
+    paragraph.append(" is known.");
+  });
+  const box = await page.locator("#mathml-only").boundingBox();
+  for (const [steps, expected] of [[1, "The sum $z+w$ is known."], [2, "Before it. The sum $z+w$ is known."]]) {
+    await clearClipboard(page);
+    await page.keyboard.down("Alt");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let step = 0; step < steps; step += 1) {
+      await page.mouse.wheel(0, -100);
+    }
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return readClipboard(page); }).toBe(expected);
+    await page.mouse.move(1, 1);
+  }
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
+  await page.close();
+});
+
+test("the HTML of a table keeps a blank cell for an invisible one", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  await altClick(page.locator("#blank-cell td").first());
+  await expect.poll(async function () { return readClipboard(page); }).toBe("a\t\tc");
+  expect((await readClipboardHtml(page)).replace(/\s/g, "")).toContain("<td>a</td><td></td><td>c</td>");
+  await page.close();
+});
+
+test("holding the modifier over a large selection of formulas stays quick and runs no page code", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  await page.evaluate(function () {
+    window.constructed = 0;
+    customElements.define("count-me", class extends HTMLElement { constructor() { super(); window.constructed += 1; } });
+    const sentence = document.querySelector("#sentence").outerHTML;
+    const box = document.createElement("div");
+    box.innerHTML = "<count-me>x</count-me>" + sentence.repeat(3000);
+    document.body.replaceChildren(box);
+    getSelection().selectAllChildren(box);
+    window.constructed = 0;
+  });
+  const longest = page.evaluate(function () {
+    return new Promise(function (resolve) {
+      let longestTask = 0;
+      new PerformanceObserver(function (list) {
+        list.getEntries().forEach(function (entry) { longestTask = Math.max(longestTask, entry.duration); });
+      }).observe({ type: "longtask" });
+      window.finishMeasuring = function () { setTimeout(function () { resolve(longestTask); }, 300); };
+    });
+  });
+  await page.keyboard.down("Alt");
+  for (let step = 0; step < 4; step += 1) {
+    await page.mouse.move(120 + step * 10, 120);
+    await page.waitForTimeout(50);
+  }
+  await page.keyboard.up("Alt");
+  await page.evaluate(function () { window.finishMeasuring(); });
+  // Quadratic work took over three seconds here; reading each formula once takes a few hundred milliseconds.
+  expect(await longest).toBeLessThan(1500);
+  expect(await page.evaluate(function () { return window.constructed; })).toBe(0);
+  await page.close();
+});
+
 test("rich clipboard content matches the outlined text", async function () {
   const { page } = await openPage("fixtures/text-fidelity.html");
   await page.locator("#partial").scrollIntoViewIfNeeded();
@@ -1443,6 +1605,18 @@ test("copies a focused icon-only action through the shortcut path", async functi
   await expect.poll(async function () {
     return readClipboard(page);
   }).toBe("bcd");
+  await page.close();
+});
+
+test("one copied list item leaves out the line numbers and buttons of its code", async function () {
+  const { page } = await openPage("fixtures/scope-preview.html");
+  await page.locator("#code-item").scrollIntoViewIfNeeded();
+  await page.keyboard.down("Alt");
+  await page.locator("#code-item").hover({ position: { x: 10, y: 8 } });
+  await page.mouse.wheel(0, 100);
+  await page.locator("#code-item").click({ position: { x: 10, y: 8 } });
+  await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }).toMatch(/^Run this\n+npm ci$/);
+  await page.keyboard.up("Alt");
   await page.close();
 });
 

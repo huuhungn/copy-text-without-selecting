@@ -73,8 +73,9 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
       return false;
     }
     // A text target is one run of text inside a block; other targets may span blocks (cells, items, paragraphs).
+    // The page draws a formula as glyphs, so its TeX source cannot be found there.
     const blocks = precisionTarget.kind == "text"
-      ? [extraction.getText(precisionTarget)]
+      ? [extraction.getText(precisionTarget)].filter(function () { return !extraction.getEnclosingFormula(precisionTarget.node); })
       : getVisibleTextBlocks(precisionTarget.node).map(function (block) { return block.text; });
     const pageUrl = context.state.settings.cleanLinkTracking === false
       ? window.location.href
