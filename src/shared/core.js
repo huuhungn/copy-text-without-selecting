@@ -746,7 +746,8 @@ var DEFAULT_SETTINGS = {
             snippet: getTextSnippet(entry.snippet || normalizedText),
             createdAt: Number(entry.createdAt || Date.now()),
             source: String(entry.source || "click"),
-            url: String(entry.url || ""),
+            // Only the page matters here; the query and the fragment can hold reset or sign-in tokens.
+            url: String(entry.url || "").replace(/[?#].*$/s, ""),
             hostname: normalizeDomain(entry.hostname || getHostnameFromUrl(entry.url || "")),
             mode: String(entry.mode || "copy"),
             format: normalizeSmartFormat(entry.format || detectSmartFormat(normalizedText)),

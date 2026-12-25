@@ -551,6 +551,46 @@ test("password and one-time-code values are copied but never stored in the histo
   await page.close();
 });
 
+test("events dispatched by the page do not copy, and its copy-password button is not recorded", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html?reset_token=abc#access_token=def");
+  await clearHistory();
+  await clearClipboard(page);
+  await page.evaluate(function () {
+    const target = document.querySelector("#disabled-button");
+    for (const type of ["pointerdown", "pointerup", "mousedown", "click", "dblclick"]) {
+      const Type = type.startsWith("pointer") ? PointerEvent : MouseEvent;
+      for (const element of [target, document.querySelector("h1, p, label")]) {
+        element.dispatchEvent(new Type(type, { altKey: true, bubbles: true, cancelable: true, composed: true, detail: 1 }));
+      }
+    }
+    getSelection().selectAllChildren(document.body);
+    document.dispatchEvent(new Event("copy", { bubbles: true }));
+    getSelection().removeAllRanges();
+
+    document.querySelector("#password").value = "hunter2";
+    const button = document.createElement("button");
+    button.id = "copy-password";
+    button.textContent = "Copy password";
+    button.onclick = function () {
+      const field = document.createElement("textarea");
+      field.value = document.querySelector("#password").value;
+      document.body.append(field);
+      field.select();
+      document.execCommand("copy");
+      field.remove();
+    };
+    document.body.prepend(button);
+  });
+  expect(await readClipboard(page)).toBe("");
+
+  await page.locator("#copy-password").click();
+  await expect.poll(async function () { return readClipboard(page); }).toBe("hunter2");
+  await page.locator("#disabled-field").click({ modifiers: ["Alt"], force: true });
+  await expect.poll(readHistoryTexts).toEqual(["ID-99"]);
+  expect((await readHistoryEntries())[0].url).toBe(`${baseUrl}/fixtures/frames-and-dialogs.html`);
+  await page.close();
+});
+
 test("copies disabled controls and the label of a checkbox", async function () {
   const { page } = await openPage("fixtures/frames-and-dialogs.html");
   for (const [selector, expected] of [["#disabled-button", "Pay now"], ["#disabled-field", "ID-99"], ["#checkbox", "Accept terms"]]) {

@@ -153,3 +153,13 @@ test("collect mode toggle goes to the top frame of the active tab only", async f
     global.chrome = originalChrome;
   }
 });
+
+test("the shortcut on an excluded site is counted, but not in an Incognito window", async function () {
+  for (const [incognito, expected] of [[false, 1], [true, 0]]) {
+    let saved = 0;
+    const utils = createShortcutUtils({ excluded: true, activeTab: { id: 7, url: "https://example.com/", incognito: incognito } });
+    const result = await triggerShortcutCopy(utils, async function () { saved += 1; });
+    assert.equal(result.reason, "excluded-host");
+    assert.equal(saved, expected);
+  }
+});
