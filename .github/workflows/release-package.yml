@@ -8,8 +8,6 @@ on:
 
 permissions:
   contents: read
-  id-token: write
-  attestations: write
 
 concurrency:
   group: release-package-${{ github.ref }}
@@ -17,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build and attest Chrome ZIP
+    name: Build Chrome ZIP
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -89,11 +87,6 @@ jobs:
         working-directory: dist
         run: sha256sum --check SHA256SUMS.txt
 
-      - name: Attest Chrome ZIP
-        uses: actions/attest@v4
-        with:
-          subject-path: dist/${{ env.ARCHIVE_NAME }}
-
       - name: Upload release assets
         uses: actions/upload-artifact@v7
         with:
@@ -103,3 +96,26 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+
+  # Signs in a job of its own, so no npm package ever runs with the signing permissions.
+  attest:
+    name: Attest Chrome ZIP
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@v7
+        with:
+          name: chrome-release-${{ github.ref_name }}
+
+      - name: Verify checksum
+        run: sha256sum --check SHA256SUMS.txt
+
+      - name: Attest Chrome ZIP
+        uses: actions/attest@v4
+        with:
+          subject-path: copy-text-with-alt-click-chrome-${{ github.ref_name }}.zip
