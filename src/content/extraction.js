@@ -566,7 +566,9 @@ function createContentExtraction(context, targeting) {
       writer.endCell(aside, false);
     }
     if (cell) {
-      writer.endCell(cell, !!node.nextElementSibling);
+      // Like the browser, give an unselectable column, such as line numbers, no place of its own.
+      const isDropped = style.userSelect === "none" && writer.getText().length === cell.length;
+      writer.endCell(cell, !isDropped && !!node.nextElementSibling);
     }
   }
 
