@@ -85,3 +85,39 @@ test("extension initialization is serialized", async function () {
     global.chrome = originalChrome;
   }
 });
+
+test("a tab that never finishes loading does not hold back settings changes", { timeout: 2000 }, async function () {
+  const originalChrome = global.chrome;
+  let updates = 0;
+  const injected = [];
+  global.chrome = {
+    runtime: { id: "test-extension" },
+    scripting: {
+      getRegisteredContentScripts: async function () { return [{ id: "content" }]; },
+      updateContentScripts: async function () { updates += 1; },
+    },
+  };
+  const settings = core.mergeSettings();
+  const limits = [];
+  const utils = Object.assign({}, core, {
+    safeStorageGet: async function () { return settings; },
+    safeChromeAsync: async function (work) { return work(); },
+    safeTabsQuery: async function () { return [{ id: 1, url: "https://slow.example/" }, { id: 2, url: "https://ready.example/" }]; },
+    safeExecuteScript: function (details) {
+      injected.push(details.target.tabId);
+      return details.target.tabId === 1 ? new Promise(function () {}) : Promise.resolve([]);
+    },
+  });
+  const trim = async function (limit) { limits.push(limit); };
+
+  try {
+    await initializeExtension(utils, "content", trim);
+    await initializeExtension(utils, "content", trim);
+    assert.equal(updates, 2);
+    assert.equal(limits.length, 2);
+    await new Promise(setImmediate);
+    assert.deepEqual(injected, [1, 2, 1, 2]);
+  } finally {
+    global.chrome = originalChrome;
+  }
+});
