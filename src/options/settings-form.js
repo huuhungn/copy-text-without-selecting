@@ -2,8 +2,13 @@ function createSettingsForm(context) {
   // The bulk box follows the saved list, but text the user has not applied yet stays as typed.
   function setSettings(settings) {
     const box = document.getElementById("excluded_domains_bulk");
-    if (box.value === context.state.settings.excludedDomains.join("\n")) {
+    const previous = context.state.settings.excludedDomains;
+    if (box.value === previous.join("\n")) {
       box.value = settings.excludedDomains.join("\n");
+    } else {
+      // "Apply list" replaces the saved list, so a domain added elsewhere meanwhile must be in the draft too.
+      const added = settings.excludedDomains.filter(function (domain) { return !previous.includes(domain); });
+      box.value = [box.value].concat(added).join("\n");
     }
     context.state.settings = settings;
   }
@@ -20,7 +25,10 @@ function createSettingsForm(context) {
     document.getElementById("clean_link_tracking").checked = settings.cleanLinkTracking;
     document.getElementById("ui_language").value = settings.uiLanguage;
     document.getElementById("copy_history_limit").value = String(settings.copyHistoryLimit);
-    setDurationControls(settings.toastDurationMs);
+    // A refresh must not overwrite a number that is still being typed.
+    if (document.activeElement !== document.getElementById("toast_duration")) {
+      setDurationControls(settings.toastDurationMs);
+    }
     document.getElementById("history_sort").value = context.state.historyFilters.sort;
     document.getElementById("history_group").value = context.state.historyFilters.group;
   }

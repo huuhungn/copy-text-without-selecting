@@ -1412,6 +1412,14 @@ test("the excluded list changes only when the user asks for it", async function 
     await waitForSyncSetting("excludedDomains", ["bank.com", "example.org"]);
     await expect(box).toHaveValue("draft.test");
 
+    // Applying the draft later must not drop a domain that was added while it was open.
+    await optionsPage.locator("#domain_input").fill("added.test");
+    await optionsPage.locator("#domain_input").press("Enter");
+    await waitForSyncSetting("excludedDomains", ["added.test", "bank.com", "example.org"]);
+    await expect(box).toHaveValue("draft.test\nadded.test");
+    await optionsPage.locator("#excluded_domains_list .domain-item", { hasText: "added.test" }).getByRole("button").click();
+    await waitForSyncSetting("excludedDomains", ["bank.com", "example.org"]);
+
     await box.fill("ok.com\nexample.net # work");
     await optionsPage.locator("#apply_bulk_button").click();
     await expect(status).toHaveText("Not saved. Not a valid domain: example.net # work");
