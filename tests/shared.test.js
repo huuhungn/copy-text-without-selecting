@@ -633,3 +633,9 @@ test("a zero history limit drops unpinned entries but never pinned ones", functi
 
   assert.deepEqual(history.map(function (entry) { return entry.id; }), ["pinned"]);
 });
+
+test("history entries keep the page address without its query and fragment", function () {
+  const url = "https://example.com/reset?token=abc\n#access_token=def";
+  assert.equal(utils.normalizeHistoryEntry({ text: "a", url: url }).url, "https://example.com/reset");
+  assert.equal(utils.normalizeHistoryEntry({ text: "a" }).url, "");
+});

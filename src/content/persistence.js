@@ -7,7 +7,15 @@ function createContentPersistence(context) {
     return context.state.settings;
   }
 
+  // With "Allow in Incognito" on, storage is shared with the normal profile.
+  function isIncognito() {
+    return !!(chrome.extension && chrome.extension.inIncognitoContext);
+  }
+
   async function saveHistory(text, result, source, isSelectionBased, metadata) {
+    if (isIncognito()) {
+      return;
+    }
     const address = getPageAddress();
     const entry = {
       text: text,
@@ -69,6 +77,9 @@ function createContentPersistence(context) {
   }
 
   async function saveAnalyticsEvents(events) {
+    if (isIncognito()) {
+      return;
+    }
     try {
       const current = await utils.safeStorageGet("local", { copyAnalytics: utils.DEFAULT_ANALYTICS });
       let nextAnalytics = current.copyAnalytics;

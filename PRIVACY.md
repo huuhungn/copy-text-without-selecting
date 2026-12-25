@@ -6,10 +6,12 @@ telemetry, cloud history, or a desktop companion application.
 
 ## Data handled
 
-- Text copied by the user, source URLs/hostnames, timestamps, and history action
-  metadata are stored in `chrome.storage.local` for copy history. Values of
-  fields recognised as password, one-time-code, or card fields are copied but
-  not stored.
+- Text copied by the user, source page addresses without their query and
+  fragment, hostnames, timestamps, and history action metadata are stored in
+  `chrome.storage.local` for copy history. Values of fields recognised by their
+  type or name as password, one-time-code, card, token, or key fields are copied
+  but not stored. A secret that a page shows as ordinary text is not recognised.
+- Nothing is stored for copies made in an Incognito window.
 - Usage counters shown in the local analytics view are stored in
   `chrome.storage.local`.
 - Preferences and excluded domains are stored in `chrome.storage.sync`. Chrome
