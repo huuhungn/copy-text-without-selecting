@@ -438,11 +438,11 @@ function createContentExtraction(context, targeting) {
     return !!element && /^\s*\p{L}\s*$/u.test(element.textContent);
   }
 
-  function writeBoundary(element, style, writer) {
+  function writeBoundary(element, style, writer, options) {
     const boundary = getTextBoundary(element, style);
     if (boundary === "block") {
       writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
-    } else if (boundary && !isPreformatted(style)) {
+    } else if (boundary && !isPreformatted(style) && !isLeftOut(style, options)) {
       writer.addSpace();
     }
   }
@@ -451,9 +451,14 @@ function createContentExtraction(context, targeting) {
     return !!style && /^(pre|pre-wrap|pre-line|break-spaces)$/.test(style.whiteSpace);
   }
 
+  // The browser leaves such text out of a selection, but its children can be visible or selectable again.
+  function isLeftOut(style, options) {
+    return !!options.asSelected && (style.userSelect === "none" || style.visibility !== "visible");
+  }
+
   function writeTextNode(node, parentStyle, writer, options) {
     let value = String(node.textContent || "");
-    if (options.asSelected && parentStyle.userSelect === "none") {
+    if (isLeftOut(parentStyle, options)) {
       return;
     }
     if (options.slices) {
@@ -462,7 +467,8 @@ function createContentExtraction(context, targeting) {
     }
     value = cleanText(value);
     if (!value.trim() && node.parentNode && /^(TABLE|THEAD|TBODY|TFOOT|TR)$/i.test(node.parentNode.nodeName)) {
-      // The page never shows the source whitespace between rows and cells.
+      // The page never shows the source whitespace between rows and cells, but cells stay apart.
+      writer.addSpace();
       return;
     }
     if (!isPreformatted(parentStyle)) {
@@ -504,27 +510,24 @@ function createContentExtraction(context, targeting) {
     const style = getStyle(node);
     const tagName = node.nodeName.toUpperCase();
     const cell = options.asSelected && /^T[DH]$/.test(tagName) && style.display !== "none" ? writer.startCell() : null;
-    const isShown = options.asSelected
-      ? style.display !== "none" && style.visibility !== "hidden"
-      : targeting.isElementShown(node, style);
+    const isShown = options.asSelected ? style.display !== "none" : targeting.isElementShown(node, style);
     if (!isShown || (options.skip && options.skip(node))) {
-      if (cell) {
-        writer.endCell(cell, !!node.nextElementSibling);
-      }
       return;
     }
 
     const tex = getTexSource(node);
     if (tex) {
       // A sentence takes the whole formula when it holds any of its text.
-      if (!options.slices || (hasSlice(node, options.slices) && !(options.asSelected && style.userSelect === "none"))) {
+      if (!options.slices || (hasSlice(node, options.slices) && !isLeftOut(style, options))) {
         writer.write(tex);
       }
       return;
     }
 
     if (tagName === "BR") {
-      writer.newLine();
+      if (!isLeftOut(style, options)) {
+        writer.newLine();
+      }
       return;
     }
     if (tagName === "IMG" || (tagName === "INPUT" && String(node.type || "").toLowerCase() === "image")) {
@@ -545,7 +548,7 @@ function createContentExtraction(context, targeting) {
     if (options.asSelected && tagName === "TR") {
       writer.startRow();
     }
-    writeBoundary(node, style, writer);
+    writeBoundary(node, style, writer, options);
     const start = writer.mark();
     getComposedChildren(node).forEach(function (child) {
       writeComposedText(child, style, writer, options);
@@ -556,7 +559,7 @@ function createContentExtraction(context, targeting) {
     if (options.asSelected && tagName === "TR") {
       writer.startRow();
     }
-    writeBoundary(node, style, writer);
+    writeBoundary(node, style, writer, options);
     if (cell) {
       writer.endCell(cell, !!node.nextElementSibling);
     }

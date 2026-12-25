@@ -472,6 +472,8 @@ test("a selection with a formula handles empty cells, unselectable wrappers and 
     [first + '<table><tr><td>a</td><td style="user-select: none">b</td><td>c</td></tr></table>', "$n$\n\na\t\tc"],
     [first + '<table style="white-space: pre-wrap">\n <tr>\n <td>a</td>\n <td>b</td>\n </tr>\n <tr><td>c</td></tr>\n</table>', "$n$\n\na\tb\nc"],
     [first + "<table><tr><td>a</td><td>b</td></tr><tr><td><p></p><br></td><td>c</td></tr></table>", "$n$\n\na\tb\n\tc"],
+    [first + '<table><tr><td>a</td><td style="visibility: hidden">b<i style="visibility: visible">V</i></td><td>c</td></tr></table>', "$n$\n\na\tV\tc"],
+    [first + 'See this<span style="user-select: none; display: inline-block">[1]</span>, and<span style="user-select: none">x<br>y</span>', "$n$\n\nSee this, and"],
     ['<div style="user-select: none">no <p style="user-select: text">yes ' + formula("n") + "</p></div>", "yes $n$"],
   ]) {
     await page.evaluate(function (value) {
@@ -491,6 +493,30 @@ test("a selection with a formula handles empty cells, unselectable wrappers and 
   }, '<a href="https://example.com/x">' + formula("]0,1[") + "</a>");
   await altClick(page.locator("mi"));
   await expect.poll(async function () { return readClipboard(page); }).toBe("[$\\]0,1\\[$](https://example.com/x)");
+  await page.close();
+});
+
+test("cells stay apart when a table is copied with the text around it", async function () {
+  const { page } = await openPage("fixtures/scope-preview.html");
+  for (const [html, expected] of [
+    ['<div style="white-space: pre-wrap"><p>Prices.</p><table>\n<tr>\n<td>Name</td>\n<td>Price</td>\n</tr>\n<tr>\n<td>Tea</td>\n<td>10</td>\n</tr>\n</table></div>',
+      "Prices.\n\nName Price\nTea 10"],
+    ['<div><p>Prices.</p><table><tr style="display: block">\n<td style="display: inline">Tea:</td>\n<td style="display: inline">10</td>\n</tr></table></div>',
+      "Prices.\n\nTea: 10"],
+  ]) {
+    await page.evaluate(function (value) { document.body.innerHTML = value; }, html);
+    await clearClipboard(page);
+    const box = await page.locator("p").boundingBox();
+    await page.keyboard.down("Alt");
+    await page.mouse.move(box.x + 10, box.y + box.height / 2);
+    for (let step = 0; step < 3; step += 1) {
+      await page.mouse.wheel(0, -100);
+    }
+    await page.mouse.click(box.x + 10, box.y + box.height / 2);
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: html }).toBe(expected);
+    await page.mouse.move(1, 1);
+  }
   await page.close();
 });
 
