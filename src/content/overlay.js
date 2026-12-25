@@ -195,7 +195,8 @@ function createContentOverlay(context, targeting, extraction) {
   function getOrigin() {
     const host = context.state.overlayState.host;
     const rect = host.getBoundingClientRect();
-    return { left: rect.left, top: rect.top, scale: rect.width / host.offsetWidth || 1 };
+    // offsetWidth is a whole number; at 90% browser zoom the width is not, and the error grows with the scroll distance.
+    return { left: rect.left, top: rect.top, scale: rect.width / parseFloat(window.getComputedStyle(host).width) || 1 };
   }
 
   function placeAt(element, clientX, clientY, origin) {

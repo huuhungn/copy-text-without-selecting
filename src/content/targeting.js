@@ -349,14 +349,19 @@ function createContentTargeting(context, dependencies) {
       }
     }
 
-    const fallbackElement = getDeepElementTarget(sourceElement, clientX, clientY);
-    const semanticElement = extraction().getClosestSemanticElement(fallbackElement);
-    const deepTextTarget = semanticElement ? null : getDeepTextTarget(clientX, clientY, fallbackElement);
+    let fallbackElement = getDeepElementTarget(sourceElement, clientX, clientY);
+    let semanticElement = extraction().getClosestSemanticElement(fallbackElement);
+    let deepTextTarget = semanticElement ? null : getDeepTextTarget(clientX, clientY, fallbackElement);
     // The caret snaps to the nearest text, however far, and the page itself would be copied as a whole.
-    if (Number.isFinite(clientX) && Number.isFinite(clientY)
-      && (fallbackElement === document.body || fallbackElement === document.documentElement)
+    if (Number.isFinite(clientX) && Number.isFinite(clientY) && isPageRoot(fallbackElement)
       && !(deepTextTarget && isPointNearRect(deepTextTarget.rect, clientX, clientY, BLANK_SPACE_TOLERANCE))) {
-      return null;
+      // A shortcut has a focused element to fall back on; a click has only this empty spot.
+      fallbackElement = localContext.ignoreSelectionPointer ? getClosestMeaningfulElement(sourceElement) : null;
+      if (!fallbackElement || isPageRoot(fallbackElement)) {
+        return null;
+      }
+      semanticElement = extraction().getClosestSemanticElement(fallbackElement);
+      deepTextTarget = null;
     }
     const preliminaryTarget = deepTextTarget || createElementTarget(semanticElement || fallbackElement);
     if (!preliminaryTarget) {
@@ -455,6 +460,10 @@ function createContentTargeting(context, dependencies) {
     }
 
     return null;
+  }
+
+  function isPageRoot(element) {
+    return element === document.body || element === document.documentElement;
   }
 
   function isPointNearRect(rect, clientX, clientY, distance) {

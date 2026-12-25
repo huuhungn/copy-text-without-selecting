@@ -5,6 +5,7 @@ function createContentEvents(context) {
   const hoverState = context.state.hoverState;
   const helpers = context.helpers;
   let pressedControl = null;
+  let menuPressStopped = false;
 
   function handleClick(event) {
     if (!context.isExtensionUsable()) {
@@ -81,14 +82,23 @@ function createContentEvents(context) {
   // Many menus open on press, before the click that copies. Only menu buttons are kept quiet, so that
   // dragging with the modifier still works in drawing and map pages.
   function handleMenuPress(event) {
-    if (!context.isExtensionUsable() || context.isCurrentHostExcluded() || !utils.getCopyMode(context.state.settings.metaKey, event)) {
-      return;
+    // Decided once per press: a page that saw the press must also see its release, wherever that happens.
+    if (event.type === "pointerdown") {
+      menuPressStopped = isMenuCopyPress(event);
     }
-    const target = event.composedPath ? event.composedPath()[0] : event.target;
-    const menuButton = target && typeof target.closest === "function" && target.closest("[aria-haspopup]:not([aria-haspopup='false'])");
-    if (menuButton && !helpers.shouldIgnoreElement(target)) {
+    if (menuPressStopped) {
       event.stopImmediatePropagation();
     }
+  }
+
+  function isMenuCopyPress(event) {
+    if (event.button !== 0 || !context.isExtensionUsable() || context.isCurrentHostExcluded() || !utils.getCopyMode(context.state.settings.metaKey, event)) {
+      return false;
+    }
+    const target = event.composedPath ? event.composedPath()[0] : event.target;
+    return !!target && typeof target.closest === "function"
+      && !!target.closest("[aria-haspopup]:not([aria-haspopup='false'])")
+      && !helpers.shouldIgnoreElement(target);
   }
 
   // Alt+Tab never delivers the keyup, so the outline would stay on the page behind.

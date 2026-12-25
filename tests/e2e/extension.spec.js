@@ -1373,7 +1373,7 @@ async function readOverlayBox(page, className) {
 }
 
 test("pressing a focused link, box or field with the copy key leaves the keys to the page", async function () {
-  await updateSyncSettings({ metaKey: "shiftKey" });
+  await updateSyncSettings({ metaKey: "Shift" });
   const page = await openHtml("<div>TOP LEFT TEXT</div><form><input id='field' value='abc'></form><input id='box' type='checkbox'>");
   try {
     await page.evaluate(function () {
@@ -1389,7 +1389,7 @@ test("pressing a focused link, box or field with the copy key leaves the keys to
     expect(await readClipboard(page)).toBe("");
   } finally {
     await page.close();
-    await updateSyncSettings({ metaKey: "altKey" });
+    await updateSyncSettings({ metaKey: "Alt" });
   }
 });
 
@@ -1417,6 +1417,37 @@ test("the outline stays on its text when the page moves, zooms or scales the roo
   }
 });
 
+test("the outline stays on its text far down a page at 90% browser zoom", async function () {
+  const page = await openHtml("<div style='height:9000px'></div><p id='text' style='font-size:60px'>" + "Outlined text ".repeat(40) + "</p><div style='height:3000px'></div>");
+  const setZoom = async function (factor) {
+    await (await getServiceWorker()).evaluate(async function (value) {
+      const tab = (await chrome.tabs.query({})).find(function (item) { return !!item.url && item.url.includes("basic-copy.html"); });
+      await chrome.tabs.setZoom(tab.id, value);
+    }, factor);
+  };
+  try {
+    await setZoom(0.9);
+    await expect.poll(function () { return page.evaluate(function () { return window.devicePixelRatio; }); }).toBeCloseTo(0.9);
+    await page.locator("#text").evaluate(function (node) { node.scrollIntoView({ block: "center" }); });
+    await page.keyboard.down("Alt");
+    const middle = await page.evaluate(function () { return { x: window.innerWidth / 2, y: window.innerHeight / 2 }; });
+    await page.mouse.move(middle.x * 0.9, middle.y * 0.9);
+    const text = await page.locator("#text").evaluate(function (node) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return { x: range.getBoundingClientRect().x, y: range.getBoundingClientRect().y };
+    });
+    await expect.poll(async function () {
+      const box = await readOverlayBox(page, "preview");
+      return !!box && box.visible && Math.abs(box.x + 2 - text.x) < 3 && Math.abs(box.y + 2 - text.y) < 3;
+    }).toBe(true);
+    await page.keyboard.up("Alt");
+  } finally {
+    await setZoom(1);
+    await page.close();
+  }
+});
+
 test("copying a menu button does not open its menu, and other elements still get the press", async function () {
   const page = await openHtml("<button id='menu' aria-haspopup='menu'>Sort by date</button><div id='shape'>Shape</div>");
   try {
@@ -1429,9 +1460,16 @@ test("copying a menu button does not open its menu, and other elements still get
     await altClick(page.locator("#menu"));
     await expect.poll(function () { return readClipboard(page); }).toBe("Sort by date");
     expect(await page.evaluate(function () { return window.presses; })).toEqual([]);
-    await altClick(page.locator("#shape"));
+    // A drag that ends over the menu button must still end for the page.
+    await page.keyboard.down("Alt");
+    await page.locator("#shape").hover();
+    await page.mouse.down();
+    await page.locator("#menu").hover();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    expect(await page.evaluate(function () { return window.presses.splice(0); })).toEqual(["shape pointerdown", "shape mousedown", "menu pointerup", "menu mouseup"]);
     await page.locator("#menu").click();
-    expect(await page.evaluate(function () { return window.presses.length; })).toBe(8);
+    expect(await page.evaluate(function () { return window.presses.length; })).toBe(4);
   } finally {
     await page.close();
   }
@@ -1446,6 +1484,19 @@ test("moving into a frame removes the outline of the outer page", async function
     await page.locator("iframe").hover();
     await expect.poll(async function () { return ((await readOverlayBox(page, "preview")) || {}).visible; }).toBe(false);
     await page.keyboard.up("Alt");
+  } finally {
+    await page.close();
+  }
+});
+
+test("the shortcut copies the focused button while the pointer rests on the empty page", async function () {
+  const page = await openHtml("<button id='go'>Focused button</button><p>Other text</p>");
+  try {
+    await clearClipboard(page);
+    await page.mouse.move(900, 500);
+    await page.locator("#go").focus();
+    await pressShortcut("/fixtures/basic-copy.html");
+    await expect.poll(function () { return readClipboard(page); }).toBe("Focused button");
   } finally {
     await page.close();
   }
