@@ -1,7 +1,16 @@
 function createSettingsForm(context) {
+  // The bulk box follows the saved list, but text the user has not applied yet stays as typed.
+  function setSettings(settings) {
+    const box = document.getElementById("excluded_domains_bulk");
+    if (box.value === context.state.settings.excludedDomains.join("\n")) {
+      box.value = settings.excludedDomains.join("\n");
+    }
+    context.state.settings = settings;
+  }
+
   async function restoreOptions() {
     const settings = context.utils.mergeSettings(await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS));
-    context.state.settings = settings;
+    setSettings(settings);
 
     document.getElementById("meta_key").value = settings.metaKey;
     document.getElementById("link_copy_format").value = settings.linkCopyFormat;
@@ -11,9 +20,7 @@ function createSettingsForm(context) {
     document.getElementById("clean_link_tracking").checked = settings.cleanLinkTracking;
     document.getElementById("ui_language").value = settings.uiLanguage;
     document.getElementById("copy_history_limit").value = String(settings.copyHistoryLimit);
-    document.getElementById("toast_duration").value = String(settings.toastDurationMs);
-    document.getElementById("toast_duration_range").value = String(settings.toastDurationMs);
-    document.getElementById("excluded_domains_bulk").value = settings.excludedDomains.join("\n");
+    setDurationControls(settings.toastDurationMs);
     document.getElementById("history_sort").value = context.state.historyFilters.sort;
     document.getElementById("history_group").value = context.state.historyFilters.group;
   }
@@ -29,6 +36,10 @@ function createSettingsForm(context) {
       // A blank or invalid field keeps the stored limit; saving it would reset the limit and trim history.
       limitField.value = String(context.utils.mergeSettings(stored).copyHistoryLimit);
     }
+    const durationField = document.getElementById("toast_duration");
+    if (!durationField.value.trim()) {
+      durationField.value = String(context.utils.mergeSettings(stored).toastDurationMs);
+    }
     const settings = context.utils.mergeSettings(Object.assign({}, stored, {
       metaKey: document.getElementById("meta_key").value,
       linkCopyFormat: document.getElementById("link_copy_format").value,
@@ -36,22 +47,28 @@ function createSettingsForm(context) {
       avoidEditable: document.getElementById("avoid_editable").checked,
       keyboardShortcutEnabled: document.getElementById("keyboard_shortcut_enabled").checked,
       cleanLinkTracking: document.getElementById("clean_link_tracking").checked,
-      toastDurationMs: document.getElementById("toast_duration").value,
+      toastDurationMs: durationField.value,
       uiLanguage: document.getElementById("ui_language").value,
       copyHistoryLimit: document.getElementById("copy_history_limit").value,
-      excludedDomains: document.getElementById("excluded_domains_bulk").value,
     }));
 
-    context.state.settings = settings;
+    setDurationControls(settings.toastDurationMs);
+    setSettings(settings);
     await context.utils.safeStorageSet("sync", settings);
     context.ui.showStatus(context.ui.t("save_status_saved", "Saved"));
     await context.domains.renderExcludedDomains();
   }
 
-  function syncDurationControls(event) {
-    const value = context.utils.normalizeToastDuration(event.target.value);
+  function setDurationControls(value) {
     document.getElementById("toast_duration").value = String(value);
     document.getElementById("toast_duration_range").value = String(value);
+  }
+
+  // While a number is being typed only the slider follows it; correcting the field itself would change the next digits.
+  function syncDurationControls(event) {
+    const value = context.utils.normalizeToastDuration(event.target.value);
+    const otherId = event.target.id === "toast_duration" ? "toast_duration_range" : "toast_duration";
+    document.getElementById(otherId).value = String(value);
   }
 
   async function handleLanguageChange() {
@@ -62,6 +79,7 @@ function createSettingsForm(context) {
   }
 
   return {
+    setSettings,
     restoreOptions,
     saveOptions,
     syncDurationControls,

@@ -134,6 +134,7 @@ function createOptionsHistoryView(context) {
     if (context.state.bulkSelectionMode) {
       const selector = document.createElement("input");
       selector.type = "checkbox";
+      selector.setAttribute("aria-label", item.snippet || item.text);
       selector.checked = context.state.selectedHistoryIds.has(item.id);
       selector.addEventListener("change", function () {
         if (selector.checked) {
@@ -445,7 +446,12 @@ function createOptionsHistoryView(context) {
   }
 
   function updateBulkToolbar() {
-    const hasSelection = context.state.selectedHistoryIds.size > 0;
+    const selectedCount = context.state.selectedHistoryIds.size;
+    const hasSelection = selectedCount > 0;
+    // The count also covers selected items that the current search hides.
+    const countText = hasSelection ? " (" + selectedCount + ")" : "";
+    document.getElementById("history_bulk_delete_button").textContent = context.ui.t("history_bulk_delete_button", "Delete selected") + countText;
+    document.getElementById("history_bulk_copy_button").textContent = context.ui.t("history_bulk_copy_button", "Copy selected") + countText;
     document.getElementById("history_bulk_toggle_button").hidden = context.state.bulkSelectionMode;
     document.getElementById("history_bulk_cancel_button").hidden = !context.state.bulkSelectionMode;
     document.getElementById("history_bulk_delete_button").hidden = !context.state.bulkSelectionMode;
@@ -466,11 +472,11 @@ function createOptionsHistoryView(context) {
     }
 
     if (context.state.historyFilters.group == "date") {
-      const today = new Date().toISOString().slice(0, 10);
-      const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-      if (group.key == today) return "Today";
-      if (group.key == yesterday) return "Yesterday";
-      return "Earlier";
+      const day = new Date();
+      if (group.key == context.utils.getLocalDateKey(day)) return context.ui.t("history_group_today", "Today");
+      day.setDate(day.getDate() - 1);
+      if (group.key == context.utils.getLocalDateKey(day)) return context.ui.t("history_group_yesterday", "Yesterday");
+      return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(group.entries[0].createdAt));
     }
 
     return group.label;

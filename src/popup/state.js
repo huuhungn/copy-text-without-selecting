@@ -5,7 +5,10 @@ function createPopupState(context) {
     context.elements.metaKey.value = settings.metaKey;
     context.elements.previewEnabled.checked = settings.previewEnabled;
     context.elements.avoidEditable.checked = settings.avoidEditable;
-    context.elements.toastDuration.value = String(settings.toastDurationMs);
+    // This also runs after each save, and must not overwrite a number that is still being typed.
+    if (document.activeElement !== context.elements.toastDuration) {
+      context.elements.toastDuration.value = String(settings.toastDurationMs);
+    }
     if (context.elements.copyHistoryLimit) {
       context.elements.copyHistoryLimit.value = String(settings.copyHistoryLimit);
     }
@@ -61,7 +64,7 @@ function createPopupState(context) {
     if (listed !== context.elements.unlockCopy.checked) {
       // Turning it off also removes a parent domain entry, otherwise the switch could never turn off on a subdomain.
       currentSettings.unlockCopyDomains = listed
-        ? currentSettings.unlockCopyDomains.filter(function (domain) { return !context.utils.isExcludedHost(host, [domain]); })
+        ? context.utils.removeCoveringDomains(currentSettings.unlockCopyDomains, host)
         : context.utils.toggleDomain(currentSettings.unlockCopyDomains, host);
       await context.utils.safeStorageSet("sync", currentSettings);
       context.setSettings(currentSettings);
@@ -81,14 +84,20 @@ function createPopupState(context) {
       limitField.value = String(context.getSettings().copyHistoryLimit);
     }
 
+    const durationField = context.elements.toastDuration;
+    if (!durationField.value.trim()) {
+      durationField.value = String(context.getSettings().toastDurationMs);
+    }
+
     const settings = context.utils.mergeSettings(Object.assign({}, context.getSettings(), {
       metaKey: context.elements.metaKey.value,
       previewEnabled: context.elements.previewEnabled.checked,
       avoidEditable: context.elements.avoidEditable.checked,
-      toastDurationMs: context.elements.toastDuration.value,
+      toastDurationMs: durationField.value,
       copyHistoryLimit: context.elements.copyHistoryLimit ? context.elements.copyHistoryLimit.value : context.getSettings().copyHistoryLimit,
     }));
 
+    durationField.value = String(settings.toastDurationMs);
     context.setSettings(settings);
     await context.utils.safeStorageSet("sync", settings);
     context.ui.showStatus(context.ui.t("save_status_saved", "Saved"));
@@ -100,7 +109,11 @@ function createPopupState(context) {
     }
 
     const currentSettings = context.utils.mergeSettings(await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS));
-    currentSettings.excludedDomains = context.utils.toggleDomain(currentSettings.excludedDomains, context.currentHostname);
+    const host = context.currentHostname;
+    // A parent domain entry covers this site too, so allowing the site removes that entry as well.
+    currentSettings.excludedDomains = context.utils.isExcludedHost(host, currentSettings.excludedDomains)
+      ? context.utils.removeCoveringDomains(currentSettings.excludedDomains, host)
+      : context.utils.toggleDomain(currentSettings.excludedDomains, host);
 
     await context.utils.safeStorageSet("sync", currentSettings);
     await refreshSiteState();

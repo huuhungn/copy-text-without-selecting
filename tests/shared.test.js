@@ -17,7 +17,8 @@ test("normalizeDomain strips protocol, paths, and leading dots", function () {
   assert.equal(utils.normalizeDomain("https://*.example.com/path"), "example.com");
   assert.equal(utils.normalizeDomain("sub.example.com/path?q=1"), "sub.example.com");
   assert.equal(utils.normalizeDomain("bad host"), "");
-  assert.equal(utils.normalizeDomain("foo_.example.com"), "");
+  assert.equal(utils.normalizeDomain("my_app.example.com"), "my_app.example.com");
+  assert.equal(utils.normalizeDomain("foo-.example.com"), "");
 });
 
 test("normalizeExcludedDomains deduplicates and normalizes values", function () {
@@ -385,6 +386,25 @@ test("groupHistoryEntries groups by source", function () {
   const groups = utils.groupHistoryEntries(entries, "source");
   assert.equal(groups.length, 2);
   assert.equal(groups[0].entries.length, 1);
+});
+
+test("groupHistoryEntries groups by the user's own day, not the UTC day", function () {
+  const at = function (day, hour) { return new Date(2026, 0, day, hour, 30).getTime(); };
+  const entries = [[9, 23], [9, 0], [8, 23]].map(function (time, index) {
+    return { id: String(index), text: "Text " + index, createdAt: at(time[0], time[1]), source: "click", mode: "copy" };
+  });
+
+  const groups = utils.groupHistoryEntries(entries, "date");
+  assert.deepEqual(groups.map(function (group) { return [group.key, group.entries.length]; }), [["2026-01-09", 2], ["2026-01-08", 1]]);
+});
+
+test("removeCoveringDomains drops the site and its parent domains only", function () {
+  assert.deepEqual(utils.removeCoveringDomains(["example.com", "docs.example.com", "other.org"], "docs.example.com"), ["other.org"]);
+  assert.deepEqual(utils.removeCoveringDomains(["mail.example.com", "other.org"], "docs.example.com"), ["mail.example.com", "other.org"]);
+});
+
+test("a domain list may use lines or commas", function () {
+  assert.deepEqual(utils.normalizeExcludedDomains("bank.com, mail.example.org\r\nok.com"), ["bank.com", "mail.example.org", "ok.com"]);
 });
 
 test("sanitizeText removes zero-width spaces and BOM", function () {

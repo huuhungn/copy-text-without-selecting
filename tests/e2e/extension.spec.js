@@ -1349,6 +1349,96 @@ test("options page lists unlocked sites and removes one", async function () {
   }
 });
 
+test("a feedback duration can be typed digit by digit", async function () {
+  for (const [page, field] of [["popup.html", "#popup_toast_duration"], ["options.html#feedback", "#toast_duration"]]) {
+    await updateSyncSettings({ toastDurationMs: 900 });
+    const settingsPage = await openExtensionPage(page);
+    try {
+      if (page === "popup.html") {
+        await settingsPage.locator("details").evaluateAll(function (nodes) { nodes.forEach(function (node) { node.open = true; }); });
+      }
+      await settingsPage.locator(field).fill("");
+      await settingsPage.locator(field).pressSequentially("2500", { delay: 80 });
+      await expect(settingsPage.locator(field)).toHaveValue("2500");
+      await settingsPage.locator(field).press("Tab");
+      await waitForSyncSetting("toastDurationMs", 2500);
+      await settingsPage.locator(field).fill("99999");
+      await settingsPage.locator(field).press("Tab");
+      await expect(settingsPage.locator(field)).toHaveValue("8000");
+    } finally {
+      await settingsPage.close();
+      await updateSyncSettings({ toastDurationMs: 900 });
+    }
+  }
+});
+
+test("popup allows a site that a parent domain excludes", async function () {
+  await updateSyncSettings({ excludedDomains: ["example.com", "other.org"] });
+  const popup = await openExtensionPage("popup.html");
+  try {
+    // The popup asks for the active tab; here that is the popup itself, so the site is faked.
+    await popup.addInitScript(function () {
+      chrome.tabs.query = async function () { return [{ url: "https://docs.example.com/page" }]; };
+    });
+    await popup.reload();
+    await expect(popup.locator("#current_site_status")).toHaveText("Excluded");
+    await popup.locator("#toggle_site").click();
+    await expect(popup.locator("#current_site_status")).toHaveText("Active");
+    await waitForSyncSetting("excludedDomains", ["other.org"]);
+    await popup.locator("#toggle_site").click();
+    await waitForSyncSetting("excludedDomains", ["docs.example.com", "other.org"]);
+  } finally {
+    await popup.close();
+    await updateSyncSettings({ excludedDomains: [] });
+  }
+});
+
+test("the excluded list changes only when the user asks for it", async function () {
+  await updateSyncSettings({ excludedDomains: ["bank.com", "example.org"] });
+  const optionsPage = await openExtensionPage("options.html#sites");
+  const box = optionsPage.locator("#excluded_domains_bulk");
+  const status = optionsPage.locator("#save_status");
+  try {
+    await expect(box).toHaveValue("bank.com\nexample.org");
+    await optionsPage.locator("#domain_input").fill("https://bank.com/login");
+    await optionsPage.locator("#add_domain_button").click();
+    await expect(status).toHaveText("Saved");
+    await waitForSyncSetting("excludedDomains", ["bank.com", "example.org"]);
+
+    // A draft in the box is neither saved nor lost when another setting changes.
+    await box.fill("draft.test");
+    await optionsPage.locator("#clean_link_tracking").evaluate(function (node) { node.click(); });
+    await waitForSyncSetting("cleanLinkTracking", false);
+    await waitForSyncSetting("excludedDomains", ["bank.com", "example.org"]);
+    await expect(box).toHaveValue("draft.test");
+
+    await box.fill("ok.com\nexample.net # work");
+    await optionsPage.locator("#apply_bulk_button").click();
+    await expect(status).toHaveText("Not saved. Not a valid domain: example.net # work");
+    await waitForSyncSetting("excludedDomains", ["bank.com", "example.org"]);
+
+    await box.fill(Array.from({ length: 500 }, function (_, index) { return "long-domain-" + index + ".example.com"; }).join("\n"));
+    await optionsPage.locator("#apply_bulk_button").click();
+    await expect(status).toContainText("Could not save");
+    await waitForSyncSetting("excludedDomains", ["bank.com", "example.org"]);
+
+    await box.fill("ok.com, my_app.example.com");
+    await optionsPage.locator("#apply_bulk_button").click();
+    await waitForSyncSetting("excludedDomains", ["ok.com", "my_app.example.com"]);
+    await expect(box).toHaveValue("ok.com\nmy_app.example.com");
+    // Chrome takes the underscore in a match pattern, so the script really stays off that host.
+    await expect.poll(async function () {
+      const worker = await getServiceWorker();
+      return worker.evaluate(async function () {
+        return (await chrome.scripting.getRegisteredContentScripts())[0].excludeMatches;
+      });
+    }).toContain("*://my_app.example.com/*");
+  } finally {
+    await optionsPage.close();
+    await updateSyncSettings({ excludedDomains: [], cleanLinkTracking: true });
+  }
+});
+
 test("unlocking a site lets the page be selected, right-clicked and copied", async function () {
   const { page } = await openPage("fixtures/locked-copy.html");
   const host = new URL(baseUrl).hostname;

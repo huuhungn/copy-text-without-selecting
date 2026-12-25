@@ -34,7 +34,9 @@ function createHistoryChip(label, extraClass) {
 
 function createPopupUi(context) {
   function t(key, fallback) {
-    return context.utils.translate(context.getSettings(), key, chrome.i18n.getMessage(key) || fallback, chrome.i18n.getUILanguage());
+    // chrome.i18n follows the browser, so it would undo a manual switch to English.
+    const text = context.getSettings().uiLanguage === "en" ? fallback : chrome.i18n.getMessage(key) || fallback;
+    return context.utils.translate(context.getSettings(), key, text, chrome.i18n.getUILanguage());
   }
 
   function setText(id, fallback) {

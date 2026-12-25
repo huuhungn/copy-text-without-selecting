@@ -40,6 +40,12 @@
     return false;
   }
 
+  function reportSaveError(message, error) {
+    if (!reportOptionsError(message, error)) {
+      context.ui.showStatus(context.ui.t("save_status_failed", "Could not save. A very long domain list can exceed Chrome's sync limit."), 6000);
+    }
+  }
+
   const context = {
     utils,
     state,
@@ -88,27 +94,27 @@
 
     document.getElementById("meta_key").addEventListener("change", function () {
       context.settingsForm.saveOptions().catch(function (error) {
-        reportOptionsError("Saving options failed.", error);
+        reportSaveError("Saving options failed.", error);
       });
     });
     document.getElementById("link_copy_format").addEventListener("change", function () {
       context.settingsForm.saveOptions().catch(function (error) {
-        reportOptionsError("Saving options failed.", error);
+        reportSaveError("Saving options failed.", error);
       });
     });
     document.getElementById("preview_enabled").addEventListener("change", function () {
       context.settingsForm.saveOptions().catch(function (error) {
-        reportOptionsError("Saving options failed.", error);
+        reportSaveError("Saving options failed.", error);
       });
     });
     document.getElementById("avoid_editable").addEventListener("change", function () {
       context.settingsForm.saveOptions().catch(function (error) {
-        reportOptionsError("Saving options failed.", error);
+        reportSaveError("Saving options failed.", error);
       });
     });
     document.getElementById("clean_link_tracking").addEventListener("change", function () {
       context.settingsForm.saveOptions().catch(function (error) {
-        reportOptionsError("Saving options failed.", error);
+        reportSaveError("Saving options failed.", error);
       });
     });
     document.getElementById("backup_export_button").addEventListener("click", function () {
@@ -131,7 +137,7 @@
     });
     document.getElementById("keyboard_shortcut_enabled").addEventListener("change", function () {
       context.settingsForm.saveOptions().catch(function (error) {
-        reportOptionsError("Saving options failed.", error);
+        reportSaveError("Saving options failed.", error);
       });
     });
     document.getElementById("ui_language").addEventListener("change", function () {
@@ -141,7 +147,7 @@
     });
     document.getElementById("copy_history_limit").addEventListener("change", function () {
       context.settingsForm.saveOptions().catch(function (error) {
-        reportOptionsError("Saving options failed.", error);
+        reportSaveError("Saving options failed.", error);
       });
     });
 
@@ -149,31 +155,31 @@
     document.getElementById("toast_duration_range").addEventListener("input", context.settingsForm.syncDurationControls);
     document.getElementById("toast_duration").addEventListener("change", function () {
       context.settingsForm.saveOptions().catch(function (error) {
-        reportOptionsError("Saving options failed.", error);
+        reportSaveError("Saving options failed.", error);
       });
     });
     document.getElementById("toast_duration_range").addEventListener("change", function () {
       context.settingsForm.saveOptions().catch(function (error) {
-        reportOptionsError("Saving options failed.", error);
+        reportSaveError("Saving options failed.", error);
       });
     });
 
     document.getElementById("add_domain_button").addEventListener("click", function () {
       context.domains.addDomainFromInput().catch(function (error) {
-        reportOptionsError("Adding an excluded domain failed.", error);
+        reportSaveError("Adding an excluded domain failed.", error);
       });
     });
     document.getElementById("domain_input").addEventListener("keydown", function (event) {
       if (event.key == "Enter") {
         event.preventDefault();
         context.domains.addDomainFromInput().catch(function (error) {
-          reportOptionsError("Adding an excluded domain failed.", error);
+          reportSaveError("Adding an excluded domain failed.", error);
         });
       }
     });
     document.getElementById("apply_bulk_button").addEventListener("click", function () {
       context.domains.applyBulkDomains().catch(function (error) {
-        reportOptionsError("Applying excluded domains failed.", error);
+        reportSaveError("Applying excluded domains failed.", error);
       });
     });
 

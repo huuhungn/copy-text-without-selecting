@@ -1,6 +1,8 @@
 function createOptionsUi(context) {
   function t(key, fallback) {
-    return context.utils.translate(context.getSettings(), key, chrome.i18n.getMessage(key) || fallback, chrome.i18n.getUILanguage());
+    // chrome.i18n follows the browser, so it would undo a manual switch to English.
+    const text = context.getSettings().uiLanguage === "en" ? fallback : chrome.i18n.getMessage(key) || fallback;
+    return context.utils.translate(context.getSettings(), key, text, chrome.i18n.getUILanguage());
   }
 
   function setText(id, fallback) {
@@ -118,13 +120,13 @@ function createOptionsUi(context) {
     setText("clear_history_button", "Clear history");
   }
 
-  function showStatus(message) {
+  function showStatus(message, durationMs) {
     const status = document.getElementById("save_status");
     status.textContent = message;
     clearTimeout(showStatus.timerId);
     showStatus.timerId = setTimeout(function () {
       status.textContent = "";
-    }, 1800);
+    }, durationMs || 1800);
   }
 
   return {

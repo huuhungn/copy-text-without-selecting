@@ -16,7 +16,8 @@ telemetry, cloud history, or a desktop companion application.
 - Nothing is stored for copies made in an Incognito window.
 - Usage counters shown in the local analytics view are stored in
   `chrome.storage.local`.
-- Preferences and excluded domains are stored in `chrome.storage.sync`. Chrome
+- Preferences, excluded domains, and unlocked sites are stored in
+  `chrome.storage.sync`. Chrome
   may synchronize this settings data through the user's browser account when
   Chrome Sync is enabled. This synchronization is provided and controlled by
   Chrome, not by this project.
