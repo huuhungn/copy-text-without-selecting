@@ -8,6 +8,7 @@ function createContentTargeting(context, dependencies) {
   const SCOPE_SENTENCE = 1;
   const SCOPE_PARAGRAPH = 2;
   const SCOPE_CONTAINER = 3;
+  const BLANK_SPACE_TOLERANCE = 48;
 
   function settings() {
     return context.state.settings;
@@ -33,8 +34,6 @@ function createContentTargeting(context, dependencies) {
   }
 
   function syncPointerState(event) {
-    hoverState.pointerPageX = event.pageX;
-    hoverState.pointerPageY = event.pageY;
     hoverState.pointerClientX = event.clientX;
     hoverState.pointerClientY = event.clientY;
   }
@@ -353,6 +352,12 @@ function createContentTargeting(context, dependencies) {
     const fallbackElement = getDeepElementTarget(sourceElement, clientX, clientY);
     const semanticElement = extraction().getClosestSemanticElement(fallbackElement);
     const deepTextTarget = semanticElement ? null : getDeepTextTarget(clientX, clientY, fallbackElement);
+    // The caret snaps to the nearest text, however far, and the page itself would be copied as a whole.
+    if (Number.isFinite(clientX) && Number.isFinite(clientY)
+      && (fallbackElement === document.body || fallbackElement === document.documentElement)
+      && !(deepTextTarget && isPointNearRect(deepTextTarget.rect, clientX, clientY, BLANK_SPACE_TOLERANCE))) {
+      return null;
+    }
     const preliminaryTarget = deepTextTarget || createElementTarget(semanticElement || fallbackElement);
     if (!preliminaryTarget) {
       return null;
@@ -450,6 +455,11 @@ function createContentTargeting(context, dependencies) {
     }
 
     return null;
+  }
+
+  function isPointNearRect(rect, clientX, clientY, distance) {
+    return !!rect && clientX >= rect.left - distance && clientX <= rect.right + distance
+      && clientY >= rect.top - distance && clientY <= rect.bottom + distance;
   }
 
   function getDeepTextTarget(clientX, clientY, sourceNode) {

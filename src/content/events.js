@@ -11,6 +11,11 @@ function createContentEvents(context) {
       return;
     }
 
+    // Enter or Space on a focused link or button also sends a click, at (0, 0) and with no click count.
+    if (event.type === "click" && event.detail === 0) {
+      return;
+    }
+
     const copyMode = utils.getCopyMode(context.state.settings.metaKey, event);
     if (!copyMode || context.isCurrentHostExcluded()) {
       if (copyMode && context.isCurrentHostExcluded()) {
@@ -71,6 +76,19 @@ function createContentEvents(context) {
     return event.button === 0 && target && typeof target.closest === "function"
       ? target.closest(":disabled:not(fieldset)")
       : null;
+  }
+
+  // Many menus open on press, before the click that copies. Only menu buttons are kept quiet, so that
+  // dragging with the modifier still works in drawing and map pages.
+  function handleMenuPress(event) {
+    if (!context.isExtensionUsable() || context.isCurrentHostExcluded() || !utils.getCopyMode(context.state.settings.metaKey, event)) {
+      return;
+    }
+    const target = event.composedPath ? event.composedPath()[0] : event.target;
+    const menuButton = target && typeof target.closest === "function" && target.closest("[aria-haspopup]:not([aria-haspopup='false'])");
+    if (menuButton && !helpers.shouldIgnoreElement(target)) {
+      event.stopImmediatePropagation();
+    }
   }
 
   // Alt+Tab never delivers the keyup, so the outline would stay on the page behind.
@@ -180,7 +198,7 @@ function createContentEvents(context) {
 
     if (helpers.shouldShowPreview()) {
       helpers.schedulePreviewUpdate();
-    } else if (!hoverState.previewModifierActive) {
+    } else {
       helpers.hidePreview();
     }
   }
@@ -349,6 +367,7 @@ function createContentEvents(context) {
   return {
     handleClick: fromUserOnly(handleClick),
     handleDisabledControlPress: fromUserOnly(handleDisabledControlPress),
+    handleMenuPress: fromUserOnly(handleMenuPress),
     handleWindowBlur,
     handleDoubleClickGesture: fromUserOnly(handleDoubleClickGesture),
     handleMouseMove: fromUserOnly(handleMouseMove),
