@@ -50,7 +50,11 @@ function createContentTargeting(context, dependencies) {
     }
 
     const caretRange = baseTarget ? null : getCaretRangeAtPoint(clientX, clientY, sourceNode);
-    const textNode = baseTarget && baseTarget.kind === "text" ? baseTarget.node : caretRange && caretRange.startContainer;
+    let textNode = caretRange && caretRange.startContainer;
+    if (baseTarget && baseTarget.kind === "text") {
+      // The target of a formula is its element.
+      textNode = baseTarget.node.nodeType === Node.ELEMENT_NODE ? getVisibleTextNodes(baseTarget.node)[0] : baseTarget.node;
+    }
     const caretOffset = baseTarget && Number.isFinite(baseTarget.caretOffset) ? baseTarget.caretOffset : caretRange && caretRange.startOffset;
     if (!textNode || textNode.nodeType !== Node.TEXT_NODE) {
       return null;
@@ -255,7 +259,7 @@ function createContentTargeting(context, dependencies) {
   }
 
   function findScopeParagraphElement(node) {
-    let element = getElementNode(node);
+    let element = extraction().getEnclosingFormula(node) || getElementNode(node);
     while (element && element !== document.body && element !== document.documentElement) {
       const display = window.getComputedStyle ? window.getComputedStyle(element).display : "";
       if (element.nodeName === "P" || element.nodeName === "LI" || display === "block" || display === "list-item" || display === "flex" || display === "grid") {

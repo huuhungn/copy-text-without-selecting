@@ -458,6 +458,65 @@ test("a selection with a formula keeps its cells, blank lines and visible text",
   await page.close();
 });
 
+test("a selection with a formula handles empty cells, unselectable wrappers and unpaired brackets", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  function formula(tex) {
+    return '<span class="katex"><math><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">'
+      + tex + "</annotation></semantics></math></span>";
+  }
+  const first = "<p>" + formula("n") + "</p>";
+  for (const [html, expected] of [
+    [first + "<table><tr><td>a</td><td></td></tr></table>after", "$n$\n\na\nafter"],
+    [first + '<table><tr><td>a</td><td style="visibility: hidden">b</td></tr></table><div>after</div>', "$n$\n\na\nafter"],
+    [first + '<table><tr><td>a</td><td style="visibility: hidden">b</td><td>c</td></tr></table>', "$n$\n\na\t\tc"],
+    [first + '<table><tr><td>a</td><td style="user-select: none">b</td><td>c</td></tr></table>', "$n$\n\na\t\tc"],
+    [first + '<table style="white-space: pre-wrap">\n <tr>\n <td>a</td>\n <td>b</td>\n </tr>\n <tr><td>c</td></tr>\n</table>', "$n$\n\na\tb\nc"],
+    [first + "<table><tr><td>a</td><td>b</td></tr><tr><td><p></p><br></td><td>c</td></tr></table>", "$n$\n\na\tb\n\tc"],
+    ['<div style="user-select: none">no <p style="user-select: text">yes ' + formula("n") + "</p></div>", "yes $n$"],
+  ]) {
+    await page.evaluate(function (value) {
+      const box = document.createElement("div");
+      box.innerHTML = value;
+      document.body.replaceChildren(box);
+      getSelection().selectAllChildren(box);
+    }, html);
+    await clearClipboard(page);
+    await altClick(page.locator("mi").first());
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: html }).toBe(expected);
+  }
+
+  await page.evaluate(function (value) {
+    getSelection().removeAllRanges();
+    document.body.innerHTML = value;
+  }, '<a href="https://example.com/x">' + formula("]0,1[") + "</a>");
+  await altClick(page.locator("mi"));
+  await expect.poll(async function () { return readClipboard(page); }).toBe("[$\\]0,1\\[$](https://example.com/x)");
+  await page.close();
+});
+
+test("the wheel widens a formula without a drawing to its sentence and paragraph", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  await page.evaluate(function () {
+    const paragraph = document.querySelector("#mathml-only").closest("p");
+    paragraph.prepend("Before it. The sum ");
+    paragraph.append(" is known.");
+  });
+  const box = await page.locator("#mathml-only").boundingBox();
+  for (const [steps, expected] of [[1, "The sum $z+w$ is known."], [2, "Before it. The sum $z+w$ is known."]]) {
+    await clearClipboard(page);
+    await page.keyboard.down("Alt");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let step = 0; step < steps; step += 1) {
+      await page.mouse.wheel(0, -100);
+    }
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return readClipboard(page); }).toBe(expected);
+    await page.mouse.move(1, 1);
+  }
+  await page.close();
+});
+
 test("the HTML of a table keeps a blank cell for an invisible one", async function () {
   const { page } = await openPage("fixtures/formula-selection.html");
   await altClick(page.locator("#blank-cell td").first());

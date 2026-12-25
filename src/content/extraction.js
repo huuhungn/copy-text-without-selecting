@@ -267,12 +267,23 @@ function createContentExtraction(context, targeting) {
       const tex = getTexSource(formula).replace(/\s+/g, " ");
       const index = tex ? rest.indexOf(tex) : -1;
       // An unpaired bracket would end the label early.
-      if (index >= 0 && tex.split("[").length === tex.split("]").length) {
+      if (index >= 0 && hasPairedBrackets(tex)) {
         escaped += escapeMarkdownLabel(rest.slice(0, index)) + tex;
         rest = rest.slice(index + tex.length);
       }
     });
     return escaped + escapeMarkdownLabel(rest);
+  }
+
+  function hasPairedBrackets(value) {
+    let depth = 0;
+    for (const character of value) {
+      depth += character === "[" ? 1 : character === "]" ? -1 : 0;
+      if (depth < 0) {
+        return false;
+      }
+    }
+    return depth === 0;
   }
 
   function escapeMarkdownLabel(value) {
@@ -391,8 +402,14 @@ function createContentExtraction(context, targeting) {
       newLine: function () { breaks += 1; },
       // A block at the start of a table cell stays on the line of the cell.
       startBlock: function (count) { breaks = tabs ? breaks : Math.max(breaks, count); },
+      // Also ends a row, so an empty last cell cannot pull the next text into the table.
       startRow: function () { tabs = 0; breaks = Math.max(breaks, 1); },
-      endCell: function (hadText) { breaks = hadText ? 0 : breaks; tabs += 1; },
+      startCell: function () { return { length: text.length, breaks: breaks, tabs: tabs }; },
+      endCell: function (cell, hasNext) {
+        const isEmpty = text.length === cell.length;
+        breaks = isEmpty ? cell.breaks : 0;
+        tabs = (isEmpty ? cell.tabs : 0) + (hasNext ? 1 : 0);
+      },
       addSpace: function () { space = true; },
       getText: function () { return text; },
     };
@@ -436,11 +453,18 @@ function createContentExtraction(context, targeting) {
 
   function writeTextNode(node, parentStyle, writer, options) {
     let value = String(node.textContent || "");
+    if (options.asSelected && parentStyle.userSelect === "none") {
+      return;
+    }
     if (options.slices) {
       const slice = options.slices.get(node);
       value = slice ? value.slice(slice.startOffset, slice.endOffset) : "";
     }
     value = cleanText(value);
+    if (!value.trim() && node.parentNode && /^(TABLE|THEAD|TBODY|TFOOT|TR)$/i.test(node.parentNode.nodeName)) {
+      // The page never shows the source whitespace between rows and cells.
+      return;
+    }
     if (!isPreformatted(parentStyle)) {
       writer.writeCollapsed(value);
       return;
@@ -478,23 +502,27 @@ function createContentExtraction(context, targeting) {
       return;
     }
     const style = getStyle(node);
+    const tagName = node.nodeName.toUpperCase();
+    const cell = options.asSelected && /^T[DH]$/.test(tagName) && style.display !== "none" ? writer.startCell() : null;
     const isShown = options.asSelected
-      ? style.display !== "none" && style.visibility !== "hidden" && style.userSelect !== "none"
+      ? style.display !== "none" && style.visibility !== "hidden"
       : targeting.isElementShown(node, style);
     if (!isShown || (options.skip && options.skip(node))) {
+      if (cell) {
+        writer.endCell(cell, !!node.nextElementSibling);
+      }
       return;
     }
 
     const tex = getTexSource(node);
     if (tex) {
       // A sentence takes the whole formula when it holds any of its text.
-      if (!options.slices || hasSlice(node, options.slices)) {
+      if (!options.slices || (hasSlice(node, options.slices) && !(options.asSelected && style.userSelect === "none"))) {
         writer.write(tex);
       }
       return;
     }
 
-    const tagName = node.nodeName.toUpperCase();
     if (tagName === "BR") {
       writer.newLine();
       return;
@@ -519,16 +547,18 @@ function createContentExtraction(context, targeting) {
     }
     writeBoundary(node, style, writer);
     const start = writer.mark();
-    const lengthBefore = writer.getText().length;
     getComposedChildren(node).forEach(function (child) {
       writeComposedText(child, style, writer, options);
     });
     if (options.keepEmptyLines && writer.isEmptySince(start) && getTextBoundary(node, style) === "block") {
       writer.newLine();
     }
+    if (options.asSelected && tagName === "TR") {
+      writer.startRow();
+    }
     writeBoundary(node, style, writer);
-    if (options.asSelected && /^T[DH]$/.test(tagName) && node.nextElementSibling) {
-      writer.endCell(writer.getText().length > lengthBefore);
+    if (cell) {
+      writer.endCell(cell, !!node.nextElementSibling);
     }
   }
 
