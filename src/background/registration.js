@@ -31,7 +31,7 @@ async function syncContentScriptRegistration(utils, settings, contentScriptId) {
   const registered = await utils.safeChromeAsync(function () {
     return chrome.scripting.getRegisteredContentScripts({ ids: [contentScriptId] });
   }, []);
-  // Pages that open while Chrome replaces the registration can miss the script, so only replace it for a real change.
+  // Most settings do not affect the registration, so leave it alone unless something differs.
   if (registered && registered.length && isSameDefinition(registered[0], definition)) {
     return;
   }

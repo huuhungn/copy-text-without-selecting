@@ -2586,6 +2586,8 @@ test("saves popup and link format settings with excluded domains roundtrip", asy
   await optionsPage.locator("#add_domain_button").click();
   await expect(optionsPage.locator("#excluded_domains_list")).toContainText(HOST);
   await optionsPage.close();
+  // The next tests copy on this host.
+  await updateSyncSettings({ excludedDomains: [] });
 });
 
 test("typing a history size in the popup never trims history to an intermediate value", async function () {
