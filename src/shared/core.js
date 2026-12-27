@@ -79,6 +79,8 @@ var DEFAULT_SETTINGS = {
         history_filter_source_label: "Nguồn", history_filter_domain_label: "Domain", history_filter_all: "Tất cả",
         history_filter_click: "Click từ extension", history_filter_shortcut: "Phím tắt extension", history_filter_history: "Copy lại từ lịch sử", history_filter_native: "Copy mặc định",
         history_filter_pinned_label: "Chỉ hiện mục ghim",
+        smart_prettyJson: "Định dạng", smart_minifyJson: "Rút gọn", smart_formatSql: "Định dạng SQL", smart_minifySql: "Rút gọn", smart_decodeJwt: "Giải mã JWT (chưa xác minh)",
+        smart_timestampToDate: "Đổi ra ngày", smart_dateToTimestamp: "Đổi ra epoch", smart_base64Decode: "Giải mã b64", history_group_other: "Khác",
         history_group_label: "Nhóm theo", history_group_none: "Không nhóm", history_group_domain: "Domain", history_group_source: "Nguồn", history_group_date: "Ngày",
         history_sort_label: "Sắp xếp", history_sort_newest: "Mới nhất", history_sort_oldest: "Cũ nhất", history_sort_replayed: "Copy lại nhiều nhất", history_sort_pinned: "Ưu tiên ghim",
         history_recency_now: "Vừa xong", history_recency_minutes: "{n} phút trước", history_recency_hours: "{n} giờ trước", history_recency_days: "{n} ngày trước",

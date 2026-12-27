@@ -293,7 +293,7 @@ function createOptionsHistoryView(context) {
       const button = document.createElement("button");
       button.className = "secondary-button smart-action-button";
       button.type = "button";
-      button.textContent = action.label;
+      button.textContent = context.ui.t("smart_" + action.id, action.label);
       button.addEventListener("click", function () {
         replaySmartAction(item, action);
       });
@@ -311,7 +311,7 @@ function createOptionsHistoryView(context) {
 
     try {
       await navigator.clipboard.writeText(output);
-      context.ui.showStatus(action.label + ": " + context.ui.t("toast_copied", "Copied!"));
+      context.ui.showStatus(context.ui.t("smart_" + action.id, action.label) + ": " + context.ui.t("toast_copied", "Copied!"));
       await recordReplayUsage(Object.assign({}, item, {
         text: output,
         snippet: context.utils.getTextSnippet(output),
@@ -459,6 +459,7 @@ function createOptionsHistoryView(context) {
   }
 
   function getGroupLabel(group) {
+    const other = context.ui.t("history_group_other", "Other");
     if (context.state.historyFilters.group == "source") {
       const sourceMap = {
         click: context.ui.t("copy_history_source_click", "Extension click"),
@@ -466,7 +467,7 @@ function createOptionsHistoryView(context) {
         history: context.ui.t("copy_history_source_history", "History replay"),
         native: context.ui.t("copy_history_source_native", "Native copy"),
       };
-      return sourceMap[group.key] || group.label;
+      return sourceMap[group.key] || other;
     }
 
     if (context.state.historyFilters.group == "date") {
@@ -477,7 +478,7 @@ function createOptionsHistoryView(context) {
       return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(group.entries[0].createdAt));
     }
 
-    return group.label;
+    return group.key == "other" ? other : group.label;
   }
 
   return {

@@ -1,6 +1,6 @@
 {
   "name": "Copy text with Alt-Click",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "manifest_version": 3,
   "minimum_chrome_version": "120",
   "description": "Copy text with Alt-Click. Easy and fast copy tool.",
@@ -41,13 +41,13 @@
       "suggested_key": {
         "default": "Alt+Shift+C"
       },
-      "description": "Copy hovered or focused target"
+      "description": "__MSG_command_copy__"
     },
     "toggle-collect-mode": {
       "suggested_key": {
         "default": "Alt+Shift+A"
       },
-      "description": "Toggle collect mode (join several copies into one)"
+      "description": "__MSG_command_collect__"
     }
   },
   "options_ui": {

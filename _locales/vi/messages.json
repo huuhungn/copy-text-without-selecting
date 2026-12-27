@@ -112,5 +112,11 @@
   },
   "copy_format_url": {
     "message": "URL"
+  },
+  "command_copy": {
+    "message": "Copy vùng chọn, phần tử đang focus hoặc phần tử dưới chuột"
+  },
+  "command_collect": {
+    "message": "Bật/tắt chế độ gom (nối nhiều lần copy thành một)"
   }
 }
