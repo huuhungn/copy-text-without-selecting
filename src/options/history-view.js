@@ -323,9 +323,6 @@ function createOptionsHistoryView(context) {
   }
 
   async function recordReplayUsage(item, analyticsType, replayText) {
-    const current = await context.utils.safeStorageGet("local", {
-      copyAnalytics: context.utils.DEFAULT_ANALYTICS,
-    });
     const hostname = item.hostname || context.utils.getHostnameFromUrl(item.url || "");
     const text = replayText || item.text;
     const entry = {
@@ -341,14 +338,8 @@ function createOptionsHistoryView(context) {
       entry,
       limit: context.state.settings.copyHistoryLimit,
     });
-    const nextAnalytics = context.utils.recordAnalyticsEvent(current.copyAnalytics, {
-      type: analyticsType,
-      hostname: hostname,
-      toastKind: "status",
-    });
-
-    await context.utils.safeStorageSet("local", {
-      copyAnalytics: nextAnalytics,
+    await sendHistoryMessage("COPY_TEXT_LOCAL_HISTORY_ANALYTICS", {
+      events: [{ type: analyticsType, hostname: hostname, toastKind: "status" }],
     });
   }
 

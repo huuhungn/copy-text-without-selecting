@@ -190,7 +190,8 @@ function createLocalHistoryController(utils) {
         return { ok: true, payload: { local: { ok: true, added: 0, count: current.length } } };
       }
       const merged = utils.mergeImportedHistory(current, payload.entries.filter(function (entry) {
-        return getSerializedBytes(entry) <= MAX_ENTRY_BYTES;
+        // An entry over the whole budget would push out the rest of the backup and then go itself.
+        return getSerializedBytes(entry) <= MAX_HISTORY_BYTES;
       }), limit);
       const importedIds = new Set(merged.addedIds);
       const history = trimHistoryToStorageBudget(merged.history, function (entry) { return importedIds.has(entry.id); });

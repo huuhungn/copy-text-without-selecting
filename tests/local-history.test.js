@@ -234,11 +234,22 @@ test("an import never removes stored entries, neither for the limit nor for the 
     type: "COPY_TEXT_LOCAL_HISTORY_IMPORT",
     payload: { limit: 20, entries: Array.from({ length: 6 }, function (_, index) {
       return { id: "big" + index, text: index + "y".repeat(1000 * 1024), createdAt: 200 + index, pinned: true };
-    }).concat({ id: "huge", text: "z".repeat(1024 * 1024), createdAt: 300 }) },
+    }) },
   });
   assert.equal(response.payload.local.added, 4);
-  assert.ok(!storage.read().copyHistory.some(function (entry) { return entry.id === "huge"; }));
   assert.equal(getOwn(), 3);
+});
+
+test("an import restores an entry that is larger than a new copy may be", async function () {
+  const storage = createStorage({ copyHistory: [] }, { sync: { copyHistoryLimit: 20 } });
+  const response = await sendRuntimeMessage(createLocalHistoryController(storage.utils), {
+    type: "COPY_TEXT_LOCAL_HISTORY_IMPORT",
+    payload: { limit: 20, entries: [{ id: "small", text: "s", createdAt: 1 }, { id: "big", text: "b".repeat(1536 * 1024), createdAt: 2 },
+      // Larger than the whole history may be: left out alone.
+      { id: "huge", text: "h".repeat(4 * 1024 * 1024), createdAt: 3 }] },
+  });
+  assert.equal(response.payload.local.added, 2);
+  assert.deepEqual(storage.read().copyHistory.map(function (entry) { return entry.id; }), ["big", "small"]);
 });
 
 test("a web page can only add to the history and the counters", async function () {
