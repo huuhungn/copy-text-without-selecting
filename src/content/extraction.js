@@ -2,13 +2,25 @@ function createContentExtraction(context, targeting) {
   const ACTION_SELECTOR = "button, [role='button'], [role='menuitem']";
   const CONTROL_SELECTOR = "input, textarea, select";
   const LINK_SELECTOR = "a[href]";
-  const FORMULA_SELECTOR = ".katex, mjx-container";
+  const FORMULA_SELECTOR = ".katex, mjx-container, math, img[class*='mwe-math']";
+  const TEX_SELECTOR = 'annotation[encoding="application/x-tex"]';
+  // A line of a Monaco or Ace viewer; a wrapped Ace line is a group of them. CodeMirror 5 draws each line as a <pre>.
+  const EDITOR_LINE_SELECTOR = ".monaco-editor .view-line, .ace_line_group, .ace_text-layer > .ace_line";
   const MAX_ACCESSIBLE_LABEL_LENGTH = 500;
   // Line numbers and copy buttons that highlighters put inside a code block.
   const CODE_EXTRAS_SELECTOR = [
     "button", "[role='button']", ".line-numbers:not(pre, code)", ".line-numbers-rows", ".line-number", ".lineno", ".linenos",
     ".linenumber", ".react-syntax-highlighter-line-number", ".hljs-ln-numbers", ".gutter", ".rouge-gutter", ".blob-num",
   ].join(", ");
+  // The combining mark for each accent MathML draws over a letter; a brace adds nothing to the text.
+  const MATH_ACCENTS = {
+    "\u2192": "\u20D7", "^": "\u0302", "\u02C6": "\u0302", "\u00AF": "\u0304", "\u2015": "\u0305", "\u203E": "\u0305",
+    "~": "\u0303", "\u02DC": "\u0303", "\u02D9": "\u0307", "\u00A8": "\u0308", "\u23DE": "",
+  };
+  const MATH_UNDER_ACCENTS = { "\u00AF": "\u0332", "\u2015": "\u0332", "\u203E": "\u0332", "_": "\u0332", "\u23DF": "" };
+  // Private characters that mark where a part of a formula ends, and where a fraction or a name begins or ends.
+  const PART_END = "\uE000";
+  const PART_EDGE = "\uE001";
   const SAFE_HTML_TAGS = new Set([
     "A", "B", "BLOCKQUOTE", "BR", "CODE", "DEL", "EM", "H1", "H2", "H3", "H4", "H5", "H6",
     "I", "LI", "OL", "P", "PRE", "S", "SPAN", "STRONG", "SUB", "SUP", "TABLE", "TBODY", "TD",
@@ -106,7 +118,7 @@ function createContentExtraction(context, targeting) {
     const codeContainer = getClosestCodeContainer(element);
     const table = getClosestMatchingElement(element, "table");
     // Highlighters lay out line numbers with a table around or inside the code block.
-    if (table && !getClosestMatchingElement(codeContainer, "pre")) {
+    if (table && !getClosestMatchingElement(codeContainer, "pre, " + EDITOR_LINE_SELECTOR)) {
       return { kind: "table", table: table };
     }
 
@@ -139,7 +151,7 @@ function createContentExtraction(context, targeting) {
   }
 
   function getClosestCodeContainer(element) {
-    const container = getClosestMatchingElement(element, "pre, code");
+    const container = getClosestMatchingElement(element, "pre, code, " + EDITOR_LINE_SELECTOR);
     const block = getClosestMatchingElement(container, "pre");
     // Some highlighters wrap every line of the block in its own <code>.
     const isSplit = block && block.querySelectorAll("code").length > 1 && Array.from(block.childNodes).every(function (child) {
@@ -274,9 +286,9 @@ function createContentExtraction(context, targeting) {
   function escapeLinkLabel(anchor, label) {
     let rest = label;
     let escaped = "";
-    Array.from(anchor.querySelectorAll ? anchor.querySelectorAll(FORMULA_SELECTOR) : []).forEach(function (formula) {
+    getFormulas(anchor).forEach(function (formula) {
       const tex = getTexSource(formula).replace(/\s+/g, " ");
-      const index = tex ? rest.indexOf(tex) : -1;
+      const index = tex.startsWith("$") ? rest.indexOf(tex) : -1;
       // An unpaired bracket would end the label early.
       if (index >= 0 && hasPairedBrackets(tex)) {
         escaped += escapeMarkdownLabel(rest.slice(0, index)) + tex;
@@ -442,7 +454,7 @@ function createContentExtraction(context, targeting) {
       // An SVG description (lower-case name) is a label of its own.
       return "space";
     }
-    if (!display || /^(inline|contents|ruby|ruby-base)$/.test(display)) {
+    if (!display || /^(inline|contents|ruby|ruby-base|math)$/.test(display)) {
       return "";
     }
     const isFloating = /^(left|right)$/.test(style.float);
@@ -621,28 +633,167 @@ function createContentExtraction(context, targeting) {
   }
 
   // KaTeX and MathJax draw a formula as glyphs or paths; only the TeX source they keep beside it holds the meaning.
+  // MathML that comes without TeX is written out on one line instead.
   function getTexSource(element) {
+    if (element.nodeName.toUpperCase() === "IMG") {
+      // Older wikis draw a formula as an image, with a hidden copy of it in front.
+      const copy = /\bmwe-math/.test(element.className) && element.previousElementSibling;
+      const math = copy && copy.querySelector(":scope > math");
+      return math && math.querySelector(TEX_SELECTOR) ? getTexSource(math) : "";
+    }
+    const isMath = element.nodeName === "math";
     const isMathJax = element.nodeName.toUpperCase() === "MJX-CONTAINER";
-    if (!isMathJax && (!element.classList || !element.classList.contains("katex"))) {
+    if (!isMath && !isMathJax && (!element.classList || !element.classList.contains("katex"))) {
       return "";
     }
-    const annotation = element.querySelector('annotation[encoding="application/x-tex"]');
+    const annotation = element.querySelector(TEX_SELECTOR);
     const tex = annotation ? annotation.textContent.trim() : isMathJax ? getMathJaxSource(element) : "";
     if (!tex) {
-      return "";
+      // MathJax 3 keeps no TeX in the page, only the MathML it keeps for screen readers.
+      const math = isMath ? element : isMathJax && element.querySelector("mjx-assistive-mml > math");
+      return math ? mathToText(math) : "";
     }
     const parent = element.parentElement;
-    const isDisplay = isMathJax
-      ? element.getAttribute("display") === "true"
+    const isDisplay = isMathJax || isMath
+      ? /^(true|block)$/.test(element.getAttribute("display"))
       : parent && parent.classList && parent.classList.contains("katex-display");
     const delimiter = isDisplay ? "$$" : "$";
     return delimiter + tex + delimiter;
   }
 
+  function mathToText(math) {
+    return spaceMath(linearMath(math)).trim();
+  }
+
+  // Turns the marks, and MathML's own invisible operators (U+2061 to U+2064), into the spaces that keep two parts apart:
+  // x^n y and 2 1/2, not x^ny and 21/2.
+  function spaceMath(text) {
+    return text.replace(/([^\uE000\uE001\u2061-\u2064]?)([\uE000\uE001\u2061-\u2064]+)(?=(.?))/gsu, function (match, before, marks, after) {
+      const isSpaced = (marks.includes(PART_END) && /[\p{L}\p{N}]/u.test(after))
+        || (marks.includes(PART_EDGE) && /[\p{L}\p{N}\p{M})\]]/u.test(before) && /[\p{L}\p{N}([\u221A\u222B\u2211\u220F]/u.test(after))
+        // U+2061 stands between a function and what it is applied to.
+        || (marks.includes("\u2061") && /[^\s()\]},;]/.test(after))
+        || (/\p{N}/u.test(before) && /\p{N}/u.test(after));
+      return before + (isSpaced && /[^\s([{]/.test(before) ? " " : "");
+    }).replace(/ {2,}/g, " ");
+  }
+
+  // Elements it does not know give the text of their children.
+  function linearMath(node) {
+    const name = node.localName;
+    if (/^(annotation|annotation-xml|mphantom)$/.test(name)) {
+      return "";
+    }
+    if (name === "mspace") {
+      // A negative space pulls two symbols together, and a wide one parts two formulas.
+      const width = node.getAttribute("width") || "";
+      return /^(-|negative)/.test(width) || parseFloat(width) === 0 ? "" : parseFloat(width) >= 1 ? " " : PART_END;
+    }
+    const children = Array.from(node.children);
+    if (!children.length) {
+      const token = name === "mtext" ? node.textContent : node.textContent.trim();
+      // A name such as sin or mod is a word of its own.
+      return name !== "mtext" && /^\p{L}[\p{L}\s]*\p{L}$/u.test(token) ? PART_EDGE + token + PART_END : token;
+    }
+    const parts = children.map(linearMath);
+    // A part of several characters is bracketed, unless it is a single token or already stands between brackets.
+    const group = function (index) {
+      const part = parts[index] || "";
+      const text = spaceMath(part).trim();
+      const isToken = !text.includes(" ") && children[index] && !unwrapMath(children[index]).children.length;
+      return isToken || isFencedMath(text) || Array.from(text.replace(/\p{M}/gu, "")).length < 2 ? part : "(" + part + ")";
+    };
+    const join = function () {
+      return parts.reduce(function (text, part, index) {
+        // Dividing by a/b is not dividing by a.
+        const isDivisor = /[\u00F7/\u2215][\uE000\uE001\s]*$/.test(text) && unwrapMath(children[index]).localName === "mfrac";
+        return text + (isDivisor ? "(" + part + ")" : part);
+      }, "");
+    };
+    const script = function (text) {
+      return (parts[0].startsWith(PART_EDGE) ? PART_EDGE : "") + text + PART_END;
+    };
+
+    switch (name) {
+      case "mfrac":
+        // A fraction without a line is a binomial coefficient.
+        return parseFloat(node.getAttribute("linethickness")) === 0
+          ? group(0) + " " + group(1)
+          : PART_EDGE + group(0) + "/" + group(1) + PART_END + PART_EDGE;
+      case "msqrt": return "\u221A(" + join() + ")";
+      case "mroot": return "\u221A[" + parts[1] + "](" + parts[0] + ")";
+      case "msub": return script(group(0) + "_" + group(1));
+      // A prime is written without the caret.
+      case "msup": return script(group(0) + (/^[\u2032-\u2034\u2057']+$/.test(parts[1]) ? parts[1] : "^" + group(1)));
+      case "msubsup":
+      case "munderover": return script(group(0) + "_" + group(1) + "^" + group(2));
+      case "munder":
+      case "mover": {
+        const mark = name === "mover" ? MATH_ACCENTS[parts[1]] : MATH_UNDER_ACCENTS[parts[1]];
+        return mark === undefined
+          ? script(group(0) + (name === "mover" ? "^" : "_") + group(1))
+          : Array.from(spaceMath(parts[0]), function (character) { return character + mark; }).join("");
+      }
+      case "mfenced": {
+        const attribute = function (key, fallback) { return node.hasAttribute(key) ? node.getAttribute(key) : fallback; };
+        return attribute("open", "(") + parts.join(attribute("separators", ",").trim().charAt(0)) + attribute("close", ")");
+      }
+      case "mtable": return parts.join(getEquationWidth(node) ? "\n" : "; ");
+      case "mtr": return joinCells(node, parts);
+      // The first cell is the number of the equation.
+      case "mlabeledtr": return joinCells(node, parts.slice(1)) + " " + parts[0];
+      default: return join();
+    }
+  }
+
+  function unwrapMath(node) {
+    return /^(mrow|mstyle|mpadded)$/.test(node.localName) && node.children.length === 1 ? unwrapMath(node.children[0]) : node;
+  }
+
+  // Whether the first bracket is closed by the last character, unlike in (x-1)(x+1).
+  function isFencedMath(text) {
+    const inner = text.slice(1, -1);
+    if (/^([|\u2016]).*\1$/s.test(text)) {
+      return !inner.includes(text[0]);
+    }
+    let depth = 0;
+    return /^[([{\u27E8\u230A\u2308].*[)\]}\u27E9\u230B\u2309]$/s.test(text) && !Array.from(inner).some(function (character) {
+      depth += /[([{\u27E8\u230A\u2308]/.test(character) ? 1 : /[)\]}\u27E9\u230B\u2309]/.test(character) ? -1 : 0;
+      return depth < 0;
+    });
+  }
+
+  // In a table of aligned equations, two or three cells side by side make up one equation.
+  function getEquationWidth(table) {
+    const columns = /^right (center )?left/.exec(table.getAttribute("columnalign") || "");
+    return columns ? columns[1] ? 3 : 2 : 0;
+  }
+
+  function joinCells(row, cells) {
+    const width = getEquationWidth(row.parentElement) || 1;
+    const equations = [];
+    cells.forEach(function (cell, index) {
+      equations[Math.floor(index / width)] = (index % width ? equations[Math.floor(index / width)] + PART_EDGE : "") + cell;
+    });
+    return equations.filter(function (equation) { return width === 1 || spaceMath(equation).trim(); }).join(", ");
+  }
+
+  // The formulas in an element, without the MathML that KaTeX and MathJax keep inside theirs.
+  function getFormulas(root) {
+    return Array.from(root && root.querySelectorAll ? root.querySelectorAll(FORMULA_SELECTOR) : []).filter(function (formula) {
+      return !getClosestMatchingElement(formula.parentElement, FORMULA_SELECTOR);
+    });
+  }
+
   // Wikipedia puts a copy of the formula for screen readers in front of the drawing, out of sight.
   function isFormulaTwin(element) {
     const next = element.nextElementSibling;
-    return !!next && next.nodeName.toUpperCase() === "MJX-CONTAINER" && !!element.querySelector(":scope > math") && !!getTexSource(next);
+    if (next && next.nodeName.toUpperCase() === "IMG") {
+      return !!getTexSource(next);
+    }
+    // Only a drawing with a TeX source replaces that copy; without one the copy is all the text there is.
+    return !!next && next.nodeName.toUpperCase() === "MJX-CONTAINER" && !!element.querySelector(":scope > math")
+      && !!(next.querySelector(TEX_SELECTOR) || getMathJaxSource(next));
   }
 
   // MathJax 4 puts the source on the drawing of the whole formula; Wikipedia keeps it in its own data attribute.
@@ -667,7 +818,7 @@ function createContentExtraction(context, targeting) {
     const start = getEnclosingFormula(range.startContainer);
     const end = getEnclosingFormula(range.endContainer);
     const root = targeting.getElementNode(range.commonAncestorContainer);
-    if (!start && !end && !Array.from(root ? root.querySelectorAll(FORMULA_SELECTOR) : []).some(function (formula) {
+    if (!start && !end && !getFormulas(root).some(function (formula) {
       return range.intersectsNode(formula) && getTexSource(formula);
     })) {
       return null;
@@ -683,7 +834,8 @@ function createContentExtraction(context, targeting) {
   }
 
   function getEnclosingFormula(node) {
-    const formula = getClosestMatchingElement(targeting.getElementNode(node), FORMULA_SELECTOR);
+    const element = targeting.getElementNode(node);
+    const formula = getClosestMatchingElement(element, ".katex, mjx-container") || getClosestMatchingElement(element, "math");
     return formula && getTexSource(formula) ? getClosestMatchingElement(formula, ".katex-display") || formula : null;
   }
 
@@ -746,6 +898,16 @@ function createContentExtraction(context, targeting) {
   }
 
   function extractCodeText(container) {
+    // An editor line holds exactly its code. It is read as it stands: Monaco writes spaces as no-break spaces in a line
+    // that is not preformatted, and Ace splits a wrapped line into rows that must not become lines of their own.
+    if (container.matches && container.matches(EDITOR_LINE_SELECTOR)) {
+      const rows = container.matches(".ace_line_group") ? Array.from(container.children) : [container];
+      return cleanText(rows.map(function (row, index) {
+        // Each continuation row starts with a text node of its own that only indents it.
+        const indent = index && row.firstChild && row.firstChild.nodeType === Node.TEXT_NODE ? row.firstChild.textContent.length : 0;
+        return row.textContent.slice(indent);
+      }).join("")).replace(/\s+$/, "");
+    }
     // Prompts and line numbers are often marked unselectable; that says nothing when all of the code is.
     return readCode(container, isUnselectable) || readCode(container, function () { return false; });
   }
@@ -862,7 +1024,7 @@ function createContentExtraction(context, targeting) {
       }
       if (extractionContext && extractionContext.kind === "code") {
         const code = "<code>" + escapeHtmlText(getText(target)) + "</code>";
-        return getClosestMatchingElement(extractionContext.container, "pre") ? "<pre>" + code + "</pre>" : code;
+        return getClosestMatchingElement(extractionContext.container, "pre, " + EDITOR_LINE_SELECTOR) ? "<pre>" + code + "</pre>" : code;
       }
       if (extractionContext && extractionContext.kind === "link") {
         return getLinkCopyPayload(extractionContext.anchor).html;
@@ -872,14 +1034,12 @@ function createContentExtraction(context, targeting) {
         const fragment = (getFormulaRange(target.range) || target.range).cloneContents();
         const wrapper = document.createElement("div");
         wrapper.appendChild(fragment);
-        Array.from(wrapper.querySelectorAll ? wrapper.querySelectorAll(FORMULA_SELECTOR) : []).forEach(function (formula) {
-          const tex = getTexSource(formula);
+        // The source of an image is in its twin.
+        const formulas = getFormulas(wrapper).map(function (formula) { return [formula, getTexSource(formula)]; });
+        Array.from(wrapper.querySelectorAll ? wrapper.querySelectorAll("*") : []).filter(isFormulaTwin).forEach(function (twin) { twin.remove(); });
+        formulas.forEach(function ([formula, tex]) {
           if (tex) {
-            const previous = formula.previousElementSibling;
-            if (previous && isFormulaTwin(previous)) {
-              previous.remove();
-            }
-            formula.textContent = tex;
+            formula.replaceWith(writeFormula(document.createElement("span"), tex));
           }
         });
         return sanitizeHtml(serializeNodeChildrenToHtml(wrapper));
@@ -914,8 +1074,8 @@ function createContentExtraction(context, targeting) {
     const clone = inertDocument.importNode(element, false);
     const tex = getTexSource(element);
     if (tex) {
-      clone.textContent = tex;
-      return clone;
+      // The sanitizer drops MathML and images.
+      return writeFormula(/^(math|IMG)$/.test(element.nodeName) ? inertDocument.createElement("span") : clone, tex);
     }
     Array.from(element.childNodes).forEach(function (child) {
       if (child.nodeType !== Node.ELEMENT_NODE) {
@@ -930,6 +1090,17 @@ function createContentExtraction(context, targeting) {
       }
     });
     return clone;
+  }
+
+  function writeFormula(holder, source) {
+    holder.textContent = source;
+    if (!source.startsWith("$") && source.includes("\n")) {
+      // Aligned equations stand on lines of their own.
+      holder.replaceChildren(...source.split("\n").flatMap(function (line, index) {
+        return index ? [holder.ownerDocument.createElement("br"), line] : [line];
+      }));
+    }
+    return holder;
   }
 
   function serializeNodeChildrenToHtml(node) {

@@ -16,6 +16,7 @@ function element(nodeName, style, children) {
     style: Object.assign({ display: "block", whiteSpace: "normal" }, style),
     childNodes: childNodes,
     getAttribute: function () { return null; },
+    querySelector: function () { return null; },
     querySelectorAll: function () { return []; },
     cloneNode: function () { return node; },
     get textContent() { return childNodes.map(function (child) { return child.textContent; }).join(""); },
@@ -79,6 +80,104 @@ test("code blocks keep line breaks and indentation", function () {
 test("code blocks drop surrounding blank lines and invisible characters only", function () {
   assert.equal(extractCodeText("pre", "\n  indented\u200B\u00a0line\n\n"), "  indented line");
   assert.equal(extractCodeText("pre", "x = '\u{1F468}\u200D\u{1F469}'"), "x = '\u{1F468}\u200D\u{1F469}'");
+});
+
+test("an editor line is read as it stands, and a wrapped Ace line as one", function () {
+  const read = function (className, children) {
+    const line = element("DIV", {}, children);
+    line.matches = function (selector) { return selector.includes(className); };
+    line.children = children;
+    return withExtraction(function (extraction) { return extraction.extractCodeText(line); });
+  };
+  assert.equal(read(".view-line", [text("\u00a0\u00a0a\u00a0\u00a0b\u00a0")]), "  a  b");
+  const row = function (indent, code) {
+    return Object.assign(element("DIV", {}, [text(indent), text(code)]), { firstChild: text(indent) });
+  };
+  assert.equal(read(".ace_line_group", [row("  ", "const a = "), row("\u00a0\u00a0", "1;")]), "  const a = 1;");
+});
+
+// A MathML element: its local name, then its attributes and its children, a string standing for a token's text.
+function mathml(name, attributes, children) {
+  const isToken = typeof children === "string";
+  const node = element(name, { display: name === "math" ? "math" : "block math" }, isToken ? [text(children)] : children);
+  node.localName = name;
+  node.children = isToken ? [] : children;
+  node.firstElementChild = node.children[0] || null;
+  node.lastElementChild = node.children[node.children.length - 1] || null;
+  node.getAttribute = function (key) { return key in attributes ? attributes[key] : null; };
+  node.hasAttribute = function (key) { return key in attributes; };
+  return node;
+}
+
+test("MathML without TeX is written out on one line", function () {
+  const mi = function (value) { return mathml("mi", {}, value); };
+  const mn = function (value) { return mathml("mn", {}, value); };
+  const mo = function (value) { return mathml("mo", {}, value); };
+  const space = function (width) { return mathml("mspace", { width: width }, ""); };
+  const row = function () { return mathml("mrow", {}, Array.from(arguments)); };
+  const of = function (name) { return mathml(name, {}, Array.from(arguments).slice(1)); };
+  const table = function (attributes, rows) {
+    return mathml("mtable", attributes, rows.map(function (cells) {
+      return mathml("mtr", {}, cells.map(function (cell) { return mathml("mtd", {}, [cell]); }));
+    }));
+  };
+  [
+    [of("mfrac", row(mi("a"), mo("+"), mi("b")), mn("12")), "(a+b)/12"],
+    [mathml("mfrac", { linethickness: "0" }, [mi("n"), mi("k")]), "n k"],
+    [mathml("mfrac", { linethickness: "0pt" }, [mi("n"), row(mi("k"), mo("+"), mn("1"))]), "n (k+1)"],
+    [of("mfrac", mn("1"), row(mo("("), mi("x"), mo(")"), mo("("), mi("y"), mo(")"))), "1/((x)(y))"],
+    [of("mfrac", row(mo("|"), mi("a"), mo("|"), mo("+"), mo("|"), mi("b"), mo("|")), mn("2")), "(|a|+|b|)/2"],
+    [of("mfrac", row(mo("|"), mi("a"), mo("|")), row(mn("12"))), "|a|/12"],
+    [of("msup", mi("x"), row(mo("("), mi("a"), mo(")"), mo("+"), mo("("), mi("b"), mo(")"))), "x^((a)+(b))"],
+    [of("msup", mathml("mfenced", { open: "", close: "" }, [row(mi("a"), mo("+"), mi("b"))]), mn("2")), "(a+b)^2"],
+    [row(of("mrow", of("msup", mi("x"), mi("n"))), mi("y")), "x^n y"],
+    [row(mo("\u222B"), of("msup", mi("x"), mn("2")), space("0.167em"), mi("d"), mi("x")), "\u222Bx^2 dx"],
+    [row(of("mstyle", of("mfrac", mi("a"), mi("b"))), mo("\u2062"), mi("c")), "a/b c"],
+    [row(of("mfrac", mn("1"), row(mi("a"), mi("b"))), mo("("), mi("c"), mo(")")), "1/(ab) (c)"],
+    [row(mn("2"), of("mfrac", mn("1"), mn("2"))), "2 1/2"],
+    [row(mi("a"), mo("\u00F7"), of("mfrac", mi("b"), mi("c"))), "a\u00F7(b/c)"],
+    [row(mo("("), of("mfrac", mi("a"), mi("b")), mo(")"), mo("="), mi("c")), "(a/b)=c"],
+    [row(mi("a"), mi("sin"), mo("\u2061"), mo("("), mi("x"), mo(")")), "a sin(x)"],
+    [row(mi("a"), of("msup", mi("sin"), mn("2")), mo("\u2061"), mi("x")), "a sin^2 x"],
+    [row(mi("a"), mo("mod"), space("0.222em"), mi("b")), "a mod b"],
+    [row(mi("a"), space("2em"), mi("b"), space("-0.167em"), mi("c")), "a bc"],
+    [row(of("msubsup", mi("x"), mi("i"), mn("2")), mi("y")), "x_i^2 y"],
+    [of("msup", row(mo("("), mi("a"), mo(")")), mn("2")), "(a)^2"],
+    [of("msup", row(mi("a"), mo("+"), mi("b")), mn("2")), "(a+b)^2"],
+    [of("msup", mi("f"), mo("\u2032")), "f\u2032"],
+    [row(of("msub", mi("a"), mn("1")), of("msqrt", mi("x")), of("mroot", mi("y"), mn("3"))), "a_1\u221A(x)\u221A[3](y)"],
+    [row(of("mover", mi("x"), mo("\u2192")), of("mover", mi("y"), mo("^")), of("mover", row(mi("A"), mi("B")), mo("\u2015"))), "x\u20D7y\u0302A\u0305B\u0305"],
+    [of("munder", mi("a"), mo("\u2015")), "a\u0332"],
+    [of("munder", mi("a"), mo("~")), "a_~"],
+    [row(of("munderover", mo("\u2211"), row(mi("i"), mo("="), mn("1")), mi("n")), mi("i")), "\u2211_(i=1)^n i"],
+    [row(of("munder", mo("lim"), row(mi("x"), mo("\u2192"), mn("0"))), mi("x")), "lim_(x\u21920) x"],
+    [row(mi("sin"), mo("\u2061"), mi("x"), mo("\u2062"), mi("y")), "sin xy"],
+    [mathml("mfenced", { open: "[" }, [mn("1"), mn("2")]), "[1,2)"],
+    [table({}, [[mn("1"), mn("2")], [mn("3"), mn("4")]]), "1, 2; 3, 4"],
+    [table({ columnalign: "right left" }, [[mi("a"), row(mo("="), mi("b"))], [mi("c"), row(mo("="), mi("d"))]]), "a=b\nc=d"],
+    [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), mi("b")), mi("c"), row(mo("="), mi("d"))]]), "a=b, c=d"],
+    [table({ columnalign: "right left" }, [[mn("1"), mn("2")]]), "1 2"],
+    [table({ columnalign: "right center left" }, [[mi("a"), mo("="), mi("b")], [mi("c"), mo("="), mi("d")]]), "a=b\nc=d"],
+    [of("semantics", row(mi("z")), mathml("annotation", {}, "TeX")), "z"],
+    [of("munknown", mi("p"), mi("q")), "pq"],
+  ].forEach(function ([formula, expected]) {
+    assert.equal(visibleLines(element("P", {}, [mathml("math", {}, [formula])])), expected);
+  });
+});
+
+test("only a drawing with a TeX source replaces the MathML in front of it", function () {
+  const read = function (drawing) {
+    const copy = element("SPAN", { display: "inline" }, [mathml("math", {}, [mathml("mi", {}, "a")])]);
+    copy.querySelector = function () { return copy.childNodes[0]; };
+    const container = element("MJX-CONTAINER", { display: "inline" }, []);
+    container.querySelector = function (selector) {
+      if (selector.startsWith("mjx-assistive-mml")) return mathml("math", {}, [mathml("mi", {}, "b")]);
+      return selector.includes("data-mml-node") ? drawing : null;
+    };
+    return visibleLines(element("P", {}, [copy, text(" "), container]));
+  };
+  assert.equal(read(null), "a b");
+  assert.equal(read({ getAttribute: function (key) { return key === "data-latex" ? "b" : null; } }), "$b$");
 });
 
 test("visible lines break at blocks and line breaks, not at inline markup", function () {
