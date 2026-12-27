@@ -43,6 +43,13 @@ test("a failed build keeps the previous output, a good build replaces it", async
   assert.deepEqual(fs.readdirSync(outputDir), ["previous.js"]);
 
   rename.mock.restore();
+  // A build stopped between the two renames leaves only the .old folder.
+  fs.renameSync(outputDir, `${outputDir}.old`);
+  bundleFails = true;
+  await assert.rejects(buildChrome(outputDir), /bundle failed/);
+  assert.deepEqual(fs.readdirSync(outputDir), ["previous.js"]);
+
+  bundleFails = false;
   const { files } = await buildChrome(outputDir);
   assert.ok(files.includes("menu.js"));
   assert.ok(fs.existsSync(path.join(outputDir, "menu.js")));

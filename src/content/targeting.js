@@ -9,6 +9,7 @@ function createContentTargeting(context, dependencies) {
   const SCOPE_PARAGRAPH = 2;
   const SCOPE_CONTAINER = 3;
   const BLANK_SPACE_TOLERANCE = 48;
+  const TEXT_ENTRY_SELECTOR = "input:not([type='button'], [type='submit'], [type='reset']), textarea, [contenteditable], [role='textbox']";
 
   function settings() {
     return context.state.settings;
@@ -350,8 +351,12 @@ function createContentTargeting(context, dependencies) {
   function resolvePrecisionTarget(sourceNode, options) {
     const localContext = options || {};
     const sourceElement = getElementNode(sourceNode);
-    const clientX = Number.isFinite(localContext.clientX) ? localContext.clientX : hoverState.pointerClientX;
-    const clientY = Number.isFinite(localContext.clientY) ? localContext.clientY : hoverState.pointerClientY;
+    // The shortcut may mean the focused button, link or field; then the place of the mouse says nothing.
+    const isFocusTarget = localContext.ignoreSelectionPointer && sourceElement !== hoverState.hoveredElement && isFocusStop(sourceElement);
+    const pointerClientX = isFocusTarget ? null : hoverState.pointerClientX;
+    const pointerClientY = isFocusTarget ? null : hoverState.pointerClientY;
+    const clientX = Number.isFinite(localContext.clientX) ? localContext.clientX : pointerClientX;
+    const clientY = Number.isFinite(localContext.clientY) ? localContext.clientY : pointerClientY;
 
     if (localContext.preferSelection !== false) {
       const selectionTarget = getSelectionTarget(
@@ -364,7 +369,8 @@ function createContentTargeting(context, dependencies) {
       }
     }
 
-    const requestedScopeLevel = Number.isFinite(localContext.scopeLevel) ? localContext.scopeLevel : hoverState.scopeLevel;
+    const requestedScopeLevel = isFocusTarget ? SCOPE_EXACT
+      : Number.isFinite(localContext.scopeLevel) ? localContext.scopeLevel : hoverState.scopeLevel;
     const scopeClientX = hoverState.scopeAnchorClientX !== null ? hoverState.scopeAnchorClientX : clientX;
     const scopeClientY = hoverState.scopeAnchorClientY !== null ? hoverState.scopeAnchorClientY : clientY;
     if (requestedScopeLevel !== SCOPE_EXACT) {
@@ -878,16 +884,31 @@ function createContentTargeting(context, dependencies) {
         return activeElement;
       }
     }
-    if (ownsFocus && activeElement && activeElement !== document.body && activeElement !== document.documentElement) {
-      return activeElement;
+    const focusedElement = ownsFocus && activeElement && activeElement !== document.body && activeElement !== document.documentElement
+      ? activeElement
+      : null;
+    const isStopFocused = !!focusedElement && isFocusStop(focusedElement);
+    // A mouse click leaves the focus behind on a button; only keyboard focus beats the element under the mouse.
+    // A text field always looks focused by keyboard, so there the mouse decides.
+    if (isStopFocused && focusedElement.matches(":focus-visible:not(" + TEXT_ENTRY_SELECTOR + ")")) {
+      return focusedElement;
     }
 
-    if (hoverState.hoveredElement && hoverState.hoveredElement.isConnected) {
+    if (hoverState.hoveredElement && hoverState.hoveredElement.isConnected && !(isStopFocused && isPageRoot(hoverState.hoveredElement))) {
       return hoverState.hoveredElement;
+    }
+
+    if (isStopFocused || (focusedElement && shouldIgnoreElement(focusedElement))) {
+      return focusedElement;
     }
 
     // Focus is inside this frame element: the shortcut handler defers to the frame it holds.
     return isFrameElement(activeElement) ? activeElement : null;
+  }
+
+  // A script can focus a container such as <main tabindex="-1">; that does not mean "copy all of it".
+  function isFocusStop(element) {
+    return !!element && (element.tabIndex >= 0 || !!extraction().getClosestSemanticElement(element));
   }
 
   function isFrameElement(element) {

@@ -315,6 +315,21 @@ button:focus-visible {
     color: var(--muted);
 }
 
+.version-link {
+    display: inline-block;
+    margin-top: 12px;
+    font-size: 13px;
+    color: var(--muted);
+}
+
+.how-to-list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding-left: 20px;
+    line-height: 1.55;
+}
+
 /* ── Inline layouts ── */
 .inline-field,
 .inline-actions,
@@ -557,6 +572,12 @@ input[type="range"] {
     flex-wrap: wrap;
 }
 
+/* Announces the button inside it without taking part in the layout. */
+.live-slot {
+    display: contents;
+}
+
+#history_limit_confirm[hidden],
 .history-smart-actions[hidden] {
     display: none;
 }

@@ -30,7 +30,7 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
       collect.parts.push(text);
       collect.lastAddedAt = Date.now();
       try {
-        await copy(collect.parts.join("\n\n"), null);
+        await copy(context.utils.joinCopiedTexts(collect.parts), null);
       } catch (error) {
         collect.parts.splice(collect.parts.lastIndexOf(text), 1);
         throw error;
@@ -97,7 +97,7 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
     }
     if (collect) {
       collect.parts.push(link);
-      await copy(collect.parts.join("\n\n"), null);
+      await copy(context.utils.joinCopiedTexts(collect.parts), null);
       notifyCollectChange(collect);
     } else {
       await copy(link, null);

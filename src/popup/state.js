@@ -9,9 +9,7 @@ function createPopupState(context) {
     if (document.activeElement !== context.elements.toastDuration) {
       context.elements.toastDuration.value = String(settings.toastDurationMs);
     }
-    if (context.elements.copyHistoryLimit) {
-      context.elements.copyHistoryLimit.value = String(settings.copyHistoryLimit);
-    }
+    context.historyLimitField.show(settings.copyHistoryLimit);
   }
 
   async function detectCurrentSite() {
@@ -73,15 +71,9 @@ function createPopupState(context) {
     context.ui.showStatus(context.ui.t("save_status_saved", "Saved"));
   }
 
-  async function saveSettings() {
+  async function saveSettings(changes) {
     if (!context.isExtensionUsable()) {
       return;
-    }
-
-    const limitField = context.elements.copyHistoryLimit;
-    if (limitField && !limitField.value.trim()) {
-      // A blank or invalid field keeps the stored limit; saving it would reset the limit and trim history.
-      limitField.value = String(context.getSettings().copyHistoryLimit);
     }
 
     const durationField = context.elements.toastDuration;
@@ -94,8 +86,7 @@ function createPopupState(context) {
       previewEnabled: context.elements.previewEnabled.checked,
       avoidEditable: context.elements.avoidEditable.checked,
       toastDurationMs: durationField.value,
-      copyHistoryLimit: context.elements.copyHistoryLimit ? context.elements.copyHistoryLimit.value : context.getSettings().copyHistoryLimit,
-    }));
+    }, changes));
 
     durationField.value = String(settings.toastDurationMs);
     context.setSettings(settings);

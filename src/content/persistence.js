@@ -34,30 +34,25 @@ function createContentPersistence(context) {
     if (metadata && metadata.copyFormat) {
       entry.copyFormat = metadata.copyFormat;
     }
-    const failure = await saveHistoryThroughBackground(entry);
+    const failure = await sendToBackground("COPY_TEXT_LOCAL_HISTORY_ADD", {
+      entry: entry,
+    });
     if (failure && utils.isExtensionContextValid()) {
       console.warn("Saving copy history through the background service worker failed:", failure);
     }
   }
 
   // Returns "" on success, otherwise the failure reason.
-  async function saveHistoryThroughBackground(entry) {
+  async function sendToBackground(type, payload) {
     if (!utils.isExtensionContextValid() || !chrome.runtime || typeof chrome.runtime.sendMessage !== "function") {
       return "extension-context-unavailable";
     }
 
-    const message = {
-      type: "COPY_TEXT_LOCAL_HISTORY_ADD",
-      payload: {
-        entry: entry,
-        limit: settings().copyHistoryLimit,
-      },
-    };
     let lastError = null;
     // A waking or restarting service worker can drop the first message, so retry once.
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const response = await chrome.runtime.sendMessage(message);
+        const response = await chrome.runtime.sendMessage({ type: type, payload: payload });
         if (response && response.ok) {
           return "";
         }
@@ -80,19 +75,9 @@ function createContentPersistence(context) {
     if (isIncognito()) {
       return;
     }
-    try {
-      const current = await utils.safeStorageGet("local", { copyAnalytics: utils.DEFAULT_ANALYTICS });
-      let nextAnalytics = current.copyAnalytics;
-      (Array.isArray(events) ? events : [events]).forEach(function (event) {
-        nextAnalytics = utils.recordAnalyticsEvent(nextAnalytics, event || {});
-      });
-      await utils.safeStorageSet("local", { copyAnalytics: nextAnalytics });
-    } catch (error) {
-      if (context.handleExtensionContextError(error)) {
-        return;
-      }
-
-      console.warn("Saving copy analytics failed.", error);
+    const failure = await sendToBackground("COPY_TEXT_LOCAL_HISTORY_ANALYTICS", { events: events });
+    if (failure && utils.isExtensionContextValid()) {
+      console.warn("Saving copy analytics failed:", failure);
     }
   }
 

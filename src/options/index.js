@@ -18,7 +18,6 @@
     historyFilters: {
       search: "",
       source: "all",
-      mode: "all",
       hostname: "all",
       sort: "newest",
       group: "none",
@@ -63,6 +62,17 @@
   context.settingsForm = createSettingsForm(context);
   context.history = createOptionsHistoryView(context);
   context.backup = createOptionsBackup(context);
+
+  context.historyLimitField = utils.addHistoryLimitField(
+    document.getElementById("copy_history_limit"),
+    document.getElementById("history_limit_confirm"),
+    {
+      getLimit: function () { return state.settings.copyHistoryLimit; },
+      t: context.ui.t,
+      save: function (limit) { return context.settingsForm.saveOptions({ copyHistoryLimit: limit }); },
+      onError: function (error) { reportSaveError("Saving options failed.", error); },
+    }
+  );
 
   document.addEventListener("DOMContentLoaded", initializeOptions);
 
@@ -145,11 +155,6 @@
         reportOptionsError("Changing options language failed.", error);
       });
     });
-    document.getElementById("copy_history_limit").addEventListener("change", function () {
-      context.settingsForm.saveOptions().catch(function (error) {
-        reportSaveError("Saving options failed.", error);
-      });
-    });
 
     document.getElementById("toast_duration").addEventListener("input", context.settingsForm.syncDurationControls);
     document.getElementById("toast_duration_range").addEventListener("input", context.settingsForm.syncDurationControls);
@@ -191,12 +196,6 @@
     });
     document.getElementById("history_source_filter").addEventListener("change", function (event) {
       state.historyFilters.source = event.target.value;
-      context.history.renderHistoryAndAnalytics().catch(function (error) {
-        reportOptionsError("Refreshing filtered history failed.", error);
-      });
-    });
-    document.getElementById("history_mode_filter").addEventListener("change", function (event) {
-      state.historyFilters.mode = event.target.value;
       context.history.renderHistoryAndAnalytics().catch(function (error) {
         reportOptionsError("Refreshing filtered history failed.", error);
       });
