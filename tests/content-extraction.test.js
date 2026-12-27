@@ -16,6 +16,7 @@ function element(nodeName, style, children) {
     style: Object.assign({ display: "block", whiteSpace: "normal" }, style),
     childNodes: childNodes,
     getAttribute: function () { return null; },
+    querySelector: function () { return null; },
     querySelectorAll: function () { return []; },
     cloneNode: function () { return node; },
     get textContent() { return childNodes.map(function (child) { return child.textContent; }).join(""); },
@@ -112,6 +113,7 @@ test("MathML without TeX is written out on one line", function () {
   const mi = function (value) { return mathml("mi", {}, value); };
   const mn = function (value) { return mathml("mn", {}, value); };
   const mo = function (value) { return mathml("mo", {}, value); };
+  const space = function (width) { return mathml("mspace", { width: width }, ""); };
   const row = function () { return mathml("mrow", {}, Array.from(arguments)); };
   const of = function (name) { return mathml(name, {}, Array.from(arguments).slice(1)); };
   const table = function (attributes, rows) {
@@ -122,6 +124,23 @@ test("MathML without TeX is written out on one line", function () {
   [
     [of("mfrac", row(mi("a"), mo("+"), mi("b")), mn("12")), "(a+b)/12"],
     [mathml("mfrac", { linethickness: "0" }, [mi("n"), mi("k")]), "n k"],
+    [mathml("mfrac", { linethickness: "0pt" }, [mi("n"), row(mi("k"), mo("+"), mn("1"))]), "n (k+1)"],
+    [of("mfrac", mn("1"), row(mo("("), mi("x"), mo(")"), mo("("), mi("y"), mo(")"))), "1/((x)(y))"],
+    [of("mfrac", row(mo("|"), mi("a"), mo("|"), mo("+"), mo("|"), mi("b"), mo("|")), mn("2")), "(|a|+|b|)/2"],
+    [of("mfrac", row(mo("|"), mi("a"), mo("|")), row(mn("12"))), "|a|/12"],
+    [of("msup", mi("x"), row(mo("("), mi("a"), mo(")"), mo("+"), mo("("), mi("b"), mo(")"))), "x^((a)+(b))"],
+    [of("msup", mathml("mfenced", { open: "", close: "" }, [row(mi("a"), mo("+"), mi("b"))]), mn("2")), "(a+b)^2"],
+    [row(of("mrow", of("msup", mi("x"), mi("n"))), mi("y")), "x^n y"],
+    [row(mo("\u222B"), of("msup", mi("x"), mn("2")), space("0.167em"), mi("d"), mi("x")), "\u222Bx^2 dx"],
+    [row(of("mstyle", of("mfrac", mi("a"), mi("b"))), mo("\u2062"), mi("c")), "a/b c"],
+    [row(of("mfrac", mn("1"), row(mi("a"), mi("b"))), mo("("), mi("c"), mo(")")), "1/(ab) (c)"],
+    [row(mn("2"), of("mfrac", mn("1"), mn("2"))), "2 1/2"],
+    [row(mi("a"), mo("\u00F7"), of("mfrac", mi("b"), mi("c"))), "a\u00F7(b/c)"],
+    [row(mo("("), of("mfrac", mi("a"), mi("b")), mo(")"), mo("="), mi("c")), "(a/b)=c"],
+    [row(mi("a"), mi("sin"), mo("\u2061"), mo("("), mi("x"), mo(")")), "a sin(x)"],
+    [row(mi("a"), of("msup", mi("sin"), mn("2")), mo("\u2061"), mi("x")), "a sin^2 x"],
+    [row(mi("a"), mo("mod"), space("0.222em"), mi("b")), "a mod b"],
+    [row(mi("a"), space("2em"), mi("b"), space("-0.167em"), mi("c")), "a bc"],
     [row(of("msubsup", mi("x"), mi("i"), mn("2")), mi("y")), "x_i^2 y"],
     [of("msup", row(mo("("), mi("a"), mo(")")), mn("2")), "(a)^2"],
     [of("msup", row(mi("a"), mo("+"), mi("b")), mn("2")), "(a+b)^2"],
@@ -129,12 +148,15 @@ test("MathML without TeX is written out on one line", function () {
     [row(of("msub", mi("a"), mn("1")), of("msqrt", mi("x")), of("mroot", mi("y"), mn("3"))), "a_1\u221A(x)\u221A[3](y)"],
     [row(of("mover", mi("x"), mo("\u2192")), of("mover", mi("y"), mo("^")), of("mover", row(mi("A"), mi("B")), mo("\u2015"))), "x\u20D7y\u0302A\u0305B\u0305"],
     [of("munder", mi("a"), mo("\u2015")), "a\u0332"],
+    [of("munder", mi("a"), mo("~")), "a_~"],
     [row(of("munderover", mo("\u2211"), row(mi("i"), mo("="), mn("1")), mi("n")), mi("i")), "\u2211_(i=1)^n i"],
     [row(of("munder", mo("lim"), row(mi("x"), mo("\u2192"), mn("0"))), mi("x")), "lim_(x\u21920) x"],
     [row(mi("sin"), mo("\u2061"), mi("x"), mo("\u2062"), mi("y")), "sin xy"],
     [mathml("mfenced", { open: "[" }, [mn("1"), mn("2")]), "[1,2)"],
     [table({}, [[mn("1"), mn("2")], [mn("3"), mn("4")]]), "1, 2; 3, 4"],
     [table({ columnalign: "right left" }, [[mi("a"), row(mo("="), mi("b"))], [mi("c"), row(mo("="), mi("d"))]]), "a=b\nc=d"],
+    [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), mi("b")), mi("c"), row(mo("="), mi("d"))]]), "a=b, c=d"],
+    [table({ columnalign: "right center left" }, [[mi("a"), mo("="), mi("b")], [mi("c"), mo("="), mi("d")]]), "a=b\nc=d"],
     [of("semantics", row(mi("z")), mathml("annotation", {}, "TeX")), "z"],
     [of("munknown", mi("p"), mi("q")), "pq"],
   ].forEach(function ([formula, expected]) {

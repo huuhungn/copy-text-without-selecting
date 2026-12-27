@@ -475,10 +475,17 @@ const BLANK_EDITOR_LINES = [
   "#cm5 .CodeMirror-code > div:nth-child(3) pre",
   "#ace .ace_line_group:nth-child(3)",
   "#monaco .view-line:nth-child(3)",
+  // Below the last line.
+  "#monaco .below",
 ];
 
 test("safe mode copies the line of a read-only CodeMirror 5, Ace or Monaco viewer and skips the editors", async function () {
   const { page } = await openPage("fixtures/code-editors.html");
+  // An old page can lay out its editors with a table.
+  await page.evaluate(function () {
+    const table = document.body.appendChild(document.createElement("table"));
+    document.querySelectorAll(".ace_editor, .monaco-editor").forEach(function (editor) { table.insertRow().insertCell().append(editor); });
+  });
   for (const [selector, expected, offset] of EDITOR_CLICKS) {
     await clearClipboard(page);
     await altClickAt(page, selector, offset);
@@ -562,11 +569,23 @@ test("a MathJax 3 or native MathML formula without TeX is written out on one lin
   async function expectCopy(expected, copy) {
     await clearClipboard(page);
     await copy();
-    await expect.poll(async function () { return readClipboard(page); }).toBe(expected);
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r/g, ""); }).toBe(expected);
   }
   const sentence = "Here E=mc^2 and \u221A(x^2+1) do.";
   await expectCopy("E=mc^2", function () { return altClick(page.locator("#mathjax3-html")); });
   await expectCopy("\u221A(x^2+1)", function () { return altClick(page.locator("#mathjax3-svg")); });
+
+  await expectCopy("(a^2)/2", function () { return altClick(page.locator("#native mfrac")); });
+  expect(await readClipboardHtml(page)).toContain("(a^2)/2");
+  await expectCopy("$\\frac{p}{q}$", function () { return altClick(page.locator("#native-tex mfrac")); });
+  await expectCopy("[Lemma\\_1 a\\_b](https://example.com/lemma)", function () { return altClick(page.locator("#link a")); });
+  await expectCopy("a=b\nc=d", function () { return altClick(page.locator("#aligned mtr").first()); });
+  expect(await readClipboardHtml(page)).toMatch(/a=b<br>c=d/);
+  // The TeX of the hidden copy stands for the image, which rich text keeps.
+  await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#old-wikipedia")); });
+  await expectCopy("Then $u+v$ ends.", function () { return altClick(page.locator("#old-wikipedia")); });
+  expect(await readClipboardHtml(page)).not.toContain("u+v</");
+  await page.evaluate(function () { getSelection().removeAllRanges(); });
 
   // The wheel widens the text under the mouse to its sentence, then to its paragraph.
   for (const [selector, phrase, steps, expected] of [
@@ -592,6 +611,9 @@ test("a MathJax 3 or native MathML formula without TeX is written out on one lin
   await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#mathjax3")); });
   await expectCopy("Both hold. " + sentence, function () { return altClick(page.locator("#mathjax3")); });
   expect(await readClipboardHtml(page)).not.toContain("<math");
+  await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#native")); });
+  await expectCopy("Half of a^2 is (a^2)/2 here.", function () { return altClick(page.locator("#native")); });
+  expect(await readClipboardHtml(page)).toContain("Half of <span>a^2</span> is <span>(a^2)/2</span> here.");
   await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#twin")); });
   await expectCopy("n k", function () { return altClick(page.locator("#twin math").first()); });
   await page.evaluate(function () { getSelection().removeAllRanges(); });

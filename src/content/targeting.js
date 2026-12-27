@@ -385,6 +385,9 @@ function createContentTargeting(context, dependencies) {
     if (editorLine) {
       return { kind: "code", container: editorLine, rect: editorLine.getBoundingClientRect(), node: editorLine };
     }
+    if (editorLine === null) {
+      return null;
+    }
 
     const fallbackElement = getDeepElementTarget(sourceElement, clientX, clientY);
     let semanticElement = extraction().getClosestSemanticElement(fallbackElement);
@@ -534,20 +537,24 @@ function createContentTargeting(context, dependencies) {
 
   // The line of a code editor at the height of the mouse. The element under the mouse is not enough: Ace's text takes no
   // pointer events, Monaco's cursor can cover a line, and a blank line holds no text to stop at.
+  // Null stands for the empty part of an editor, below its last line, and undefined for a point outside its lines.
   function getEditorLine(clientX, clientY) {
     if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
-      return null;
+      return undefined;
     }
     const element = pierceShadowDOM(document.elementFromPoint(clientX, clientY), clientX, clientY);
     if (!element || !extraction().getClosestMatchingElement(element, ".CodeMirror-lines, .CodeMirror-gutters, .ace_content, .ace_gutter, "
       + ".monaco-editor .lines-content, .monaco-editor .margin")) {
-      return null;
+      return undefined;
     }
     const editor = extraction().getClosestMatchingElement(element, ".CodeMirror, .ace_editor, .monaco-editor");
-    return editor && Array.from(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line")).find(function (line) {
+    const line = editor && Array.from(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line")).find(function (line) {
       const rect = line.getBoundingClientRect();
       return clientY >= rect.top && clientY < rect.bottom;
-    }) || null;
+    });
+    // A widget between or below the lines is not empty.
+    return line || (element.matches(".lines-content, .view-lines, .margin, .ace_content, .ace_layer, .ace_gutter, "
+      + ".CodeMirror-lines, .CodeMirror-gutters") ? null : undefined);
   }
 
   function getDeepElementTarget(sourceElement, clientX, clientY) {
