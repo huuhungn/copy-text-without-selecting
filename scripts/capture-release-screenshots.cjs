@@ -182,6 +182,8 @@ async function captureScreenshots(context, extensionId, baseUrl) {
   await popupPage.goto(`chrome-extension://${extensionId}/popup.html`);
   await popupPage.locator("#history_list").waitFor();
   await popupPage.screenshot({
+    // Shows the switches at the end of their transition.
+    animations: "disabled",
     path: path.join(SCREENSHOT_ROOT, "popup.png"),
     fullPage: true,
   });
@@ -191,6 +193,12 @@ async function captureScreenshots(context, extensionId, baseUrl) {
   await optionsPage.setViewportSize({ width: 1440, height: 900 });
   // Skip the tab fade-in so screenshots never catch a half-faded panel.
   await optionsPage.emulateMedia({ reducedMotion: "reduce" });
+  // An extension loaded from the command line gets no keys, so show the ones a normal install has.
+  await optionsPage.addInitScript(function (commands) {
+    chrome.commands.getAll = async function () { return commands; };
+  }, Object.entries(require("../manifest.json").commands).map(function ([name, command]) {
+    return { name: name, shortcut: command.suggested_key.default };
+  }));
   await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
   await optionsPage.locator("#panel_general").waitFor();
   await optionsPage.screenshot({
