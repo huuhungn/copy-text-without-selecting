@@ -112,5 +112,11 @@
   },
   "copy_format_url": {
     "message": "URL"
+  },
+  "command_copy": {
+    "message": "Copy the selection, the focused element, or the element under the mouse"
+  },
+  "command_collect": {
+    "message": "Toggle collect mode (join several copies into one)"
   }
 }

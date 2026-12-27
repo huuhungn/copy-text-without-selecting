@@ -187,7 +187,7 @@ function createPopupHistoryView(context) {
       button.className = "button secondary small smart-action-button";
       button.type = "button";
       button.dataset.focusKey = String(item.id || "") + ":action:" + action.id;
-      button.textContent = action.label;
+      button.textContent = context.ui.t("smart_" + action.id, action.label);
       button.addEventListener("click", function () {
         replaySmartAction(item, action).catch(function (error) {
           context.reportPopupError("Applying smart history action failed.", error);
@@ -207,7 +207,7 @@ function createPopupHistoryView(context) {
 
     try {
       await navigator.clipboard.writeText(output);
-      context.ui.showStatus(context.ui.t("copy_history_recopied", "Copied from history") + ": " + action.label);
+      context.ui.showStatus(context.ui.t("copy_history_recopied", "Copied from history") + ": " + context.ui.t("smart_" + action.id, action.label));
       await recordReplayUsage(Object.assign({}, item, {
         text: output,
         snippet: context.utils.getTextSnippet(output),
