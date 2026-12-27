@@ -2568,6 +2568,18 @@ test("the shortcut copies once when focus or selection and the mouse are in diff
   }
 });
 
+test("a field inside an editor is skipped like the editor", async function () {
+  const page = await openHtml('<div contenteditable="true">Draft <input id="field" value="Inside"></div><p id="after">After</p>');
+  try {
+    await clearHistory();
+    await altClick(page.locator("#field"));
+    await altClick(page.locator("#after"));
+    await expect.poll(readHistoryTexts).toEqual(["After"]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("a text area next to copied text adds nothing to it", async function () {
   const page = await openHtml('<table><tr><td id="label">Private key</td><td><textarea name="private_key">SECRET-VALUE</textarea></td></tr></table>');
   try {
@@ -2801,6 +2813,14 @@ test("the shortcut prefers the element under the mouse over a button that was cl
     await page.keyboard.press("Tab");
     await pressShortcut("/fixtures/basic-copy.html");
     await expect.poll(function () { return readClipboard(page); }).toBe("Reached with Tab");
+
+    // So does a checkbox, which is no text field.
+    await page.evaluate(function () {
+      document.querySelector("details").insertAdjacentHTML("afterend", '<input type="checkbox" aria-label="Accept terms">');
+    });
+    await page.keyboard.press("Tab");
+    await pressShortcut("/fixtures/basic-copy.html");
+    await expect.poll(function () { return readClipboard(page); }).toBe("Accept terms");
 
     // Focus on a container does not copy all of it.
     await page.evaluate(function () {

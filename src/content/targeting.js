@@ -732,12 +732,12 @@ function createContentTargeting(context, dependencies) {
     let element = getElementNode(node);
     let isNewTree = true;
     while (element) {
-      // The check covers every ancestor in the same tree, so repeat it only in a slot's or a shadow host's tree.
+      // The check covers every ancestor in the same tree, except for a form field, which it leaves out itself.
       if (isNewTree && utils.isEditableSurface(element)) {
         return true;
       }
       const parent = extraction().getComposedParentElement(element);
-      isNewTree = !!parent && parent !== element.parentElement;
+      isNewTree = parent !== element.parentElement || /^(INPUT|TEXTAREA|SELECT)$/.test(element.nodeName);
       element = parent;
     }
     return false;
