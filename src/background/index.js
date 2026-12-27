@@ -27,7 +27,13 @@ if (!utils) {
     reportBackgroundError(utils, "Restricting the local storage to extension pages failed.", error);
   });
 
-  utils.addListenerSafely(chrome.runtime.onInstalled, function () {
+  utils.addListenerSafely(chrome.runtime.onInstalled, function (details) {
+    if (details.reason === "install") {
+      // Shows how to use the extension once; updates and Reload do not open it.
+      utils.safeOpenOptionsPage().catch(function (error) {
+        reportBackgroundError(utils, "Opening the options page on install failed.", error);
+      });
+    }
     initializeExtension(utils, CONTENT_SCRIPT_ID, function (limit) {
       return localHistory.trimHistory(limit);
     }).catch(function (error) {

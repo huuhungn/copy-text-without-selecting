@@ -26,8 +26,6 @@ function createOptionsUi(context) {
     setSelectOptionText("history_source_filter", "shortcut", t("history_filter_shortcut", "Shortcut"));
     setSelectOptionText("history_source_filter", "history", t("history_filter_history", "History replay"));
     setSelectOptionText("history_source_filter", "native", t("history_filter_native", "Native copy"));
-    setSelectOptionText("history_mode_filter", "all", t("history_filter_all", "All"));
-    setSelectOptionText("history_mode_filter", "copy", t("history_filter_copy", "Copy"));
     setSelectOptionText("history_domain_filter", "all", t("history_filter_all", "All"));
     setSelectOptionText("history_sort", "newest", t("history_sort_newest", "Newest"));
     setSelectOptionText("history_sort", "oldest", t("history_sort_oldest", "Oldest"));
@@ -44,9 +42,35 @@ function createOptionsUi(context) {
     setSelectOptionText("link_copy_format", "url", t("link_copy_format_url", "URL only"));
   }
 
+  async function renderHowTo() {
+    const commands = await chrome.commands.getAll();
+    const getShortcut = function (name) {
+      const command = commands.find(function (item) { return item.name === name; });
+      return (command && command.shortcut) || t("shortcut_not_set", "The shortcut you set at chrome://extensions/shortcuts");
+    };
+    const settings = context.getSettings();
+    const key = context.utils.formatModifier(settings.metaKey);
+    document.getElementById("how_to_list").replaceChildren(...[
+      t("how_to_click", "{key} + click copies what the outline shows.").replace("{key}", key),
+      settings.previewEnabled && t("how_to_scroll", "Scroll while the outline is visible to take more or less, such as a whole paragraph or a single table cell."),
+      t("how_to_double_click", "{key} + double-click copies a link that opens the page at that text.").replace("{key}", key),
+      settings.keyboardShortcutEnabled && t("how_to_shortcut", "{shortcut} copies the selection, the focused element, or the element under the mouse.").replace("{shortcut}", getShortcut("copy-focused-target")),
+      t("how_to_collect", "{shortcut} turns collect mode on or off: copies are joined together.").replace("{shortcut}", getShortcut("toggle-collect-mode")),
+    ].filter(Boolean).map(function (text) {
+      const item = document.createElement("li");
+      item.textContent = text;
+      return item;
+    }));
+  }
+
   function applyMessages() {
     document.documentElement.lang = context.utils.getLanguage(context.getSettings(), chrome.i18n.getUILanguage()) === "vi" ? "vi" : "en";
     setText("settings_eyebrow", "Settings");
+    setText("how_to_title", "How to use");
+    renderHowTo().catch(function (error) {
+      console.warn("Showing the usage card failed.", error);
+    });
+    document.getElementById("version_link").textContent = t("version_link", "Version {version} · See the latest version").replace("{version}", chrome.runtime.getManifest().version);
     setText("settings_title", "Copy text with Alt-Click");
     setText("settings_intro", "Configure how copy gestures, hover previews, and safe-mode protections behave across websites.");
     setText("tab_general", "General");
@@ -55,7 +79,7 @@ function createOptionsUi(context) {
     setText("tab_language", "Language");
     setText("tab_history", "History");
     setText("general_section_title", "General controls");
-    setText("meta_key_label", "Copy operation");
+    setText("meta_key_label", "Copy modifier");
     setText("meta_key_help", "Hold your copy modifier and click to copy page content quickly.");
     setText("link_copy_format_label", "Link copy format");
     setText("link_copy_format_help", "Choose Markdown, visible text, or the resolved URL when copying a link.");
@@ -71,7 +95,7 @@ function createOptionsUi(context) {
     setText("backup_export_button", "Export backup");
     setText("backup_import_button", "Import backup");
     setText("keyboard_shortcut_enabled_label", "Keyboard shortcut mode");
-    setText("keyboard_shortcut_enabled_help", "Allow the browser shortcut to copy the hovered target or the focused element without clicking.");
+    setText("keyboard_shortcut_enabled_help", "Allow the browser shortcut to copy the selection, the focused element, or the element under the mouse without clicking.");
     setText("keyboard_shortcut_hint", "You can customize the extension shortcut in chrome://extensions/shortcuts.");
     setText("sites_section_title", "Excluded domains");
     setText("unlocked_domains_title", "Unlocked sites");
@@ -106,7 +130,6 @@ function createOptionsUi(context) {
     setText("history_search_label", "Search history");
     document.getElementById("history_search").placeholder = t("history_search_placeholder", "Search copied text or hostname");
     setText("history_filter_source_label", "Source");
-    setText("history_filter_mode_label", "Mode");
     setText("history_filter_domain_label", "Domain");
     setText("history_sort_label", "Sort by");
     setText("history_group_label", "Group by");

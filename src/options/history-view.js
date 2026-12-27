@@ -69,14 +69,18 @@ function createOptionsHistoryView(context) {
     renderHistory(history);
   }
 
+  function groupHistory(history) {
+    const { sort, group } = context.state.historyFilters;
+    return context.utils.groupHistoryEntries(context.utils.sortHistoryEntries(history, sort), group);
+  }
+
   function renderHistory(history) {
     const filteredHistory = context.utils.filterHistoryEntries(history, context.state.historyFilters);
-    const sortedHistory = context.utils.sortHistoryEntries(filteredHistory, context.state.historyFilters.sort);
-    const groupedHistory = context.utils.groupHistoryEntries(sortedHistory, context.state.historyFilters.group);
+    const groupedHistory = groupHistory(filteredHistory);
     const list = document.getElementById("options_history_list");
     list.textContent = "";
 
-    if (!sortedHistory.length) {
+    if (!filteredHistory.length) {
       const empty = document.createElement("div");
       empty.className = "empty-state";
       empty.setAttribute("role", "listitem");
@@ -250,7 +254,7 @@ function createOptionsHistoryView(context) {
     }
 
     if (item.replayCount) {
-      meta.appendChild(createHistoryChip("Replay ×" + item.replayCount, "replay-chip"));
+      meta.appendChild(createHistoryChip(context.ui.t("history_replay_count", "Copied again ×{n}").replace("{n}", item.replayCount), "replay-chip"));
     }
 
     return meta;
@@ -307,7 +311,7 @@ function createOptionsHistoryView(context) {
 
     try {
       await navigator.clipboard.writeText(output);
-      context.ui.showStatus(action.label + " copied");
+      context.ui.showStatus(action.label + ": " + context.ui.t("toast_copied", "Copied!"));
       await recordReplayUsage(Object.assign({}, item, {
         text: output,
         snippet: context.utils.getTextSnippet(output),
@@ -402,10 +406,13 @@ function createOptionsHistoryView(context) {
     }
 
     const history = await loadHistory();
-    const selectedItems = history.filter(function (item) {
-      return item && context.state.selectedHistoryIds.has(item.id);
-    });
-    const combinedText = selectedItems.map(function (item) { return item.text; }).join("\n\n").trim();
+    // In the order shown on the page; selected items that a filter now hides come last.
+    const items = groupHistory(context.utils.filterHistoryEntries(history, context.state.historyFilters)).concat(groupHistory(history))
+      .flatMap(function (group) { return group.entries; });
+    const texts = Array.from(new Map(items.map(function (item) { return [item.id, item]; })).values()).filter(function (item) {
+      return context.state.selectedHistoryIds.has(item.id);
+    }).map(function (item) { return item.text; });
+    const combinedText = context.utils.joinCopiedTexts(texts).trim();
     if (!combinedText) {
       return;
     }

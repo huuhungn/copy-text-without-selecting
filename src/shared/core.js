@@ -50,7 +50,7 @@ var DEFAULT_SETTINGS = {
         settings_intro: "Cấu hình thao tác copy, khung xem trước, chế độ an toàn và lịch sử trên các website.",
         tab_general: "Chung", tab_sites: "Website", tab_feedback: "Phản hồi", tab_language: "Ngôn ngữ", tab_history: "Lịch sử",
         general_section_title: "Điều khiển chung", sites_section_title: "Domain loại trừ",
-        meta_key_label: "Phím thao tác copy", meta_key_help: "Giữ phím copy rồi click để copy nhanh nội dung trên trang.",
+        meta_key_label: "Phím copy", meta_key_help: "Giữ phím copy rồi click để copy nhanh nội dung trên trang.",
         preview_enabled_label: "Xem trước khi rê chuột", preview_enabled_help: "Giữ phím copy để xem trước. Cuộn khi khung đang hiển thị để mở rộng hoặc thu hẹp vùng copy.",
         scope_cell: "Ô", scope_item: "Mục", scope_sentence: "Câu", scope_paragraph: "Đoạn", scope_container: "Vùng chứa",
         target_type_action: "Thao tác", target_type_link: "Liên kết", target_type_table: "Bảng", target_type_code: "Mã", target_type_list: "Danh sách",
@@ -58,8 +58,8 @@ var DEFAULT_SETTINGS = {
         link_copy_format_label: "Định dạng khi copy liên kết", link_copy_format_help: "Chọn Markdown, chỉ nhãn hiển thị hoặc URL đầy đủ khi copy liên kết.",
         link_copy_format_markdown: "Markdown", link_copy_format_text: "Chỉ văn bản", link_copy_format_url: "Chỉ URL",
         copy_format_markdown: "Markdown", copy_format_text: "Văn bản", copy_format_url: "URL",
-        avoid_editable_label: "Bỏ qua vùng có thể chỉnh sửa", avoid_editable_help: "Tránh kích hoạt copy trong editor contenteditable và vùng nhập liệu nâng cao.",
-        keyboard_shortcut_enabled_label: "Chế độ phím tắt", keyboard_shortcut_enabled_help: "Cho phép dùng phím tắt của extension để copy phần tử đang hover hoặc đang focus mà không cần click.",
+        avoid_editable_label: "Bỏ qua vùng soạn thảo", avoid_editable_help: "Tránh kích hoạt copy trong editor contenteditable và vùng nhập liệu nâng cao.",
+        keyboard_shortcut_enabled_label: "Chế độ phím tắt", keyboard_shortcut_enabled_help: "Cho phép dùng phím tắt để copy phần đang bôi đen, phần tử đang focus hoặc phần tử dưới chuột mà không cần click.",
         keyboard_shortcut_hint: "Bạn có thể đổi phím tắt trong chrome://extensions/shortcuts.",
         excluded_domains_add_label: "Thêm domain", excluded_domains_add_placeholder: "vi-du.com", excluded_domains_empty: "Chưa có domain nào bị loại trừ.",
         unlocked_domains_title: "Trang đã mở khoá copy", unlocked_domains_help: "Các trang đang bật mở khoá copy. Bật từ popup khi đang ở trang đó.", unlocked_domains_empty: "Chưa mở khoá trang nào.",
@@ -76,22 +76,29 @@ var DEFAULT_SETTINGS = {
         history_pin_button: "Ghim", history_unpin_button: "Bỏ ghim", history_bulk_select_button: "Chọn nhiều mục", history_bulk_cancel_button: "Hủy chọn",
         history_bulk_delete_button: "Xóa mục đã chọn", history_bulk_copy_button: "Copy mục đã chọn", history_bulk_append_button: "Copy gộp mục đã chọn",
         history_search_label: "Tìm trong lịch sử", history_search_placeholder: "Tìm theo nội dung hoặc hostname",
-        history_filter_source_label: "Nguồn", history_filter_mode_label: "Chế độ", history_filter_domain_label: "Domain", history_filter_all: "Tất cả",
+        history_filter_source_label: "Nguồn", history_filter_domain_label: "Domain", history_filter_all: "Tất cả",
         history_filter_click: "Click từ extension", history_filter_shortcut: "Phím tắt extension", history_filter_history: "Copy lại từ lịch sử", history_filter_native: "Copy mặc định",
-        history_filter_copy: "Copy", history_filter_append: "Copy thông minh", history_filter_append_fallback: "Copy thay thế", history_filter_pinned_label: "Chỉ hiện mục ghim",
+        history_filter_pinned_label: "Chỉ hiện mục ghim",
         history_group_label: "Nhóm theo", history_group_none: "Không nhóm", history_group_domain: "Domain", history_group_source: "Nguồn", history_group_date: "Ngày",
         history_sort_label: "Sắp xếp", history_sort_newest: "Mới nhất", history_sort_oldest: "Cũ nhất", history_sort_replayed: "Copy lại nhiều nhất", history_sort_pinned: "Ưu tiên ghim",
         history_recency_now: "Vừa xong", history_recency_minutes: "{n} phút trước", history_recency_hours: "{n} giờ trước", history_recency_days: "{n} ngày trước",
         history_group_today: "Hôm nay", history_group_yesterday: "Hôm qua",
         save_status_failed: "Chưa lưu được. Danh sách domain quá dài có thể vượt giới hạn đồng bộ của Chrome.", domain_invalid: "Chưa lưu. Domain không hợp lệ: {value}",
         history_bulk_toggle_button: "Chọn nhiều mục", clear_history_button: "Xóa lịch sử", clear_confirm: "Bấm lần nữa để xóa hết", history_limit_confirm: "Lưu và xóa {n} mục cũ nhất", popup_history_onboarding: "Giữ {key} rồi click vào chữ bất kỳ để copy.", history_no_results: "Không có mục lịch sử phù hợp.",
-        analytics_title: "Phân tích nội bộ", analytics_total_actions: "Tổng hành động", analytics_native_actions: "Lượt copy mặc định",
+        analytics_title: "Thống kê trên máy này", analytics_total_actions: "Tổng hành động", analytics_native_actions: "Lượt copy mặc định",
         analytics_selection_actions: "Lượt copy vùng chọn", analytics_shortcut_actions: "Lượt dùng phím tắt", analytics_blocked_actions: "Lượt bị chặn", analytics_toast_events: "Lượt toast hiển thị",
-        analytics_top_domains: "Domain dùng nhiều nhất", analytics_empty_domains: "Chưa có hoạt động domain nào.", analytics_reset_done: "Đã xóa analytics", reset_analytics_button: "Xóa analytics",
+        analytics_top_domains: "Domain dùng nhiều nhất", analytics_empty_domains: "Chưa có hoạt động domain nào.", analytics_reset_done: "Đã xóa analytics", reset_analytics_button: "Xóa thống kê",
+        how_to_title: "Cách dùng", how_to_click: "{key} + click để copy phần nằm trong khung.",
+        how_to_scroll: "Cuộn khi khung đang hiện để lấy nhiều hoặc ít hơn, ví dụ cả đoạn hoặc chỉ một ô bảng.",
+        how_to_double_click: "{key} + click đúp để copy link mở trang ngay tại đoạn chữ đó.",
+        how_to_shortcut: "{shortcut} để copy phần đang bôi đen, phần tử đang focus hoặc phần tử dưới chuột.",
+        how_to_collect: "{shortcut} để bật hoặc tắt chế độ gom: các lần copy được nối lại với nhau.",
+        shortcut_not_set: "Phím tắt đặt tại chrome://extensions/shortcuts", version_link: "Phiên bản {version} · Xem bản mới nhất",
+        history_replay_count: "Copy lại ×{n}", badge_long_text: "{n} nghìn ký tự",
         history_deleted: "Đã xóa mục lịch sử", history_selection_cleared: "Đã bỏ chọn", history_bulk_done: "Đã hoàn thành thao tác hàng loạt",
         popup_title: "Copy text with Alt-Click",
         popup_site_label: "Website hiện tại", popup_modifier_label: "Phím copy", popup_preview_label: "Xem trước khi rê chuột", popup_preview_hint: "Giữ phím copy để xem trước; cuộn để đổi phạm vi.",
-        popup_safe_label: "Bỏ qua editor", popup_safe_hint: "Tránh copy trong contenteditable và rich text editor.", popup_duration_label: "Thời lượng phản hồi",
+        popup_safe_label: "Bỏ qua vùng soạn thảo", popup_safe_hint: "Tránh copy trong contenteditable và rich text editor.", popup_duration_label: "Thời lượng phản hồi",
         popup_site_active: "Đang bật", popup_site_excluded: "Đã loại trừ", popup_site_unsupported: "Không hỗ trợ", popup_site_unknown: "Trang này không thể chạy script",
         popup_toggle_include: "Cho phép website này", popup_toggle_exclude: "Loại trừ website này", popup_history_title: "Lịch sử gần đây", popup_history_empty: "Chưa có mục copy gần đây.",
         clear_history: "Xóa lịch sử", open_options: "Mở cài đặt đầy đủ",
@@ -740,6 +747,15 @@ var DEFAULT_SETTINGS = {
         button.addEventListener("blur", reset);
     }
 
+    function formatModifier(metaKey) {
+        return String(metaKey || "Alt").replace(/([a-z])(?=[A-Z])/g, "$1 + ");
+    }
+
+    // One line per copy pastes as one row per copy in a spreadsheet; longer copies need a blank line between them.
+    function joinCopiedTexts(texts) {
+        return texts.join(texts.some(function (text) { return /[\r\n]/.test(text); }) ? "\n\n" : "\n");
+    }
+
     // A smaller history size deletes entries for good, so it is only saved with the button that says how many.
     function addHistoryLimitField(field, button, options) {
         var pendingLimit = null;
@@ -844,6 +860,10 @@ var DEFAULT_SETTINGS = {
             if (normalizedEntry.copyFormat) existing.copyFormat = normalizedEntry.copyFormat;
             else delete existing.copyFormat;
             existing.pinned = existing.pinned || normalizedEntry.pinned;
+            if (normalizedEntry.source === "history") {
+                existing.replayCount += 1;
+                existing.lastReplayedAt = normalizedEntry.createdAt;
+            }
             nextEntries = nextEntries.filter(function (item) { return item.id !== existing.id; });
             nextEntries.unshift(existing);
         } else {
@@ -1123,7 +1143,6 @@ var DEFAULT_SETTINGS = {
     function filterHistoryEntries(entries, filters) {
         var search = String((filters && filters.search) || "").trim().toLowerCase();
         var source = String((filters && filters.source) || "all");
-        var mode = String((filters && filters.mode) || "all");
         var hostnameFilter = String((filters && filters.hostname) || "all");
         var hostname = hostnameFilter === "all" ? "" : normalizeDomain(hostnameFilter);
         var pinnedOnly = !!(filters && filters.pinnedOnly);
@@ -1133,7 +1152,6 @@ var DEFAULT_SETTINGS = {
             var haystack = [String(item.text || ""), String(item.snippet || ""), itemHostname].join("\n").toLowerCase();
             if (search && !haystack.includes(search)) return false;
             if (source !== "all" && item.source !== source) return false;
-            if (mode !== "all" && item.mode !== mode) return false;
             if (hostname && itemHostname !== hostname) return false;
             if (pinnedOnly && !item.pinned) return false;
             return true;
@@ -1276,6 +1294,8 @@ module.exports = {
     SMART_FORMATS: SMART_FORMATS,
     UI_MESSAGES: VI_MESSAGES,
     addConfirmedClick: addConfirmedClick,
+    formatModifier: formatModifier,
+    joinCopiedTexts: joinCopiedTexts,
     addHistoryLimitField: addHistoryLimitField,
     countUnpinned: countUnpinned,
     formatRelativeTime: formatRelativeTime,

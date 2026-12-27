@@ -46,6 +46,15 @@ test("content registration updates in place with normalized exclude matches", as
     ]);
     assert.equal(unregisterCalls, 0);
     assert.equal(definition.allFrames, true);
+
+    // Replacing the same registration would leave pages that open meanwhile without the script.
+    const registered = Object.assign({}, definition, { excludeMatches: definition.excludeMatches.slice().reverse() });
+    global.chrome.scripting.getRegisteredContentScripts = async function () { return [registered]; };
+    definition = null;
+    await syncContentScriptRegistration(utils, { excludedDomains: ["example.com"] }, "content");
+    assert.equal(definition, null);
+    await syncContentScriptRegistration(utils, { excludedDomains: [] }, "content");
+    assert.deepEqual(definition.excludeMatches, []);
   } finally {
     global.chrome = originalChrome;
   }

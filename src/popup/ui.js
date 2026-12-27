@@ -74,6 +74,7 @@ function createPopupUi(context) {
   function applyMessages() {
     document.documentElement.lang = context.utils.getLanguage(context.getSettings(), chrome.i18n.getUILanguage()) === "vi" ? "vi" : "en";
     setText("popup_title", "Copy text with Alt-Click");
+    document.getElementById("version_link").textContent = t("version_link", "Version {version} · See the latest version").replace("{version}", chrome.runtime.getManifest().version);
     setText("popup_site_label", "Current site");
     setText("popup_modifier_label", "Copy modifier");
     setText("popup_preview_label", "Hover preview");

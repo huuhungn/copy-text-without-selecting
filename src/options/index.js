@@ -18,7 +18,6 @@
     historyFilters: {
       search: "",
       source: "all",
-      mode: "all",
       hostname: "all",
       sort: "newest",
       group: "none",
@@ -197,12 +196,6 @@
     });
     document.getElementById("history_source_filter").addEventListener("change", function (event) {
       state.historyFilters.source = event.target.value;
-      context.history.renderHistoryAndAnalytics().catch(function (error) {
-        reportOptionsError("Refreshing filtered history failed.", error);
-      });
-    });
-    document.getElementById("history_mode_filter").addEventListener("change", function (event) {
-      state.historyFilters.mode = event.target.value;
       context.history.renderHistoryAndAnalytics().catch(function (error) {
         reportOptionsError("Refreshing filtered history failed.", error);
       });

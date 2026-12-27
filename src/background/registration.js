@@ -31,12 +31,26 @@ async function syncContentScriptRegistration(utils, settings, contentScriptId) {
   const registered = await utils.safeChromeAsync(function () {
     return chrome.scripting.getRegisteredContentScripts({ ids: [contentScriptId] });
   }, []);
+  // Most settings do not affect the registration, so leave it alone unless something differs.
+  if (registered && registered.length && isSameDefinition(registered[0], definition)) {
+    return;
+  }
 
   await utils.safeChromeAsync(function () {
     return registered && registered.length
       ? chrome.scripting.updateContentScripts([definition])
       : chrome.scripting.registerContentScripts([definition]);
   }, false);
+}
+
+function isSameDefinition(registered, definition) {
+  return Object.keys(definition).every(function (key) {
+    const [current, next] = [registered[key], definition[key]].map(function (value) {
+      // Chrome returns match patterns in its own order; the order of the files matters.
+      return Array.isArray(value) && key !== "js" ? value.slice().sort() : value;
+    });
+    return JSON.stringify(current || []) === JSON.stringify(next || []);
+  });
 }
 
 async function injectContentScriptsIntoOpenTabs(utils, settings) {

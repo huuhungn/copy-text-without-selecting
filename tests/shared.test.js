@@ -327,18 +327,18 @@ test("recordAnalyticsEvent tracks native copy activity", function () {
   assert.equal(analytics.domainStats["example.com"].copied, 1);
 });
 
-test("filterHistoryEntries applies search, source, mode, and domain filters", function () {
+test("filterHistoryEntries applies search, source, and domain filters", function () {
   const entries = [
-    { text: "Google Docs Guide", snippet: "Google Docs Guide", source: "click", mode: "copy", hostname: "docs.google.com" },
-    { text: "Figma Board", snippet: "Figma Board", source: "shortcut", mode: "copy", hostname: "figma.com" },
-    { text: "Replay", snippet: "Replay", source: "history", mode: "copy", hostname: "example.com" },
-    { text: "Selected native text", snippet: "Selected native text", source: "native", mode: "copy", hostname: "news.ycombinator.com" }
+    { text: "Google Docs Guide", snippet: "Google Docs Guide", source: "click", hostname: "docs.google.com" },
+    { text: "Figma Board", snippet: "Figma Board", source: "shortcut", hostname: "figma.com" },
+    { text: "Replay", snippet: "Replay", source: "history", hostname: "example.com" },
+    { text: "Selected native text", snippet: "Selected native text", source: "native", hostname: "news.ycombinator.com" }
   ];
 
-  assert.equal(utils.filterHistoryEntries(entries, { search: "docs", source: "all", mode: "all", hostname: "all" }).length, 1);
-  assert.equal(utils.filterHistoryEntries(entries, { search: "", source: "shortcut", mode: "copy", hostname: "figma.com" }).length, 1);
-  assert.equal(utils.filterHistoryEntries(entries, { search: "", source: "history", mode: "copy", hostname: "all" }).length, 1);
-  assert.equal(utils.filterHistoryEntries(entries, { search: "native", source: "native", mode: "copy", hostname: "news.ycombinator.com" }).length, 1);
+  assert.equal(utils.filterHistoryEntries(entries, { search: "docs", source: "all", hostname: "all" }).length, 1);
+  assert.equal(utils.filterHistoryEntries(entries, { search: "", source: "shortcut", hostname: "figma.com" }).length, 1);
+  assert.equal(utils.filterHistoryEntries(entries, { search: "", source: "history", hostname: "all" }).length, 1);
+  assert.equal(utils.filterHistoryEntries(entries, { search: "native", source: "native", hostname: "news.ycombinator.com" }).length, 1);
 });
 
 test("updateHistoryEntry updates replay metadata", function () {
@@ -577,6 +577,18 @@ test("parseBackup drops malformed entries and clamps timestamps", function () {
 test("mergeSettings keeps link tracking cleanup on unless explicitly disabled", function () {
   assert.equal(utils.mergeSettings({}).cleanLinkTracking, true);
   assert.equal(utils.mergeSettings({ cleanLinkTracking: false }).cleanLinkTracking, false);
+});
+
+test("copies are joined line by line, or with a blank line when one of them has several lines", function () {
+  assert.equal(utils.joinCopiedTexts(["Mug", "T-shirt"]), "Mug\nT-shirt");
+  assert.equal(utils.joinCopiedTexts(["Mug", "a\nb"]), "Mug\n\na\nb");
+});
+
+test("copying again from the history is counted for the most-copied sort", function () {
+  let entries = [{ id: "a", text: "once", createdAt: 2 }, { id: "b", text: "often", createdAt: 1 }];
+  entries = utils.pushHistoryEntry(entries, { text: "often", source: "history", createdAt: 3 }, 10);
+  entries = utils.pushHistoryEntry(entries, { text: "once", source: "click", createdAt: 4 }, 10);
+  assert.deepEqual(utils.sortHistoryEntries(entries, "replayed").map(function (entry) { return [entry.text, entry.replayCount]; }), [["often", 1], ["once", 0]]);
 });
 
 test("backup roundtrip restores settings and history", function () {

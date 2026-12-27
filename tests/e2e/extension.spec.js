@@ -102,6 +102,10 @@ async function launchExtensionContext() {
   }
 
   extensionId = new URL(serviceWorker.url()).host;
+  // A fresh install opens the options page and may take over an empty tab, so let that happen first.
+  await expect.poll(function () {
+    return context.pages().some(function (page) { return page.url() === `chrome-extension://${extensionId}/options.html`; });
+  }, { message: "the options page opens after installing", timeout: 15000 }).toBe(true);
   // Calls into a fresh service worker can hang until a page exists, so initialize through an extension page.
   const extensionPage = await openExtensionPage("popup.html");
   await extensionPage.evaluate(function () {
@@ -1226,7 +1230,7 @@ test("collect mode joins several copies until it is turned off", async function 
     await altClick(page.locator("#second"));
     // Windows stores clipboard line breaks as CRLF.
     await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); })
-      .toBe("First collected paragraph about rivers.\n\nSecond collected paragraph about mountains.");
+      .toBe("First collected paragraph about rivers.\nSecond collected paragraph about mountains.");
 
     await toggleCollect("/fixtures/locked-copy.html");
     await altClick(page.locator("#first"));
@@ -1279,7 +1283,7 @@ test("Alt + double-click while collecting replaces the collected paragraph with 
     await expect.poll(function () { return readClipboard(page); }).toBe("First collected paragraph about rivers.");
     await page.locator("#second").dblclick({ modifiers: ["Alt"] });
     await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); })
-      .toBe(`First collected paragraph about rivers.\n\n${baseUrl}/fixtures/locked-copy.html#:~:text=Second%20collected%20paragraph%20about%20mountains.`);
+      .toBe(`First collected paragraph about rivers.\n${baseUrl}/fixtures/locked-copy.html#:~:text=Second%20collected%20paragraph%20about%20mountains.`);
   } finally {
     await toggleCollect("/fixtures/locked-copy.html");
     await page.close();
@@ -1369,7 +1373,7 @@ test("collect mode shows the collected count on the toolbar badge", async functi
     await altClick(page.locator("#second"));
     await expect.poll(readBadge).toBe("2");
     await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); })
-      .toBe("First collected paragraph about rivers.\n\nSecond collected paragraph about mountains.");
+      .toBe("First collected paragraph about rivers.\nSecond collected paragraph about mountains.");
     await page.reload();
     await expect.poll(readBadge).toBe("");
   } finally {
@@ -2582,6 +2586,8 @@ test("saves popup and link format settings with excluded domains roundtrip", asy
   await optionsPage.locator("#add_domain_button").click();
   await expect(optionsPage.locator("#excluded_domains_list")).toContainText(HOST);
   await optionsPage.close();
+  // The next tests copy on this host.
+  await updateSyncSettings({ excludedDomains: [] });
 });
 
 test("typing a history size in the popup never trims history to an intermediate value", async function () {
@@ -2622,6 +2628,95 @@ test("typing a history size in the popup never trims history to an intermediate 
       return chrome.storage.local.set({ copyHistory: [] });
     });
     await cleanupPage.close();
+  }
+});
+
+test("the options page explains the gestures with the current keys and links to the latest version", async function () {
+  await updateSyncSettings({ metaKey: "CtrlShift", uiLanguage: "en", previewEnabled: true, keyboardShortcutEnabled: true });
+  const page = await openExtensionPage("options.html");
+  const popupPage = await openExtensionPage("popup.html");
+  try {
+    const items = page.locator("#how_to_list li");
+    await expect(items).toHaveCount(5);
+    await expect(items.nth(0)).toContainText("Ctrl + Shift + click");
+    // Chromium gives an extension loaded from the command line no keys, so show both cases.
+    await expect(items.nth(3)).toContainText("chrome://extensions/shortcuts");
+    await page.evaluate(function () {
+      chrome.commands.getAll = async function () { return [{ name: "toggle-collect-mode", shortcut: "Alt+Shift+A" }]; };
+      return chrome.storage.sync.set({ keyboardShortcutEnabled: false });
+    });
+    await expect(items).toHaveCount(4);
+    await expect(items.nth(3)).toContainText("Alt+Shift+A");
+    const { version } = JSON.parse(fs.readFileSync(path.join(EXTENSION_ROOT, "manifest.json"), "utf8"));
+    for (const target of [page, popupPage]) {
+      await expect(target.locator("#version_link")).toContainText(version);
+      await expect(target.locator("#version_link")).toHaveAttribute("href", /\/releases\/latest$/);
+    }
+  } finally {
+    await popupPage.close();
+    await page.close();
+    await updateSyncSettings({ metaKey: "Alt", uiLanguage: "auto", keyboardShortcutEnabled: true });
+  }
+});
+
+test("the shortcut prefers the element under the mouse over a button that was clicked before", async function () {
+  const page = await openHtml('<button id="clicked">Clicked before</button><details><summary>Reached with Tab</summary></details><input id="field" value="Typed"><p id="hovered">Under the mouse</p>');
+  try {
+    await page.locator("#clicked").click();
+    await page.locator("#hovered").hover();
+    await pressShortcut("/fixtures/basic-copy.html");
+    await expect.poll(function () { return readClipboard(page); }).toBe("Under the mouse");
+
+    // Focus moved with the keyboard still wins.
+    await page.keyboard.press("Tab");
+    await pressShortcut("/fixtures/basic-copy.html");
+    await expect.poll(function () { return readClipboard(page); }).toBe("Reached with Tab");
+
+    // Focus on a container does not copy all of it.
+    await page.evaluate(function () {
+      const main = document.body.appendChild(document.createElement("main"));
+      main.tabIndex = -1;
+      main.textContent = "Whole page";
+      main.focus();
+    });
+    await pressShortcut("/fixtures/basic-copy.html");
+    await expect.poll(function () { return readClipboard(page); }).toBe("Under the mouse");
+
+    await clearClipboard(page);
+    await page.locator("#field").click();
+    await page.locator("#hovered").hover();
+    await pressShortcut("/fixtures/basic-copy.html");
+    await expect.poll(function () { return readClipboard(page); }).toBe("Under the mouse");
+  } finally {
+    await page.close();
+  }
+});
+
+test("copying selected history items keeps the order on the page, one line each", async function () {
+  const page = await openExtensionPage("options.html#history");
+  try {
+    await page.evaluate(function () {
+      return chrome.storage.local.set({
+        copyHistory: ["third", "second", "first"].map(function (text, index) {
+          return { id: text, text: text, createdAt: 3000 - index * 1000, hostname: text === "second" ? "b.example" : "a.example" };
+        }),
+      });
+    });
+    await expect(page.locator(".history-item")).toHaveCount(3);
+    await page.selectOption("#history_sort", "oldest");
+    await page.selectOption("#history_group", "domain");
+    await page.locator("#history_bulk_toggle_button").click();
+    for (let index = 0; index < 3; index += 1) {
+      await page.locator('.history-item input[type="checkbox"]').nth(index).check();
+    }
+    await page.evaluate(function () {
+      navigator.clipboard.writeText = async function (text) { window.copiedText = text; };
+    });
+    await page.locator("#history_bulk_copy_button").click();
+    await expect.poll(function () { return page.evaluate(function () { return window.copiedText; }); }).toBe("first\nthird\nsecond");
+  } finally {
+    await page.close();
+    await clearHistory();
   }
 });
 
