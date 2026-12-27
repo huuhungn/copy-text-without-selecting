@@ -320,7 +320,14 @@ var DEFAULT_SETTINGS = {
         if (!element || typeof element.closest !== "function") return false;
         var tagName = String(element.nodeName || "").toUpperCase();
         if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") return false;
-        return !!element.closest(["[contenteditable]:not([contenteditable='false'])","[role='textbox']:not(.cm-content[contenteditable='false'])", ".CodeMirror", ".cm-editor:not(:has(.cm-content[contenteditable='false']))", ".ProseMirror", ".monaco-editor", ".ace_editor"].join(","));
+        // Editors are let through only where their own DOM says read-only. Monaco keeps a read-only <textarea> beside its
+        // EditContext even while editable, and without EditContext it sets aria-autocomplete only when the editor is created.
+        return !!element.closest(["[contenteditable]:not([contenteditable='false'])","[role='textbox']:not(.cm-content[contenteditable='false'])",
+            // CodeMirror 5 gives code that it only highlights the class of its editors.
+            ".CodeMirror:has(.CodeMirror-lines):not(:has(> div:first-child > textarea[readonly])):not(:has(.CodeMirror-code[contenteditable='false']))",
+            ".cm-editor:not(:has(.cm-content[contenteditable='false']))", ".ProseMirror",
+            ".monaco-editor:not(:has(> .overflow-guard > .native-edit-context[aria-autocomplete='none'], > .overflow-guard > textarea.inputarea[aria-autocomplete='none']))",
+            ".ace_editor:not(:has(> textarea.ace_text-input[readonly]))"].join(","));
     }
 
     function toggleDomain(excludedDomains, domain) {

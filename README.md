@@ -24,7 +24,7 @@ unpacked Chrome extension. It is not distributed through the Chrome Web Store.
 - Copy toast that says what was copied, such as "Table · 3 rows" or "Link · Markdown"
 - Smart copy formatting for images and structured developer text
 - Text copied the way the page lays it out: lines, list numbers, table columns, and code without its line numbers or copy button
-- KaTeX and MathJax 4 formulas copied as their TeX source, alone, in a sentence, or in a selection
+- KaTeX and MathJax 4 formulas copied as their TeX source, alone, in a sentence, or in a selection; MathJax 3 and plain MathML formulas, which carry no TeX, are written out on one line, such as `(a+b)/2`
 - Domain blacklist that disables both preview and copy behavior
 - Quick popup controls for the current site
 - Full tabbed settings center for General, Sites, Feedback, Language, and History
@@ -38,7 +38,7 @@ unpacked Chrome extension. It is not distributed through the Chrome Web Store.
 - Collect mode (`Alt+Shift+A`): join several copies into one clipboard entry
 - Hold the copy modifier and double-click to copy a link that opens the page scrolled to that text, highlighted
 - Per-site copy unlock from the popup for pages that block selecting, right-click, or `Ctrl+C`
-- Safe mode to skip rich-text editors and editable app surfaces
+- Safe mode to skip rich-text editors and editable app surfaces; a read-only CodeMirror, Ace, or Monaco viewer still copies the line under the mouse
 - Developer smart actions for JSON, SQL, JWT, timestamps, case transforms, and Base64
 
 ## Download
@@ -160,6 +160,7 @@ The repo includes fixture pages and a checklist for manual browser verification:
 
 - `fixtures/audit-regressions.html`
 - `fixtures/basic-copy.html`
+- `fixtures/code-editors.html`
 - `fixtures/editable-surfaces.html`
 - `fixtures/formula-selection.html`
 - `fixtures/frames-and-dialogs.html`
@@ -167,6 +168,7 @@ The repo includes fixture pages and a checklist for manual browser verification:
 - `fixtures/iframe-copy.html` (loads `iframe-inner.html`)
 - `fixtures/keyboard-shortcut.html`
 - `fixtures/locked-copy.html`
+- `fixtures/mathml-formulas.html`
 - `fixtures/repeated-text.html`
 - `fixtures/scope-preview.html`
 - `fixtures/selection-copy.html`

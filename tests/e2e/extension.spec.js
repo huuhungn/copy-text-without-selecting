@@ -277,6 +277,14 @@ async function altClick(target) {
   await target.click({ modifiers: ["Alt"] });
 }
 
+// Clicks where the element is drawn, whatever lies there, as Ace's text takes no pointer events itself.
+async function altClickAt(page, selector, offset) {
+  const box = await page.locator(selector).first().boundingBox();
+  await page.keyboard.down("Alt");
+  await page.mouse.click(box.x + (offset ? offset.x : box.width / 2), box.y + box.height / 2);
+  await page.keyboard.up("Alt");
+}
+
 async function getTextRangePoint(page, selector, phrase) {
   return page.evaluate(function (input) {
     const element = document.querySelector(input.selector);
@@ -450,6 +458,90 @@ test("safe mode skips a code editor but not a read-only code viewer", async func
   await page.close();
 });
 
+const EDITOR_LINE = '    const text = "a  b";';
+const EDITOR_CLICKS = [
+  ["#cm5 .CodeMirror-code > div:nth-child(2) pre", EDITOR_LINE],
+  ["#cm5 .CodeMirror-code > div:nth-child(2) .CodeMirror-linenumber", EDITOR_LINE],
+  // Either row of a wrapped Ace line, and its number, stand for the whole line.
+  ["#ace .ace_line_group:nth-child(2) .ace_line:nth-child(2)", EDITOR_LINE],
+  ["#ace .ace_gutter-cell:nth-child(2)", EDITOR_LINE],
+  ["#monaco .view-line:nth-child(2)", EDITOR_LINE],
+  ["#monaco .line-numbers:nth-child(2)", EDITOR_LINE],
+  // Monaco's cursor lies over this spot.
+  ["#monaco .view-line:nth-child(1)", "function greet(name) {", { x: 8 }],
+  ["#monaco-edit-context .view-line", "  return text;"],
+];
+const BLANK_EDITOR_LINES = [
+  "#cm5 .CodeMirror-code > div:nth-child(3) pre",
+  "#ace .ace_line_group:nth-child(3)",
+  "#monaco .view-line:nth-child(3)",
+  // Below the last line, and beside the lines.
+  "#monaco .below",
+  "#monaco .minimap",
+];
+
+test("safe mode copies the line of a read-only CodeMirror 5, Ace or Monaco viewer and skips the editors", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  for (const [selector, expected] of [["#monaco .widget", "Widget text"], ["#highlighted", "let z = 1;"]]) {
+    await clearClipboard(page);
+    await altClickAt(page, selector);
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+  // An old page can lay out its editors with a table.
+  await page.evaluate(function () {
+    const table = document.body.appendChild(document.createElement("table"));
+    document.querySelectorAll(".ace_editor, .monaco-editor").forEach(function (editor) { table.insertRow().insertCell().append(editor); });
+  });
+  for (const [selector, expected, offset] of EDITOR_CLICKS) {
+    await clearClipboard(page);
+    await altClickAt(page, selector, offset);
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+  await clearClipboard(page);
+  for (const selector of BLANK_EDITOR_LINES) {
+    await altClickAt(page, selector);
+    await page.waitForTimeout(200);
+    expect(await readClipboard(page), selector).toBe("");
+  }
+
+  await page.evaluate(function () {
+    document.querySelectorAll("textarea.ace_text-input, #cm5 textarea").forEach(function (textarea) { textarea.readOnly = false; });
+    document.querySelectorAll("[aria-autocomplete]").forEach(function (input) { input.setAttribute("aria-autocomplete", "both"); });
+  });
+  for (const [selector, , offset] of EDITOR_CLICKS) {
+    await altClickAt(page, selector, offset);
+    await page.waitForTimeout(200);
+    expect(await readClipboard(page), selector).toBe("");
+  }
+
+  // CodeMirror 5 with inputStyle "contenteditable" has no textarea; only "nocursor" turns its code read-only.
+  await page.evaluate(function () {
+    document.querySelector("#cm5 textarea").remove();
+    document.querySelector("#cm5 .CodeMirror-code").setAttribute("contenteditable", "true");
+  });
+  await altClickAt(page, EDITOR_CLICKS[0][0]);
+  await page.waitForTimeout(200);
+  expect(await readClipboard(page)).toBe("");
+  await page.locator("#cm5 .CodeMirror-code").evaluate(function (code) { code.setAttribute("contenteditable", "false"); });
+  await altClickAt(page, EDITOR_CLICKS[0][0]);
+  await expect.poll(async function () { return readClipboard(page); }).toBe(EDITOR_LINE);
+  await page.close();
+});
+
+test("with safe mode off, one line of an editable Ace editor is copied", async function () {
+  await updateSyncSettings({ avoidEditable: false });
+  const { page } = await openPage("fixtures/code-editors.html");
+  try {
+    await page.locator("#ace textarea").evaluate(function (textarea) { textarea.readOnly = false; });
+    await altClickAt(page, "#ace .ace_line_group:nth-child(2) .ace_line");
+    await expect.poll(async function () { return readClipboard(page); }).toBe(EDITOR_LINE);
+    expect(await readClipboardHtml(page)).toContain("<pre><code>");
+  } finally {
+    await page.close();
+    await updateSyncSettings({ avoidEditable: true });
+  }
+});
+
 test("a KaTeX or MathJax formula is copied as TeX from under its root sign, in a link and without a drawing", async function () {
   const { page } = await openPage("fixtures/formula-selection.html");
   for (const [selector, expected] of [
@@ -475,6 +567,63 @@ test("a KaTeX or MathJax formula is copied as TeX from under its root sign, in a
   await page.locator("#mathml-only").dblclick({ modifiers: ["Alt"] });
   await page.waitForTimeout(700);
   expect(await readClipboard(page)).toBe("$z+w$");
+  await page.close();
+});
+
+test("a MathJax 3 or native MathML formula without TeX is written out on one line", async function () {
+  const { page } = await openPage("fixtures/mathml-formulas.html");
+  async function expectCopy(expected, copy) {
+    await clearClipboard(page);
+    await copy();
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r/g, ""); }).toBe(expected);
+  }
+  const sentence = "Here E=mc^2 and \u221A(x^2+1) do.";
+  await expectCopy("E=mc^2", function () { return altClick(page.locator("#mathjax3-html")); });
+  await expectCopy("\u221A(x^2+1)", function () { return altClick(page.locator("#mathjax3-svg")); });
+
+  await expectCopy("(a^2)/2", function () { return altClick(page.locator("#native mfrac")); });
+  expect(await readClipboardHtml(page)).toContain("(a^2)/2");
+  await expectCopy("$\\frac{p}{q}$", function () { return altClick(page.locator("#native-tex mfrac")); });
+  await expectCopy("[Lemma\\_1 a\\_b](https://example.com/lemma)", function () { return altClick(page.locator("#link a")); });
+  await expectCopy("a=b\nc=d", function () { return altClick(page.locator("#aligned mtr").first()); });
+  expect(await readClipboardHtml(page)).toMatch(/a=b<br>c=d/);
+  // The TeX of the hidden copy stands for the image.
+  await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#old-wikipedia")); });
+  await expectCopy("Then $u+v$ ends.", function () { return altClick(page.locator("#old-wikipedia")); });
+  expect(await readClipboardHtml(page)).toMatch(/Then <span>.*<span>\$u\+v\$<\/span><\/span> ends\./);
+  await page.evaluate(function () { getSelection().removeAllRanges(); });
+
+  // The wheel widens the text under the mouse to its sentence, then to its paragraph.
+  for (const [selector, phrase, steps, expected] of [
+    ["#mathjax3", "do.", 1, sentence],
+    ["#mathjax3", "do.", 2, "Both hold. " + sentence],
+    ["#native", "here.", 2, "Half of a^2 is (a^2)/2 here."],
+  ]) {
+    const point = await getTextRangePoint(page, selector, phrase);
+    await clearClipboard(page);
+    await page.mouse.move(point.x - 1, point.y);
+    await page.keyboard.down("Alt");
+    await page.mouse.move(point.x, point.y);
+    for (let step = 0; step < steps; step += 1) {
+      await page.mouse.wheel(0, -120);
+      await page.waitForTimeout(400);
+    }
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return readClipboard(page); }).toBe(expected);
+  }
+
+  await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#mathjax3")); });
+  await expectCopy("Both hold. " + sentence, function () { return altClick(page.locator("#mathjax3")); });
+  expect(await readClipboardHtml(page)).not.toContain("<math");
+  await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#native")); });
+  await expectCopy("Half of a^2 is (a^2)/2 here.", function () { return altClick(page.locator("#native")); });
+  expect(await readClipboardHtml(page)).toContain("Half of <span>a^2</span> is <span>(a^2)/2</span> here.");
+  await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#twin")); });
+  await expectCopy("n k", function () { return altClick(page.locator("#twin math").first()); });
+  await page.evaluate(function () { getSelection().removeAllRanges(); });
+
   await page.close();
 });
 

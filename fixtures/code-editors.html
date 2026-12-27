@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Code editors</title>
+    <style>
+        body { font: 14px/20px monospace; margin: 16px; }
+        .CodeMirror, .ace_editor, .monaco-editor { position: relative; width: 520px; margin-bottom: 16px; }
+        .CodeMirror-code > div, .ace_gutter + .ace_scroller, .overflow-guard { position: relative; }
+        .CodeMirror-code > div { padding-left: 30px; min-height: 20px; }
+        .CodeMirror-linenumber, .ace_gutter, .margin { position: absolute; left: 0; width: 24px; user-select: none; }
+        pre { margin: 0; min-height: 20px; }
+        textarea { position: absolute; width: 1px; height: 1px; opacity: 0; }
+        .ace_scroller, .lines-content { margin-left: 30px; }
+        .ace_text-layer { white-space: pre; pointer-events: none; }
+        .ace_line, .view-line { height: 20px; }
+        .view-lines { white-space: nowrap; user-select: none; }
+        .cursor { position: absolute; top: 0; left: 0; width: 24px; height: 20px; }
+    </style>
+</head>
+<body>
+    <!-- The parts of the DOM of CodeMirror 5, Ace 1.43 and Monaco that the extension reads. Each editor is drawn
+         read-only; the tests take the read-only mark away to get the editable one. -->
+    <div class="CodeMirror" id="cm5">
+        <div><textarea readonly></textarea></div>
+        <div class="CodeMirror-scroll"><div class="CodeMirror-lines"><div class="CodeMirror-code">
+            <div><div class="CodeMirror-linenumber">1</div><pre class="CodeMirror-line"><span>function greet(name) {</span></pre></div>
+            <div><div class="CodeMirror-linenumber">2</div><pre class="CodeMirror-line"><span>    <span>const</span> text = "a  b";</span></pre></div>
+            <div><div class="CodeMirror-linenumber">3</div><pre class="CodeMirror-line"><span>&#8203;</span></pre></div>
+        </div></div></div>
+    </div>
+
+    <div class="ace_editor" id="ace">
+        <textarea class="ace_text-input" readonly></textarea>
+        <div class="ace_gutter" aria-hidden="true"><div class="ace_gutter-cell">1</div><div class="ace_gutter-cell">2</div></div>
+        <div class="ace_scroller"><div class="ace_content"><div class="ace_layer ace_text-layer"><div class="ace_line_group"><div class="ace_line"><span>function</span> greet(name) {</div></div><div class="ace_line_group"><div class="ace_line">    <span>const</span> text = "a  </div><div class="ace_line">&#160;&#160;&#160;&#160;<span>b";</span></div></div><div class="ace_line_group"><div class="ace_line"></div></div></div></div></div>
+    </div>
+
+    <!-- Monaco with a <textarea>, as before 0.53. Its cursor lies over the start of the first line. -->
+    <div class="monaco-editor" id="monaco">
+        <div class="overflow-guard">
+            <div class="margin"><div class="line-numbers">1</div><div class="line-numbers">2</div></div>
+            <div class="lines-content">
+                <div class="view-lines" aria-hidden="true"><div class="view-line"><span><span>function&#160;greet(name)&#160;{</span></span></div><div class="view-line"><span><span>&#160;&#160;&#160;&#160;</span><span>const</span><span>&#160;text&#160;=&#160;"a&#160;&#160;b";</span></span></div><div class="view-line"><span><span></span></span></div></div>
+                <div class="cursors-layer"><div class="cursor"></div></div>
+                <div class="view-lines below" style="height: 30px"></div>
+                <div class="contentWidgets"><div class="widget" style="position: absolute; top: 0; left: 300px">Widget text</div></div>
+            </div>
+            <div class="minimap" style="position: absolute; top: 0; right: 0; width: 40px; height: 60px"></div>
+            <textarea class="inputarea" aria-autocomplete="none"></textarea>
+        </div>
+    </div>
+
+    <!-- Code highlighted without an editor. -->
+    <pre class="CodeMirror" id="highlighted"><span>let</span> z = 1;</pre>
+
+    <!-- Monaco with EditContext, which keeps a read-only <textarea> even while editable. -->
+    <div class="monaco-editor" id="monaco-edit-context">
+        <div class="overflow-guard">
+            <div class="lines-content">
+                <div class="view-lines" aria-hidden="true"><div class="view-line"><span><span>&#160;&#160;return&#160;text;</span></span></div></div>
+            </div>
+            <div class="native-edit-context" role="textbox" aria-autocomplete="none"></div>
+            <textarea class="ime-text-area" readonly aria-hidden="true"></textarea>
+        </div>
+    </div>
+</body>
+</html>
