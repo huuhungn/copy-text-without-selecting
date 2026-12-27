@@ -557,6 +557,10 @@ function createContentExtraction(context, targeting) {
       }
       return;
     }
+    if (tagName === "TEXTAREA") {
+      // Like other fields it adds nothing to the text around it; its content can be a secret, and an old value.
+      return;
+    }
     if (tagName === "SELECT") {
       if (!options.slices) {
         writer.writeCollapsed(" " + getPlainText(node) + " ");
