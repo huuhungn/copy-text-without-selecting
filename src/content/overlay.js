@@ -75,7 +75,7 @@ function createContentOverlay(context, targeting, extraction) {
 
     const textLength = getTextLength(precisionTarget);
     if (textLength > 3000) {
-      overlayState.warnBadge.textContent = "! " + Math.round(textLength / 1000) + "k chars";
+      overlayState.warnBadge.textContent = "! " + context.t("badge_long_text", "{n}k characters").replace("{n}", Math.round(textLength / 1000));
       overlayState.warnBadge.style.display = "block";
       positionBadge(overlayState.warnBadge, rect, "right");
     } else {

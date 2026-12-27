@@ -195,12 +195,6 @@
         reportOptionsError("Refreshing filtered history failed.", error);
       });
     });
-    document.getElementById("history_mode_filter").addEventListener("change", function (event) {
-      state.historyFilters.mode = event.target.value;
-      context.history.renderHistoryAndAnalytics().catch(function (error) {
-        reportOptionsError("Refreshing filtered history failed.", error);
-      });
-    });
     document.getElementById("history_domain_filter").addEventListener("change", function (event) {
       state.historyFilters.hostname = event.target.value;
       context.history.renderHistoryAndAnalytics().catch(function (error) {

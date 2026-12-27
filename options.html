@@ -13,6 +13,7 @@
                 <div class="eyebrow" id="settings_eyebrow">Settings</div>
                 <h1 id="settings_title">Copy text with Alt-Click</h1>
                 <p class="hero-copy" id="settings_intro">Configure how copy gestures, hover previews, safe-mode protections, and history behave across websites.</p>
+                <a class="version-link" id="version_link" href="https://github.com/huuhungn/copy-text-without-selecting/releases/latest" target="_blank" rel="noopener"></a>
             </div>
 
             <nav class="tab-list" aria-label="Settings sections" role="tablist">
@@ -27,10 +28,15 @@
         <main class="settings-main">
             <section class="tab-panel active" data-panel="general" role="tabpanel" id="panel_general" aria-labelledby="tab_general">
                 <div class="panel-card">
+                    <h2 class="panel-title" id="how_to_title">How to use</h2>
+                    <ul class="how-to-list" id="how_to_list" aria-labelledby="how_to_title"></ul>
+                </div>
+
+                <div class="panel-card">
                     <h2 class="panel-title" id="general_section_title">General controls</h2>
 
                     <div class="field-group">
-                        <label for="meta_key" id="meta_key_label">Copy operation</label>
+                        <label for="meta_key" id="meta_key_label">Copy modifier</label>
                         <select id="meta_key">
                             <option value="Alt">Alt + Click</option>
                             <option value="Ctrl">Ctrl + Click</option>
@@ -40,7 +46,7 @@
                     <option value="ShiftAlt">Shift + Alt + Click</option>
                     <option value="CtrlShiftAlt">Ctrl + Shift + Alt + Click</option>
                         </select>
-                        <div class="field-help" id="meta_key_help">Giữ phím copy rồi click để copy nhanh nội dung trên trang.</div>
+                        <div class="field-help" id="meta_key_help">Hold the copy modifier and click to copy text from the page.</div>
                     </div>
 
                     <div class="field-group">
@@ -207,13 +213,6 @@
                                     <option value="shortcut">Shortcut</option>
                                     <option value="history">History</option>
                                     <option value="native">Native</option>
-                                </select>
-                            </div>
-                            <div class="field-group">
-                                <label for="history_mode_filter" id="history_filter_mode_label">Mode</label>
-                                <select id="history_mode_filter">
-                                    <option value="all" id="history_filter_mode_all">All</option>
-                                    <option value="copy">Copy</option>
                                 </select>
                             </div>
                             <div class="field-group">

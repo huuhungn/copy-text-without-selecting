@@ -30,7 +30,6 @@ python -m http.server 4173
 - [ ] Copy history limit saves correctly
 - [ ] Search history finds entries by text and hostname
 - [ ] Source filter works for click / shortcut / history replay
-- [ ] Mode filter works for copy
 - [ ] Domain filter is populated from stored history hosts
 - [ ] Analytics cards update after new copy actions
 - [ ] Reset analytics clears summary metrics
@@ -102,7 +101,8 @@ python -m http.server 4173
 
 - Automated by Playwright: shortcut message path copies the hovered fixture target.
 - [ ] Shortcut copies hovered target without clicking
-- [ ] Shortcut copies focused element when nothing is hovered
+- [ ] Shortcut copies an element focused with the keyboard, even when another one is hovered
+- [ ] After a mouse click on a button, the shortcut copies the hovered element instead
 - [ ] Disabling keyboard shortcut mode in settings suppresses command behavior
 
 ## Reload / Update

@@ -846,12 +846,20 @@ function createContentTargeting(context, dependencies) {
         return activeElement;
       }
     }
-    if (ownsFocus && activeElement && activeElement !== document.body && activeElement !== document.documentElement) {
-      return activeElement;
+    const focusedElement = ownsFocus && activeElement && activeElement !== document.body && activeElement !== document.documentElement
+      ? activeElement
+      : null;
+    // A mouse click leaves the focus behind on a button; only keyboard focus beats the element under the mouse.
+    if (focusedElement && focusedElement.matches(":focus-visible")) {
+      return focusedElement;
     }
 
     if (hoverState.hoveredElement && hoverState.hoveredElement.isConnected) {
       return hoverState.hoveredElement;
+    }
+
+    if (focusedElement) {
+      return focusedElement;
     }
 
     // Focus is inside this frame element: the shortcut handler defers to the frame it holds.

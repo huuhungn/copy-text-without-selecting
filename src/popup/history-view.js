@@ -25,7 +25,7 @@ function createPopupHistoryView(context) {
       const hint = document.createElement("div");
       hint.className = "empty-state-hint";
       hint.textContent = context.ui.t("popup_history_onboarding", "Hold {key} and click any text to copy it.")
-        .replace("{key}", (context.getSettings().metaKey || "Alt").replace(/([a-z])(?=[A-Z])/g, "$1 + "));
+        .replace("{key}", context.utils.formatModifier(context.getSettings().metaKey));
 
       empty.appendChild(text);
       empty.appendChild(hint);

@@ -250,7 +250,7 @@ function createOptionsHistoryView(context) {
     }
 
     if (item.replayCount) {
-      meta.appendChild(createHistoryChip("Replay ×" + item.replayCount, "replay-chip"));
+      meta.appendChild(createHistoryChip(context.ui.t("history_replay_count", "Copied again ×{n}").replace("{n}", item.replayCount), "replay-chip"));
     }
 
     return meta;
@@ -307,7 +307,7 @@ function createOptionsHistoryView(context) {
 
     try {
       await navigator.clipboard.writeText(output);
-      context.ui.showStatus(action.label + " copied");
+      context.ui.showStatus(action.label + ": " + context.ui.t("toast_copied", "Copied!"));
       await recordReplayUsage(Object.assign({}, item, {
         text: output,
         snippet: context.utils.getTextSnippet(output),
@@ -405,7 +405,9 @@ function createOptionsHistoryView(context) {
     const selectedItems = history.filter(function (item) {
       return item && context.state.selectedHistoryIds.has(item.id);
     });
-    const combinedText = selectedItems.map(function (item) { return item.text; }).join("\n\n").trim();
+    // In the order shown on the page.
+    const texts = context.utils.sortHistoryEntries(selectedItems, context.state.historyFilters.sort).map(function (item) { return item.text; });
+    const combinedText = context.utils.joinCopiedTexts(texts).trim();
     if (!combinedText) {
       return;
     }
