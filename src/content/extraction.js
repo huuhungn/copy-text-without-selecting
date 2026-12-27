@@ -11,6 +11,11 @@ function createContentExtraction(context, targeting) {
     "button", "[role='button']", ".line-numbers:not(pre, code)", ".line-numbers-rows", ".line-number", ".lineno", ".linenos",
     ".linenumber", ".react-syntax-highlighter-line-number", ".hljs-ln-numbers", ".gutter", ".rouge-gutter", ".blob-num",
   ].join(", ");
+  // The combining mark for each accent MathML draws over a letter; a brace adds nothing to the text.
+  const MATH_ACCENTS = {
+    "\u2192": "\u20D7", "^": "\u0302", "\u02C6": "\u0302", "\u00AF": "\u0304", "\u2015": "\u0305", "\u203E": "\u0305",
+    "~": "\u0303", "\u02DC": "\u0303", "\u02D9": "\u0307", "\u00A8": "\u0308", "\u23DE": "", "\u23DF": "",
+  };
   const SAFE_HTML_TAGS = new Set([
     "A", "B", "BLOCKQUOTE", "BR", "CODE", "DEL", "EM", "H1", "H2", "H3", "H4", "H5", "H6",
     "I", "LI", "OL", "P", "PRE", "S", "SPAN", "STRONG", "SUB", "SUP", "TABLE", "TBODY", "TD",
@@ -434,7 +439,7 @@ function createContentExtraction(context, targeting) {
       // An SVG description (lower-case name) is a label of its own.
       return "space";
     }
-    if (!display || /^(inline|contents|ruby|ruby-base)$/.test(display)) {
+    if (!display || /^(inline|contents|ruby|ruby-base|math)$/.test(display)) {
       return "";
     }
     const isFloating = /^(left|right)$/.test(style.float);
@@ -612,7 +617,11 @@ function createContentExtraction(context, targeting) {
   }
 
   // KaTeX and MathJax draw a formula as glyphs or paths; only the TeX source they keep beside it holds the meaning.
+  // MathML that comes without TeX is written out on one line instead.
   function getTexSource(element) {
+    if (element.nodeName === "math") {
+      return mathToText(element);
+    }
     const isMathJax = element.nodeName.toUpperCase() === "MJX-CONTAINER";
     if (!isMathJax && (!element.classList || !element.classList.contains("katex"))) {
       return "";
@@ -620,7 +629,9 @@ function createContentExtraction(context, targeting) {
     const annotation = element.querySelector('annotation[encoding="application/x-tex"]');
     const tex = annotation ? annotation.textContent.trim() : isMathJax ? getMathJaxSource(element) : "";
     if (!tex) {
-      return "";
+      // MathJax 3 keeps no TeX in the page, only the MathML it keeps for screen readers.
+      const math = isMathJax && element.querySelector("mjx-assistive-mml > math");
+      return math ? mathToText(math) : "";
     }
     const parent = element.parentElement;
     const isDisplay = isMathJax
@@ -630,10 +641,82 @@ function createContentExtraction(context, targeting) {
     return delimiter + tex + delimiter;
   }
 
+  // U+2061 to U+2064 are invisible operators; the first one stands between a function and what it is applied to.
+  function mathToText(math) {
+    return linearMath(math).replace(/\u2061(?=\()|[\u2062-\u2064]/g, "").replace(/\u2061/g, " ").trim();
+  }
+
+  // Elements it does not know give the text of their children.
+  function linearMath(node) {
+    const name = node.localName;
+    if (/^(annotation|annotation-xml|mphantom)$/.test(name)) {
+      return "";
+    }
+    const children = Array.from(node.children);
+    if (!children.length) {
+      return name === "mtext" ? node.textContent : node.textContent.trim();
+    }
+    const parts = children.map(linearMath);
+    // A part of several characters is bracketed, unless it is a single token or already stands between brackets.
+    const group = function (index) {
+      const part = parts[index] || "";
+      return part.length > 1 && children[index].children.length && !isFencedMath(children[index]) ? "(" + part + ")" : part;
+    };
+    // A letter or digit after a script or a fraction is kept out of it: x^n y, not x^ny. An accent is no script.
+    const join = function () {
+      return parts.reduce(function (text, part, index) {
+        const isAfterScript = index && /^(mfrac|msub|msup|msubsup|munder|mover|munderover)$/.test(children[index - 1].localName);
+        return text + (isAfterScript && !/\p{M}$/u.test(text) && /^[\p{L}\p{N}]/u.test(part) ? " " : "") + part;
+      }, "");
+    };
+    // In a table of aligned equations the cells are halves of one equation.
+    const isAligned = function (table) { return /^right left/.test(table.getAttribute("columnalign") || ""); };
+
+    switch (name) {
+      // A fraction without a line is a binomial coefficient.
+      case "mfrac": return node.getAttribute("linethickness") === "0" ? parts.join(" ") : group(0) + "/" + group(1);
+      case "msqrt": return "\u221A(" + join() + ")";
+      case "mroot": return "\u221A[" + parts[1] + "](" + parts[0] + ")";
+      case "msub": return group(0) + "_" + group(1);
+      // A prime is written without the caret.
+      case "msup": return group(0) + (/^[\u2032-\u2034\u2057']+$/.test(parts[1]) ? parts[1] : "^" + group(1));
+      case "msubsup":
+      case "munderover": return group(0) + "_" + group(1) + "^" + group(2);
+      case "munder":
+      case "mover": {
+        const mark = MATH_ACCENTS[parts[1]];
+        if (mark === undefined) {
+          return group(0) + (name === "mover" ? "^" : "_") + group(1);
+        }
+        // The same line under a letter underlines it.
+        const combining = name === "munder" && mark === "\u0305" ? "\u0332" : mark;
+        return Array.from(parts[0], function (character) { return character + combining; }).join("");
+      }
+      case "mfenced": {
+        const attribute = function (key, fallback) { return node.hasAttribute(key) ? node.getAttribute(key) : fallback; };
+        return attribute("open", "(") + parts.join(attribute("separators", ",").trim().charAt(0)) + attribute("close", ")");
+      }
+      case "mtable": return parts.join(isAligned(node) ? "\n" : "; ");
+      case "mtr": return parts.join(isAligned(node.parentElement) ? "" : ", ");
+      // The first cell is the number of the equation.
+      case "mlabeledtr": return parts.slice(1).join(isAligned(node.parentElement) ? "" : ", ") + " " + parts[0];
+      default: return join();
+    }
+  }
+
+  function isFencedMath(node) {
+    const first = node.firstElementChild;
+    const last = node.lastElementChild;
+    return node.localName === "mfenced" || (!!first && first.localName === "mo" && last.localName === "mo"
+      && /^[([{\u27E8|\u2016]$/.test(first.textContent) && /^[)\]}\u27E9|\u2016]$/.test(last.textContent));
+  }
+
   // Wikipedia puts a copy of the formula for screen readers in front of the drawing, out of sight.
   function isFormulaTwin(element) {
     const next = element.nextElementSibling;
-    return !!next && next.nodeName.toUpperCase() === "MJX-CONTAINER" && !!element.querySelector(":scope > math") && !!getTexSource(next);
+    // Only a drawing with a TeX source replaces that copy; without one the copy is all the text there is.
+    return !!next && next.nodeName.toUpperCase() === "MJX-CONTAINER" && !!element.querySelector(":scope > math")
+      && !!(next.querySelector('annotation[encoding="application/x-tex"]') || getMathJaxSource(next));
   }
 
   // MathJax 4 puts the source on the drawing of the whole formula; Wikipedia keeps it in its own data attribute.

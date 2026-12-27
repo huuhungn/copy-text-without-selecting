@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Formulas without TeX</title>
+    <style>
+      body { font: 16px/1.8 sans-serif; margin: 24px; }
+      mjx-container { position: relative; }
+      mjx-assistive-mml { position: absolute; top: 0; left: 0; clip: rect(1px, 1px, 1px, 1px); height: 1px; overflow: hidden; display: block; user-select: none; }
+      mjx-mi::before { content: "E"; }
+    </style>
+  </head>
+  <body>
+    <!-- MathJax 3 keeps no TeX in the page: a drawing hidden from screen readers and, beside it, MathML for them. -->
+    <p id="mathjax3">Both hold. Here <mjx-container class="MathJax" jax="CHTML"><mjx-math aria-hidden="true"><mjx-mi id="mathjax3-html"></mjx-mi></mjx-math><mjx-assistive-mml unselectable="on" display="inline"><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>E</mi><mo>=</mo><mi>m</mi><msup><mi>c</mi><mn>2</mn></msup></math></mjx-assistive-mml></mjx-container> and <mjx-container class="MathJax" jax="SVG"><svg aria-hidden="true" width="20" height="16"><g data-mml-node="math"><path id="mathjax3-svg" d="M0 0h20v16H0z"></path></g></svg><mjx-assistive-mml unselectable="on" display="inline"><math xmlns="http://www.w3.org/1998/Math/MathML"><msqrt><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><mn>1</mn></msqrt></math></mjx-assistive-mml></mjx-container> do.</p>
+    <p id="native">Half of <math><msup><mi>a</mi><mn>2</mn></msup></math> is <math><mfrac><msup><mi>a</mi><mn>2</mn></msup><mn>2</mn></mfrac></math> here.</p>
+    <!-- Visible MathML that only happens to stand before a drawing without TeX is not a copy of it. -->
+    <p id="twin"><span><math><mi>n</mi></math></span> <mjx-container class="MathJax" jax="SVG"><svg aria-hidden="true" width="20" height="16"><g data-mml-node="math"><path d="M0 0h20v16H0z"></path></g></svg><mjx-assistive-mml><math xmlns="http://www.w3.org/1998/Math/MathML"><mi>k</mi></math></mjx-assistive-mml></mjx-container></p>
+  </body>
+</html>

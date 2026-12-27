@@ -555,6 +555,48 @@ test("a KaTeX or MathJax formula is copied as TeX from under its root sign, in a
   await page.close();
 });
 
+test("a MathJax 3 or native MathML formula without TeX is written out on one line", async function () {
+  const { page } = await openPage("fixtures/mathml-formulas.html");
+  async function expectCopy(expected, copy) {
+    await clearClipboard(page);
+    await copy();
+    await expect.poll(async function () { return readClipboard(page); }).toBe(expected);
+  }
+  const sentence = "Here E=mc^2 and \u221A(x^2+1) do.";
+  await expectCopy("E=mc^2", function () { return altClick(page.locator("#mathjax3-html")); });
+  await expectCopy("\u221A(x^2+1)", function () { return altClick(page.locator("#mathjax3-svg")); });
+
+  // The wheel widens the text under the mouse to its sentence, then to its paragraph.
+  for (const [selector, phrase, steps, expected] of [
+    ["#mathjax3", "do.", 1, sentence],
+    ["#mathjax3", "do.", 2, "Both hold. " + sentence],
+    ["#native", "here.", 2, "Half of a^2 is (a^2)/2 here."],
+  ]) {
+    const point = await getTextRangePoint(page, selector, phrase);
+    await clearClipboard(page);
+    await page.mouse.move(point.x - 1, point.y);
+    await page.keyboard.down("Alt");
+    await page.mouse.move(point.x, point.y);
+    for (let step = 0; step < steps; step += 1) {
+      await page.mouse.wheel(0, -120);
+      await page.waitForTimeout(400);
+    }
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return readClipboard(page); }).toBe(expected);
+  }
+
+  await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#mathjax3")); });
+  await expectCopy("Both hold. " + sentence, function () { return altClick(page.locator("#mathjax3")); });
+  expect(await readClipboardHtml(page)).not.toContain("<math");
+  await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#twin")); });
+  await expectCopy("n k", function () { return altClick(page.locator("#twin math").first()); });
+  await page.evaluate(function () { getSelection().removeAllRanges(); });
+
+  await page.close();
+});
+
 test("a selection with a formula keeps its cells, blank lines and visible text", async function () {
   const { page } = await openPage("fixtures/formula-selection.html");
   await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#mixed")); });

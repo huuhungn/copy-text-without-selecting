@@ -95,6 +95,68 @@ test("an editor line is read as it stands, and a wrapped Ace line as one", funct
   assert.equal(read(".ace_line_group", [row("  ", "const a = "), row("\u00a0\u00a0", "1;")]), "  const a = 1;");
 });
 
+// A MathML element: its local name, then its attributes and its children, a string standing for a token's text.
+function mathml(name, attributes, children) {
+  const isToken = typeof children === "string";
+  const node = element(name, { display: name === "math" ? "math" : "block math" }, isToken ? [text(children)] : children);
+  node.localName = name;
+  node.children = isToken ? [] : children;
+  node.firstElementChild = node.children[0] || null;
+  node.lastElementChild = node.children[node.children.length - 1] || null;
+  node.getAttribute = function (key) { return key in attributes ? attributes[key] : null; };
+  node.hasAttribute = function (key) { return key in attributes; };
+  return node;
+}
+
+test("MathML without TeX is written out on one line", function () {
+  const mi = function (value) { return mathml("mi", {}, value); };
+  const mn = function (value) { return mathml("mn", {}, value); };
+  const mo = function (value) { return mathml("mo", {}, value); };
+  const row = function () { return mathml("mrow", {}, Array.from(arguments)); };
+  const of = function (name) { return mathml(name, {}, Array.from(arguments).slice(1)); };
+  const table = function (attributes, rows) {
+    return mathml("mtable", attributes, rows.map(function (cells) {
+      return mathml("mtr", {}, cells.map(function (cell) { return mathml("mtd", {}, [cell]); }));
+    }));
+  };
+  [
+    [of("mfrac", row(mi("a"), mo("+"), mi("b")), mn("12")), "(a+b)/12"],
+    [mathml("mfrac", { linethickness: "0" }, [mi("n"), mi("k")]), "n k"],
+    [row(of("msubsup", mi("x"), mi("i"), mn("2")), mi("y")), "x_i^2 y"],
+    [of("msup", row(mo("("), mi("a"), mo(")")), mn("2")), "(a)^2"],
+    [of("msup", row(mi("a"), mo("+"), mi("b")), mn("2")), "(a+b)^2"],
+    [of("msup", mi("f"), mo("\u2032")), "f\u2032"],
+    [row(of("msub", mi("a"), mn("1")), of("msqrt", mi("x")), of("mroot", mi("y"), mn("3"))), "a_1\u221A(x)\u221A[3](y)"],
+    [row(of("mover", mi("x"), mo("\u2192")), of("mover", mi("y"), mo("^")), of("mover", row(mi("A"), mi("B")), mo("\u2015"))), "x\u20D7y\u0302A\u0305B\u0305"],
+    [of("munder", mi("a"), mo("\u2015")), "a\u0332"],
+    [row(of("munderover", mo("\u2211"), row(mi("i"), mo("="), mn("1")), mi("n")), mi("i")), "\u2211_(i=1)^n i"],
+    [row(of("munder", mo("lim"), row(mi("x"), mo("\u2192"), mn("0"))), mi("x")), "lim_(x\u21920) x"],
+    [row(mi("sin"), mo("\u2061"), mi("x"), mo("\u2062"), mi("y")), "sin xy"],
+    [mathml("mfenced", { open: "[" }, [mn("1"), mn("2")]), "[1,2)"],
+    [table({}, [[mn("1"), mn("2")], [mn("3"), mn("4")]]), "1, 2; 3, 4"],
+    [table({ columnalign: "right left" }, [[mi("a"), row(mo("="), mi("b"))], [mi("c"), row(mo("="), mi("d"))]]), "a=b\nc=d"],
+    [of("semantics", row(mi("z")), mathml("annotation", {}, "TeX")), "z"],
+    [of("munknown", mi("p"), mi("q")), "pq"],
+  ].forEach(function ([formula, expected]) {
+    assert.equal(visibleLines(element("P", {}, [mathml("math", {}, [formula])])), expected);
+  });
+});
+
+test("only a drawing with a TeX source replaces the MathML in front of it", function () {
+  const read = function (drawing) {
+    const copy = element("SPAN", { display: "inline" }, [mathml("math", {}, [mathml("mi", {}, "a")])]);
+    copy.querySelector = function () { return copy.childNodes[0]; };
+    const container = element("MJX-CONTAINER", { display: "inline" }, []);
+    container.querySelector = function (selector) {
+      if (selector.startsWith("mjx-assistive-mml")) return mathml("math", {}, [mathml("mi", {}, "b")]);
+      return selector.includes("data-mml-node") ? drawing : null;
+    };
+    return visibleLines(element("P", {}, [copy, text(" "), container]));
+  };
+  assert.equal(read(null), "a b");
+  assert.equal(read({ getAttribute: function (key) { return key === "data-latex" ? "b" : null; } }), "$b$");
+});
+
 test("visible lines break at blocks and line breaks, not at inline markup", function () {
   const inline = { display: "inline" };
   assert.equal(visibleLines(element("DIV", {}, [
