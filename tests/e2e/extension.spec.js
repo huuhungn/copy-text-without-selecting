@@ -102,6 +102,10 @@ async function launchExtensionContext() {
   }
 
   extensionId = new URL(serviceWorker.url()).host;
+  // A fresh install opens the options page and may take over an empty tab, so let that happen first.
+  await expect.poll(function () {
+    return context.pages().some(function (page) { return page.url() === `chrome-extension://${extensionId}/options.html`; });
+  }, { message: "the options page opens after installing", timeout: 15000 }).toBe(true);
   // Calls into a fresh service worker can hang until a page exists, so initialize through an extension page.
   const extensionPage = await openExtensionPage("popup.html");
   await extensionPage.evaluate(function () {
@@ -2626,7 +2630,7 @@ test("typing a history size in the popup never trims history to an intermediate 
 });
 
 test("the options page explains the gestures with the current keys and links to the latest version", async function () {
-  await updateSyncSettings({ metaKey: "CtrlShift", uiLanguage: "en" });
+  await updateSyncSettings({ metaKey: "CtrlShift", uiLanguage: "en", previewEnabled: true, keyboardShortcutEnabled: true });
   const page = await openExtensionPage("options.html");
   const popupPage = await openExtensionPage("popup.html");
   try {
@@ -2654,7 +2658,7 @@ test("the options page explains the gestures with the current keys and links to 
 });
 
 test("the shortcut prefers the element under the mouse over a button that was clicked before", async function () {
-  const page = await openHtml('<button id="clicked">Clicked before</button><button>Reached with Tab</button><input id="field" value="Typed"><p id="hovered">Under the mouse</p>');
+  const page = await openHtml('<button id="clicked">Clicked before</button><details><summary>Reached with Tab</summary></details><input id="field" value="Typed"><p id="hovered">Under the mouse</p>');
   try {
     await page.locator("#clicked").click();
     await page.locator("#hovered").hover();
@@ -2666,6 +2670,17 @@ test("the shortcut prefers the element under the mouse over a button that was cl
     await pressShortcut("/fixtures/basic-copy.html");
     await expect.poll(function () { return readClipboard(page); }).toBe("Reached with Tab");
 
+    // Focus on a container does not copy all of it.
+    await page.evaluate(function () {
+      const main = document.body.appendChild(document.createElement("main"));
+      main.tabIndex = -1;
+      main.textContent = "Whole page";
+      main.focus();
+    });
+    await pressShortcut("/fixtures/basic-copy.html");
+    await expect.poll(function () { return readClipboard(page); }).toBe("Under the mouse");
+
+    await clearClipboard(page);
     await page.locator("#field").click();
     await page.locator("#hovered").hover();
     await pressShortcut("/fixtures/basic-copy.html");
