@@ -427,15 +427,32 @@ test("a selection that touches a KaTeX formula is copied with its TeX source", a
 
   await copySelection("#display", "#display .katex-html");
   await expect.poll(async function () { return readClipboard(page); }).toBe("$$a+b$$");
+
+  await copySelection("#mathjax-sentence", "#mathjax-sentence");
+  await expect.poll(async function () { return readClipboard(page); }).toBe("Let $p^2$ be even.");
   await page.close();
 });
 
-test("a KaTeX formula is copied as TeX from under its root sign, in a link and without a drawing", async function () {
+test("safe mode skips a code editor but not a read-only code viewer", async function () {
+  const { page } = await openPage("fixtures/editable-surfaces.html");
+  await altClick(page.locator("#code-viewer"));
+  await expect.poll(async function () { return readClipboard(page); }).toBe("read only line");
+  await clearClipboard(page);
+  await altClick(page.locator("#code-editor"));
+  await page.waitForTimeout(400);
+  expect(await readClipboard(page)).toBe("");
+  await page.close();
+});
+
+test("a KaTeX or MathJax formula is copied as TeX from under its root sign, in a link and without a drawing", async function () {
   const { page } = await openPage("fixtures/formula-selection.html");
   for (const [selector, expected] of [
     ["#radical", "$\\sqrt{y}$"],
     ["#theorem", "[Theorem\\_1 $\\frac{a_1}{b}$](https://example.com/theorem)"],
     ["#mathml-only", "$z+w$"],
+    ["#mathjax-svg", "$p^2$"],
+    ["#mathjax-html", "$$q+r$$"],
+    ["#mathjax-wikipedia", "$e^{i \\pi}$"],
   ]) {
     await clearClipboard(page);
     await altClick(page.locator(selector));
@@ -549,6 +566,23 @@ test("the wheel widens a formula without a drawing to its sentence and paragraph
     await page.mouse.move(1, 1);
   }
   // Leave room in the history for tests that count its entries.
+  await clearHistory();
+  await page.close();
+});
+
+test("the wheel widens a drawn MathJax formula to its own sentence", async function () {
+  const { page } = await openPage("fixtures/formula-selection.html");
+  for (const [selector, expected] of [["#drawn-middle", "Let $m$ be odd."], ["#drawn-last", "Then use $n$"]]) {
+    await clearClipboard(page);
+    const box = await page.locator(selector).boundingBox();
+    await page.keyboard.down("Alt");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -100);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+    await page.mouse.move(1, 1);
+  }
   await clearHistory();
   await page.close();
 });

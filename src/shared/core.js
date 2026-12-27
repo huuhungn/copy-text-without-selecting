@@ -313,7 +313,7 @@ var DEFAULT_SETTINGS = {
         if (!element || typeof element.closest !== "function") return false;
         var tagName = String(element.nodeName || "").toUpperCase();
         if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") return false;
-        return !!element.closest(["[contenteditable]:not([contenteditable='false'])","[role='textbox']", ".CodeMirror", ".cm-editor", ".ProseMirror", ".monaco-editor", ".ace_editor"].join(","));
+        return !!element.closest(["[contenteditable]:not([contenteditable='false'])","[role='textbox']", ".CodeMirror", ".cm-editor:not(:has(.cm-content[contenteditable='false']))", ".ProseMirror", ".monaco-editor", ".ace_editor"].join(","));
     }
 
     function toggleDomain(excludedDomains, domain) {

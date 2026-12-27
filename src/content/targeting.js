@@ -50,11 +50,16 @@ function createContentTargeting(context, dependencies) {
 
     const caretRange = baseTarget ? null : getCaretRangeAtPoint(clientX, clientY, sourceNode);
     let textNode = caretRange && caretRange.startContainer;
+    let caretOffset = baseTarget && Number.isFinite(baseTarget.caretOffset) ? baseTarget.caretOffset : caretRange && caretRange.startOffset;
     if (baseTarget && baseTarget.kind === "text") {
-      // The target of a formula is its element.
-      textNode = baseTarget.node.nodeType === Node.ELEMENT_NODE ? getVisibleTextNodes(baseTarget.node)[0] : baseTarget.node;
+      textNode = baseTarget.node;
+      if (textNode.nodeType === Node.ELEMENT_NODE) {
+        // The target of a formula is its element.
+        const anchor = getFormulaAnchor(textNode);
+        textNode = anchor && anchor.node;
+        caretOffset = anchor && anchor.offset;
+      }
     }
-    const caretOffset = baseTarget && Number.isFinite(baseTarget.caretOffset) ? baseTarget.caretOffset : caretRange && caretRange.startOffset;
     if (!textNode || textNode.nodeType !== Node.TEXT_NODE) {
       return null;
     }
@@ -90,6 +95,21 @@ function createContentTargeting(context, dependencies) {
     }
 
     return null;
+  }
+
+  // The place in the text where a formula stands: in its own text, or, when it is only a drawing, in the text that
+  // follows it or else comes before it in the same paragraph.
+  function getFormulaAnchor(formula) {
+    const ownText = getVisibleTextNodes(formula)[0];
+    if (ownText) {
+      return { node: ownText, offset: 0 };
+    }
+    const textNodes = getVisibleTextNodes(findScopeParagraphElement(formula));
+    const next = textNodes.find(function (node) {
+      return formula.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING;
+    });
+    const previous = textNodes[textNodes.length - 1];
+    return next ? { node: next, offset: 0 } : previous ? { node: previous, offset: previous.textContent.length } : null;
   }
 
   function expandToSentence(textNode, offset) {
@@ -559,15 +579,16 @@ function createContentTargeting(context, dependencies) {
       return semanticElement;
     }
 
-    // KaTeX draws a root sign as an SVG over the formula.
-    if (isGraphicOnlyTarget(initialElement) && !extraction().getEnclosingFormula(initialElement)) {
+    // KaTeX draws a root sign as an SVG over the formula; MathJax can draw a whole formula as one.
+    const formula = extraction().getEnclosingFormula(initialElement);
+    if (isGraphicOnlyTarget(initialElement) && !formula) {
       return null;
     }
 
     let current = initialElement;
     while (current) {
       const tagName = current.nodeName.toUpperCase();
-      if (hasMeaningfulText(current) || tagName == "IMG" || tagName == "INPUT" || tagName == "TEXTAREA" || tagName == "SELECT") {
+      if (hasMeaningfulText(current) || current === formula || tagName == "IMG" || tagName == "INPUT" || tagName == "TEXTAREA" || tagName == "SELECT") {
         return current;
       }
       current = extraction().getComposedParentElement(current);
@@ -779,7 +800,13 @@ function createContentTargeting(context, dependencies) {
     if (node.nodeType === Node.TEXT_NODE) {
       return [createWholeTextSlice(node)];
     }
-    return getVisibleTextNodes(node).map(createWholeTextSlice);
+    const slices = getVisibleTextNodes(node).map(createWholeTextSlice);
+    if (!slices.length && extraction().getEnclosingFormula(node)) {
+      // A formula that is only a drawing stands at one place in the text around it.
+      const anchor = getFormulaAnchor(node);
+      return anchor ? [{ node: anchor.node, startOffset: anchor.offset, endOffset: anchor.offset }] : [];
+    }
+    return slices;
   }
 
   function createWholeTextSlice(node) {
@@ -925,6 +952,7 @@ function createContentTargeting(context, dependencies) {
     getSentenceSegments,
     findScopeParagraphElement,
     getVisibleTextNodes,
+    getFormulaAnchor,
     collectComposedTextNodes,
     getTextBoundary,
     createScopeElementTarget,
