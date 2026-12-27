@@ -530,7 +530,15 @@ function createContentExtraction(context, targeting) {
     if (tex) {
       // A sentence takes the whole formula when it holds any of its text.
       if (!options.slices || (isFormulaTaken(node, options) && !isLeftOut(style, options))) {
+        // KaTeX wraps a displayed formula in a block; for MathJax the formula itself is the block.
+        const isBlock = getTextBoundary(node, style) === "block";
+        if (isBlock) {
+          writeBoundary(node, style, writer, options);
+        }
         writer.write(tex);
+        if (isBlock) {
+          writeBoundary(node, style, writer, options);
+        }
       }
       return;
     }
