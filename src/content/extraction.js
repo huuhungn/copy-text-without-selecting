@@ -168,12 +168,12 @@ function createContentExtraction(context, targeting) {
 
   // Labels can be hidden on purpose, so this reads hidden text too.
   function getTextOutsideTextAreas(node) {
-    if (/^textarea$/i.test(node.nodeName)) {
-      return "";
+    if (node.nodeType === Node.TEXT_NODE) {
+      return node.textContent;
     }
-    return node.childNodes && node.childNodes.length
+    return node.nodeType === Node.ELEMENT_NODE && !/^textarea$/i.test(node.nodeName)
       ? Array.from(node.childNodes).map(getTextOutsideTextAreas).join("")
-      : String(node.textContent || "");
+      : "";
   }
 
   function getAccessibleElementLabel(element) {

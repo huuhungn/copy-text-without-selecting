@@ -2591,6 +2591,14 @@ test("a text area next to copied text adds nothing to it", async function () {
     await page.locator("#label").dblclick({ modifiers: ["Alt"] });
     await expect.poll(function () { return readClipboard(page); }).toContain("#:~:text=");
     expect(await readClipboard(page)).not.toContain("SECRET");
+
+    // A label can refer to an element that holds a text area or a comment.
+    await page.evaluate(function () {
+      document.body.innerHTML = '<div id="row">Rename<!-- HIDDEN --><textarea>SECRET</textarea></div><button aria-labelledby="row"></button>';
+    });
+    await clearHistory();
+    await altClick(page.locator("button"));
+    await expect.poll(readHistoryTexts).toEqual(["Rename"]);
   } finally {
     await page.close();
   }
