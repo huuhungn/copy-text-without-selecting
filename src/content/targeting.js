@@ -9,7 +9,7 @@ function createContentTargeting(context, dependencies) {
   const SCOPE_PARAGRAPH = 2;
   const SCOPE_CONTAINER = 3;
   const BLANK_SPACE_TOLERANCE = 48;
-  const TEXT_ENTRY_SELECTOR = "input:not([type='button'], [type='submit'], [type='reset']), textarea, [contenteditable], [role='textbox']";
+  const TEXT_ENTRY_SELECTOR = "input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image']), textarea, [contenteditable], [role='textbox']";
 
   function settings() {
     return context.state.settings;
@@ -37,6 +37,7 @@ function createContentTargeting(context, dependencies) {
   function syncPointerState(event) {
     hoverState.pointerClientX = event.clientX;
     hoverState.pointerClientY = event.clientY;
+    hoverState.pointerTime = Date.now();
   }
 
   function resolveScopedTarget(sourceNode, clientX, clientY, level, baseTarget) {
@@ -729,11 +730,15 @@ function createContentTargeting(context, dependencies) {
       return false;
     }
     let element = getElementNode(node);
+    let isNewTree = true;
     while (element) {
-      if (utils.isEditableSurface(element)) {
+      // The check covers every ancestor in the same tree, except for a form field, which it leaves out itself.
+      if (isNewTree && utils.isEditableSurface(element)) {
         return true;
       }
-      element = extraction().getComposedParentElement(element);
+      const parent = extraction().getComposedParentElement(element);
+      isNewTree = parent !== element.parentElement || /^(INPUT|TEXTAREA|SELECT)$/i.test(element.nodeName);
+      element = parent;
     }
     return false;
   }
@@ -867,6 +872,15 @@ function createContentTargeting(context, dependencies) {
   }
 
   function resolveShortcutTarget() {
+    return resolveShortcut().target;
+  }
+
+  // Every frame of a tab has its own candidate; the background gives the shortcut to the frame with the highest rank.
+  function getShortcutRank() {
+    return { rank: resolveShortcut().rank, pointerTime: hoverState.pointerTime };
+  }
+
+  function resolveShortcut() {
     // Selection and focus count only in the frame the user is in: not when a child frame holds
     // focus, and not in a subframe without focus (its selection is stale).
     const activeElement = getDeepActiveElement(document);
@@ -874,14 +888,14 @@ function createContentTargeting(context, dependencies) {
 
     const selection = window.getSelection ? window.getSelection() : null;
     if (ownsFocus && selection && selection.rangeCount && !selection.isCollapsed && String(selection.toString() || "").trim()) {
-      return selection.anchorNode || selection.getRangeAt(0).commonAncestorContainer;
+      return { rank: 5, target: selection.anchorNode || selection.getRangeAt(0).commonAncestorContainer };
     }
 
     if (ownsFocus && activeElement && (activeElement.nodeName == "INPUT" || activeElement.nodeName == "TEXTAREA")) {
       const start = typeof activeElement.selectionStart == "number" ? activeElement.selectionStart : 0;
       const end = typeof activeElement.selectionEnd == "number" ? activeElement.selectionEnd : 0;
       if (end > start) {
-        return activeElement;
+        return { rank: 5, target: activeElement };
       }
     }
     const focusedElement = ownsFocus && activeElement && activeElement !== document.body && activeElement !== document.documentElement
@@ -891,19 +905,22 @@ function createContentTargeting(context, dependencies) {
     // A mouse click leaves the focus behind on a button; only keyboard focus beats the element under the mouse.
     // A text field always looks focused by keyboard, so there the mouse decides.
     if (isStopFocused && focusedElement.matches(":focus-visible:not(" + TEXT_ENTRY_SELECTOR + ")")) {
-      return focusedElement;
+      return { rank: 4, target: focusedElement };
     }
 
-    if (hoverState.hoveredElement && hoverState.hoveredElement.isConnected && !(isStopFocused && isPageRoot(hoverState.hoveredElement))) {
-      return hoverState.hoveredElement;
+    const hoveredElement = hoverState.hoveredElement && hoverState.hoveredElement.isConnected ? hoverState.hoveredElement : null;
+    if (isFrameElement(hoveredElement)) {
+      // What is under the mouse belongs to the frame inside it.
+      return { rank: 0, target: null };
+    }
+    if (hoveredElement && !isPageRoot(hoveredElement)) {
+      return { rank: 3, target: hoveredElement };
     }
 
     if (isStopFocused || (focusedElement && shouldIgnoreElement(focusedElement))) {
-      return focusedElement;
+      return { rank: 2, target: focusedElement };
     }
-
-    // Focus is inside this frame element: the shortcut handler defers to the frame it holds.
-    return isFrameElement(activeElement) ? activeElement : null;
+    return { rank: hoveredElement ? 1 : 0, target: hoveredElement };
   }
 
   // A script can focus a container such as <main tabindex="-1">; that does not mean "copy all of it".
@@ -1002,6 +1019,7 @@ function createContentTargeting(context, dependencies) {
     doTextSlicesContain,
     resetScopeState,
     resolveShortcutTarget,
+    getShortcutRank,
     isFrameElement,
     getDeepActiveElement,
     getNativeCopiedText,

@@ -7,11 +7,17 @@ const {
   isShortcutCopySuccess,
 } = require("../src/background/shortcut.js");
 
+function createFrame(frameId, rank, pointerTime) {
+  return { frameId: frameId, result: rank === null ? null : { rank: rank, pointerTime: pointerTime || 0 } };
+}
+
 function createShortcutUtils(overrides) {
   const config = Object.assign({
     keyboardShortcutEnabled: true,
     activeTab: { id: 7, url: "https://example.com/article" },
     excluded: false,
+    // What each look at the frames of the tab returns.
+    frames: [[createFrame(0, 3)]],
   }, overrides || {});
 
   return {
@@ -29,6 +35,9 @@ function createShortcutUtils(overrides) {
       return config.activeTab ? [config.activeTab] : [];
     },
     safeExecuteScript: async function (details) {
+      if (details.func) {
+        return config.frames.shift() || [];
+      }
       config.events.push({ type: "executeScript", details: details });
       return [];
     },
@@ -100,30 +109,71 @@ test("shortcut copy reports when content does not copy", async function () {
 test("shortcut copy injects the content script before retrying", async function () {
   const originalChrome = global.chrome;
   const events = [];
-  let attempts = 0;
   global.chrome = {
     tabs: {
       sendMessage: async function () {
-        attempts += 1;
-        events.push({ type: "sendMessage", attempts: attempts });
-        if (attempts === 1) {
-          throw new Error("Could not establish connection.");
-        }
+        events.push({ type: "sendMessage" });
         return { ok: true, copied: true };
       },
     },
   };
 
   try {
-    const result = await triggerShortcutCopy(createShortcutUtils({ events: events }), async function () {});
+    const frames = [[createFrame(0, null)], [createFrame(0, 3)]];
+    const result = await triggerShortcutCopy(createShortcutUtils({ events: events, frames: frames }), async function () {});
 
     assert.deepEqual(events.map(function (event) { return event.type; }), [
-      "sendMessage",
       "executeScript",
       "sendMessage",
     ]);
     assert.equal(result.copied, true);
     assert.equal(result.reason, "copied");
+  } finally {
+    global.chrome = originalChrome;
+  }
+});
+
+test("the shortcut goes to the one frame with the best candidate", async function () {
+  const originalChrome = global.chrome;
+  let sentTo = [];
+  global.chrome = {
+    tabs: {
+      sendMessage: async function (tabId, message, options) {
+        sentTo.push(options.frameId);
+        return { ok: true, copied: true };
+      },
+    },
+  };
+
+  try {
+    for (const [frames, expected] of [
+      [[createFrame(0, 3), createFrame(4, 2)], 0],
+      [[createFrame(0, 3), createFrame(4, 5)], 4],
+      [[createFrame(0, 3, 10), createFrame(4, 3, 20)], 4],
+      [[createFrame(4, 0, 20), createFrame(0, 0)], 0],
+      [[createFrame(4, null), createFrame(0, 1)], 0],
+    ]) {
+      sentTo = [];
+      await triggerShortcutCopy(createShortcutUtils({ frames: [frames] }), async function () {});
+      assert.deepEqual(sentTo, [expected]);
+    }
+  } finally {
+    global.chrome = originalChrome;
+  }
+});
+
+test("a frame that never answers does not block the shortcut", async function () {
+  const originalChrome = global.chrome;
+  const sentTo = [];
+  global.chrome = { tabs: { sendMessage: async function (tabId, message, options) {
+    sentTo.push(options.frameId);
+    return { ok: true, copied: true };
+  } } };
+  try {
+    const utils = createShortcutUtils({});
+    utils.safeExecuteScript = function () { return new Promise(function () {}); };
+    assert.equal((await triggerShortcutCopy(utils, async function () {})).copied, true);
+    assert.deepEqual(sentTo, [0]);
   } finally {
     global.chrome = originalChrome;
   }

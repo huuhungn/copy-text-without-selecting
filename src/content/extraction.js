@@ -166,6 +166,16 @@ function createContentExtraction(context, targeting) {
     return getAccessibleElementLabel(element);
   }
 
+  // Labels can be hidden on purpose, so this reads hidden text too.
+  function getTextOutsideTextAreas(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return node.textContent;
+    }
+    return node.nodeType === Node.ELEMENT_NODE && !/^textarea$/i.test(node.nodeName)
+      ? Array.from(node.childNodes).map(getTextOutsideTextAreas).join("")
+      : "";
+  }
+
   function getAccessibleElementLabel(element) {
     if (!element) {
       return { text: "", source: "" };
@@ -176,7 +186,7 @@ function createContentExtraction(context, targeting) {
       const labelledText = labelledBy.split(/\s+/).map(function (id) {
         const root = typeof element.getRootNode == "function" ? element.getRootNode() : null;
         const labelledElement = root && typeof root.getElementById == "function" ? root.getElementById(id) : null;
-        return labelledElement ? labelledElement.textContent : "";
+        return labelledElement ? getTextOutsideTextAreas(labelledElement) : "";
       }).join(" ");
       const normalizedLabelledText = normalizeAccessibleLabel(labelledText);
       if (normalizedLabelledText) {
@@ -357,7 +367,7 @@ function createContentExtraction(context, targeting) {
     if (node.nodeType != Node.ELEMENT_NODE || !targeting.isElementShown(node, getStyle(node))) {
       return false;
     }
-    if (/^(IMG|INPUT)$/i.test(node.nodeName)) {
+    if (/^(IMG|INPUT|TEXTAREA)$/i.test(node.nodeName)) {
       return !!String(node.getAttribute("alt") || "").trim();
     }
     return getComposedChildren(node).some(hasComposedText);
@@ -569,7 +579,8 @@ function createContentExtraction(context, targeting) {
     const aside = isLeftOut(style, options) && /^(absolute|fixed)$/.test(style.position) ? writer.startCell() : null;
     writeBoundary(node, style, writer, options);
     const start = writer.mark();
-    getComposedChildren(node).forEach(function (child) {
+    // Like other fields, a text area adds nothing to the text around it: it can hold a secret, or an old value.
+    (tagName === "TEXTAREA" ? [] : getComposedChildren(node)).forEach(function (child) {
       writeComposedText(child, style, writer, options);
     });
     if (options.keepEmptyLines && writer.isEmptySince(start) && getTextBoundary(node, style) === "block") {

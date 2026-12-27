@@ -11,8 +11,9 @@ telemetry, cloud history, or a desktop companion application.
   `chrome.storage.local` for copy history. Values of fields recognised by their
   type or name as password, one-time-code, card, token, or key fields are copied
   but not stored, also when the page's own button copies them. A secret that a
-  page shows as ordinary text, or that its button copies from a shadow root or
-  another frame, is not recognised.
+  page shows as ordinary text, or that its button copies from a closed shadow root
+  or another frame, is not recognised. Text areas inside a copied table, form, or
+  paragraph add nothing to the copy.
 - Nothing is stored for copies made in an Incognito window.
 - Usage counters shown in the local analytics view are stored in
   `chrome.storage.local`.

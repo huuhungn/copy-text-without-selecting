@@ -201,7 +201,7 @@ async function getServiceWorker() {
   return context.serviceWorkers()[0] || context.waitForEvent("serviceworker");
 }
 
-// Sends the shortcut message the way the background does: to every frame of the tab, without a frameId.
+// Runs the background's own handler, as Chrome does for the key; the page needs to be the active tab.
 async function pressShortcut(pageUrlPart) {
   const serviceWorker = await getServiceWorker();
   return serviceWorker.evaluate(async function (urlPart) {
@@ -209,7 +209,9 @@ async function pressShortcut(pageUrlPart) {
     const targetTab = tabs.find(function (tab) {
       return typeof tab.url === "string" && tab.url.includes(urlPart);
     });
-    return chrome.tabs.sendMessage(targetTab.id, { type: "COPY_TEXT_WITHOUT_SELECTING_SHORTCUT" });
+    await chrome.windows.update(targetTab.windowId, { focused: true });
+    await chrome.tabs.update(targetTab.id, { active: true });
+    chrome.commands.onCommand.dispatch("copy-focused-target");
   }, pageUrlPart);
 }
 
@@ -2403,7 +2405,8 @@ test("shortcut in a top-only page copies the hovered paragraph once", async func
   const { page } = await openPage("fixtures/basic-copy.html");
   await clearHistory();
   await page.locator("#plain-text").hover();
-  expect((await pressShortcut("/fixtures/basic-copy.html")).copied).toBe(true);
+  await pressShortcut("/fixtures/basic-copy.html");
+  await expect.poll(readHistoryTexts).toHaveLength(1);
   await page.waitForTimeout(500);
   const texts = await readHistoryTexts();
   expect(texts).toHaveLength(1);
@@ -2504,12 +2507,123 @@ test("shortcut shows the no-target toast once when no frame has a target", async
   const { page } = await openPage("fixtures/iframe-copy.html");
   await clearHistory();
   const toastsBefore = await readStatusToastCount();
-  const response = await pressShortcut("/fixtures/iframe-copy.html");
-  expect(response.reason).toBe("no-target");
+  await pressShortcut("/fixtures/iframe-copy.html");
+  await expect.poll(readStatusToastCount).toBe(toastsBefore + 1);
   await page.waitForTimeout(500);
   expect(await readStatusToastCount()).toBe(toastsBefore + 1);
   expect(await readHistoryTexts()).toEqual([]);
   await page.close();
+});
+
+test("the shortcut copies once when focus or selection and the mouse are in different frames", async function () {
+  const { page } = await openPage("fixtures/iframe-copy.html");
+  const outer = page.locator("#outer-text");
+  const inner = page.frameLocator("#inner-frame").locator("#frame-text");
+  const innerButton = page.frameLocator("#inner-frame").locator("#frame-button");
+  async function expectOneCopy(text) {
+    await pressShortcut("/fixtures/iframe-copy.html");
+    await expect.poll(readHistoryTexts).toEqual([text]);
+    // Give a duplicate copy from another frame time to show up.
+    await page.waitForTimeout(500);
+    expect(await readHistoryTexts()).toEqual([text]);
+    expect(await readClipboard(page)).toBe(text);
+    await clearHistory();
+  }
+  try {
+    await clearHistory();
+    await inner.evaluate(function (element) {
+      const button = document.createElement("button");
+      button.id = "frame-button";
+      button.textContent = "Frame button";
+      element.after(button);
+    });
+
+    // A button clicked inside the frame does not beat the text under the mouse outside it.
+    await innerButton.click();
+    await outer.hover();
+    await expectOneCopy(OUTER_TEXT);
+
+    // Holding the modifier does not bring back the place where the mouse left the frame.
+    await inner.click();
+    await outer.hover();
+    await page.keyboard.down("Alt");
+    await expectOneCopy(OUTER_TEXT);
+    await page.keyboard.up("Alt");
+
+    // Keyboard focus and a selection inside the frame win over the mouse outside it.
+    await inner.click();
+    await page.keyboard.press("Tab");
+    await outer.hover();
+    await expectOneCopy("Frame button");
+    await inner.dblclick({ position: { x: 5, y: 5 } });
+    await outer.hover();
+    await expectOneCopy("Embedded");
+
+    // The same the other way round: a selection outside the frame, the mouse inside it.
+    await outer.dblclick({ position: { x: 5, y: 5 } });
+    await inner.hover();
+    await expectOneCopy("Outer");
+  } finally {
+    await page.close();
+  }
+});
+
+test("a field inside an editor is skipped like the editor", async function () {
+  const page = await openHtml('<div contenteditable="true">Draft <input id="field" value="Inside"></div><p id="after">After</p>');
+  try {
+    await clearHistory();
+    await altClick(page.locator("#field"));
+    await altClick(page.locator("#after"));
+    await expect.poll(readHistoryTexts).toEqual(["After"]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a text area next to copied text adds nothing to it", async function () {
+  const page = await openHtml('<table><tr><td id="label">Private key</td><td><textarea name="private_key">SECRET-VALUE</textarea></td></tr></table>');
+  try {
+    await clearHistory();
+    await altClick(page.locator("#label"));
+    await expect.poll(readHistoryTexts).toEqual(["Private key"]);
+    expect(await readClipboard(page)).toBe("Private key");
+
+    await page.locator("#label").dblclick({ modifiers: ["Alt"] });
+    await expect.poll(function () { return readClipboard(page); }).toContain("#:~:text=");
+    expect(await readClipboard(page)).not.toContain("SECRET");
+
+    // A label can refer to an element that holds a text area or a comment.
+    await page.evaluate(function () {
+      document.body.innerHTML = '<div id="row">Rename<!-- HIDDEN --><textarea>SECRET</textarea></div><button aria-labelledby="row"></button>';
+    });
+    await clearHistory();
+    await altClick(page.locator("button"));
+    await expect.poll(readHistoryTexts).toEqual(["Rename"]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("holding the copy key over a big table does not freeze the page", async function () {
+  const page = await openHtml('<p id="start">Start</p><table></table>');
+  try {
+    await page.evaluate(function () {
+      document.querySelector("table").innerHTML = "<tr><td>Cell text</td><td>Cell text</td><td>Cell text</td></tr>".repeat(30000);
+      new PerformanceObserver(function (list) {
+        list.getEntries().forEach(function (entry) { window.longest = Math.max(window.longest, entry.duration); });
+      }).observe({ type: "longtask" });
+    });
+    await page.locator("#start").hover();
+    await page.waitForTimeout(500);
+    await page.evaluate(function () { window.longest = 0; });
+    await page.keyboard.down("Alt");
+    await page.locator("td").first().hover();
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(function () { return window.longest; })).toBeLessThan(1000);
+  } finally {
+    await page.keyboard.up("Alt");
+    await page.close();
+  }
 });
 
 test("copies with a combined Alt+Ctrl modifier but not with Alt alone", async function () {
@@ -2711,6 +2825,15 @@ test("the shortcut prefers the element under the mouse over a button that was cl
     await page.keyboard.press("Tab");
     await pressShortcut("/fixtures/basic-copy.html");
     await expect.poll(function () { return readClipboard(page); }).toBe("Reached with Tab");
+
+    // So does a checkbox, which is no text field.
+    await page.evaluate(function () {
+      document.querySelector("details").insertAdjacentHTML("afterend", '<input type="checkbox" aria-label="Accept terms">');
+    });
+    await page.locator("#hovered").hover();
+    await page.keyboard.press("Tab");
+    await pressShortcut("/fixtures/basic-copy.html");
+    await expect.poll(function () { return readClipboard(page); }).toBe("Accept terms");
 
     // Focus on a container does not copy all of it.
     await page.evaluate(function () {
