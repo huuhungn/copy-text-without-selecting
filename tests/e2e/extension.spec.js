@@ -275,6 +275,14 @@ async function altClick(target) {
   await target.click({ modifiers: ["Alt"] });
 }
 
+// Clicks where the element is drawn, whatever lies there, as Ace's text takes no pointer events itself.
+async function altClickAt(page, selector, offset) {
+  const box = await page.locator(selector).first().boundingBox();
+  await page.keyboard.down("Alt");
+  await page.mouse.click(box.x + (offset ? offset.x : box.width / 2), box.y + box.height / 2);
+  await page.keyboard.up("Alt");
+}
+
 async function getTextRangePoint(page, selector, phrase) {
   return page.evaluate(function (input) {
     const element = document.querySelector(input.selector);
@@ -446,6 +454,77 @@ test("safe mode skips a code editor but not a read-only code viewer", async func
   await page.waitForTimeout(400);
   expect(await readClipboard(page)).toBe("");
   await page.close();
+});
+
+const EDITOR_LINE = '    const text = "a  b";';
+const EDITOR_CLICKS = [
+  ["#cm5 .CodeMirror-code > div:nth-child(2) pre", EDITOR_LINE],
+  ["#cm5 .CodeMirror-code > div:nth-child(2) .CodeMirror-linenumber", EDITOR_LINE],
+  // Either row of a wrapped Ace line, and its number, stand for the whole line.
+  ["#ace .ace_line_group:nth-child(2) .ace_line:nth-child(2)", EDITOR_LINE],
+  ["#ace .ace_gutter-cell:nth-child(2)", EDITOR_LINE],
+  ["#monaco .view-line:nth-child(2)", EDITOR_LINE],
+  ["#monaco .line-numbers:nth-child(2)", EDITOR_LINE],
+  // Monaco's cursor lies over this spot.
+  ["#monaco .view-line:nth-child(1)", "function greet(name) {", { x: 8 }],
+  ["#monaco-edit-context .view-line", "  return text;"],
+];
+const BLANK_EDITOR_LINES = [
+  "#cm5 .CodeMirror-code > div:nth-child(3) pre",
+  "#ace .ace_line_group:nth-child(3)",
+  "#monaco .view-line:nth-child(3)",
+];
+
+test("safe mode copies the line of a read-only CodeMirror 5, Ace or Monaco viewer and skips the editors", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  for (const [selector, expected, offset] of EDITOR_CLICKS) {
+    await clearClipboard(page);
+    await altClickAt(page, selector, offset);
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+  await clearClipboard(page);
+  for (const selector of BLANK_EDITOR_LINES) {
+    await altClickAt(page, selector);
+    await page.waitForTimeout(200);
+    expect(await readClipboard(page), selector).toBe("");
+  }
+
+  await page.evaluate(function () {
+    document.querySelectorAll("textarea.ace_text-input, #cm5 textarea").forEach(function (textarea) { textarea.readOnly = false; });
+    document.querySelectorAll("[aria-autocomplete]").forEach(function (input) { input.setAttribute("aria-autocomplete", "both"); });
+  });
+  for (const [selector, , offset] of EDITOR_CLICKS) {
+    await altClickAt(page, selector, offset);
+    await page.waitForTimeout(200);
+    expect(await readClipboard(page), selector).toBe("");
+  }
+
+  // CodeMirror 5 with inputStyle "contenteditable" has no textarea; only "nocursor" turns its code read-only.
+  await page.evaluate(function () {
+    document.querySelector("#cm5 textarea").remove();
+    document.querySelector("#cm5 .CodeMirror-code").setAttribute("contenteditable", "true");
+  });
+  await altClickAt(page, EDITOR_CLICKS[0][0]);
+  await page.waitForTimeout(200);
+  expect(await readClipboard(page)).toBe("");
+  await page.locator("#cm5 .CodeMirror-code").evaluate(function (code) { code.setAttribute("contenteditable", "false"); });
+  await altClickAt(page, EDITOR_CLICKS[0][0]);
+  await expect.poll(async function () { return readClipboard(page); }).toBe(EDITOR_LINE);
+  await page.close();
+});
+
+test("with safe mode off, one line of an editable Ace editor is copied", async function () {
+  await updateSyncSettings({ avoidEditable: false });
+  const { page } = await openPage("fixtures/code-editors.html");
+  try {
+    await page.locator("#ace textarea").evaluate(function (textarea) { textarea.readOnly = false; });
+    await altClickAt(page, "#ace .ace_line_group:nth-child(2) .ace_line");
+    await expect.poll(async function () { return readClipboard(page); }).toBe(EDITOR_LINE);
+    expect(await readClipboardHtml(page)).toContain("<pre><code>");
+  } finally {
+    await page.close();
+    await updateSyncSettings({ avoidEditable: true });
+  }
 });
 
 test("a KaTeX or MathJax formula is copied as TeX from under its root sign, in a link and without a drawing", async function () {

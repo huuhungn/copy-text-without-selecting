@@ -81,6 +81,20 @@ test("code blocks drop surrounding blank lines and invisible characters only", f
   assert.equal(extractCodeText("pre", "x = '\u{1F468}\u200D\u{1F469}'"), "x = '\u{1F468}\u200D\u{1F469}'");
 });
 
+test("an editor line is read as it stands, and a wrapped Ace line as one", function () {
+  const read = function (className, children) {
+    const line = element("DIV", {}, children);
+    line.matches = function (selector) { return selector.includes(className); };
+    line.children = children;
+    return withExtraction(function (extraction) { return extraction.extractCodeText(line); });
+  };
+  assert.equal(read(".view-line", [text("\u00a0\u00a0a\u00a0\u00a0b\u00a0")]), "  a  b");
+  const row = function (indent, code) {
+    return Object.assign(element("DIV", {}, [text(indent), text(code)]), { firstChild: text(indent) });
+  };
+  assert.equal(read(".ace_line_group", [row("  ", "const a = "), row("\u00a0\u00a0", "1;")]), "  const a = 1;");
+});
+
 test("visible lines break at blocks and line breaks, not at inline markup", function () {
   const inline = { display: "inline" };
   assert.equal(visibleLines(element("DIV", {}, [

@@ -380,6 +380,11 @@ function createContentTargeting(context, dependencies) {
       }
     }
 
+    const editorLine = getEditorLine(clientX, clientY);
+    if (editorLine) {
+      return { kind: "code", container: editorLine, rect: editorLine.getBoundingClientRect(), node: editorLine };
+    }
+
     const fallbackElement = getDeepElementTarget(sourceElement, clientX, clientY);
     let semanticElement = extraction().getClosestSemanticElement(fallbackElement);
     let deepTextTarget = semanticElement ? null : getDeepTextTarget(clientX, clientY, fallbackElement);
@@ -524,6 +529,24 @@ function createContentTargeting(context, dependencies) {
     }
 
     return null;
+  }
+
+  // The line of a code editor at the height of the mouse. The element under the mouse is not enough: Ace's text takes no
+  // pointer events, Monaco's cursor can cover a line, and a blank line holds no text to stop at.
+  function getEditorLine(clientX, clientY) {
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+      return null;
+    }
+    const element = pierceShadowDOM(document.elementFromPoint(clientX, clientY), clientX, clientY);
+    if (!element || !extraction().getClosestMatchingElement(element, ".CodeMirror-lines, .CodeMirror-gutters, .ace_content, .ace_gutter, "
+      + ".monaco-editor .lines-content, .monaco-editor .margin")) {
+      return null;
+    }
+    const editor = extraction().getClosestMatchingElement(element, ".CodeMirror, .ace_editor, .monaco-editor");
+    return editor && Array.from(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line")).find(function (line) {
+      const rect = line.getBoundingClientRect();
+      return clientY >= rect.top && clientY < rect.bottom;
+    }) || null;
   }
 
   function getDeepElementTarget(sourceElement, clientX, clientY) {

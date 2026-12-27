@@ -38,7 +38,7 @@ unpacked Chrome extension. It is not distributed through the Chrome Web Store.
 - Collect mode (`Alt+Shift+A`): join several copies into one clipboard entry
 - Hold the copy modifier and double-click to copy a link that opens the page scrolled to that text, highlighted
 - Per-site copy unlock from the popup for pages that block selecting, right-click, or `Ctrl+C`
-- Safe mode to skip rich-text editors and editable app surfaces
+- Safe mode to skip rich-text editors and editable app surfaces; a read-only CodeMirror, Ace, or Monaco viewer still copies the line under the mouse
 - Developer smart actions for JSON, SQL, JWT, timestamps, case transforms, and Base64
 
 ## Download
@@ -160,6 +160,7 @@ The repo includes fixture pages and a checklist for manual browser verification:
 
 - `fixtures/audit-regressions.html`
 - `fixtures/basic-copy.html`
+- `fixtures/code-editors.html`
 - `fixtures/editable-surfaces.html`
 - `fixtures/formula-selection.html`
 - `fixtures/frames-and-dialogs.html`

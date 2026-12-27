@@ -3,6 +3,8 @@ function createContentExtraction(context, targeting) {
   const CONTROL_SELECTOR = "input, textarea, select";
   const LINK_SELECTOR = "a[href]";
   const FORMULA_SELECTOR = ".katex, mjx-container";
+  // A line of a Monaco or Ace viewer; a wrapped Ace line is a group of them. CodeMirror 5 draws each line as a <pre>.
+  const EDITOR_LINE_SELECTOR = ".monaco-editor .view-line, .ace_line_group, .ace_text-layer > .ace_line";
   const MAX_ACCESSIBLE_LABEL_LENGTH = 500;
   // Line numbers and copy buttons that highlighters put inside a code block.
   const CODE_EXTRAS_SELECTOR = [
@@ -139,7 +141,7 @@ function createContentExtraction(context, targeting) {
   }
 
   function getClosestCodeContainer(element) {
-    const container = getClosestMatchingElement(element, "pre, code");
+    const container = getClosestMatchingElement(element, "pre, code, " + EDITOR_LINE_SELECTOR);
     const block = getClosestMatchingElement(container, "pre");
     // Some highlighters wrap every line of the block in its own <code>.
     const isSplit = block && block.querySelectorAll("code").length > 1 && Array.from(block.childNodes).every(function (child) {
@@ -735,6 +737,16 @@ function createContentExtraction(context, targeting) {
   }
 
   function extractCodeText(container) {
+    // An editor line holds exactly its code. It is read as it stands: Monaco writes spaces as no-break spaces in a line
+    // that is not preformatted, and Ace splits a wrapped line into rows that must not become lines of their own.
+    if (container.matches && container.matches(EDITOR_LINE_SELECTOR)) {
+      const rows = container.matches(".ace_line_group") ? Array.from(container.children) : [container];
+      return cleanText(rows.map(function (row, index) {
+        // Each continuation row starts with a text node of its own that only indents it.
+        const indent = index && row.firstChild && row.firstChild.nodeType === Node.TEXT_NODE ? row.firstChild.textContent.length : 0;
+        return row.textContent.slice(indent);
+      }).join("")).replace(/\s+$/, "");
+    }
     // Prompts and line numbers are often marked unselectable; that says nothing when all of the code is.
     return readCode(container, isUnselectable) || readCode(container, function () { return false; });
   }
@@ -851,7 +863,7 @@ function createContentExtraction(context, targeting) {
       }
       if (extractionContext && extractionContext.kind === "code") {
         const code = "<code>" + escapeHtmlText(getText(target)) + "</code>";
-        return getClosestMatchingElement(extractionContext.container, "pre") ? "<pre>" + code + "</pre>" : code;
+        return getClosestMatchingElement(extractionContext.container, "pre, " + EDITOR_LINE_SELECTOR) ? "<pre>" + code + "</pre>" : code;
       }
       if (extractionContext && extractionContext.kind === "link") {
         return getLinkCopyPayload(extractionContext.anchor).html;
