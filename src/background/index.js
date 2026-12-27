@@ -2,7 +2,6 @@ const utils = require("../shared/core.js");
 const {
   HISTORY_CLEANUP_ALARM,
   initializeHistoryCleanup,
-  saveAnalyticsEvent,
 } = require("./history-maintenance.js");
 const {
   initializeExtension,
@@ -19,6 +18,13 @@ if (!utils) {
   const localHistory = createLocalHistoryController(utils);
   localHistory.cleanupLegacyCompanionState().catch(function (error) {
     reportBackgroundError(utils, "Removing obsolete companion sync data failed.", error);
+  });
+
+  // The content script runs next to web pages and does not need to read what was copied elsewhere.
+  utils.safeChromeAsync(function () {
+    return chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+  }).catch(function (error) {
+    reportBackgroundError(utils, "Restricting the local storage to extension pages failed.", error);
   });
 
   utils.addListenerSafely(chrome.runtime.onInstalled, function () {
@@ -61,7 +67,7 @@ if (!utils) {
     }
 
     triggerShortcutCopy(utils, function (event) {
-      return saveAnalyticsEvent(utils, event);
+      return localHistory.addAnalyticsEvents([event]);
     }).catch(function (error) {
       reportBackgroundError(utils, "Handling shortcut command failed.", error);
     });

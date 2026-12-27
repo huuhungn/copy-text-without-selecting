@@ -756,6 +756,48 @@ test("events dispatched by the page do not copy, and its copy-password button is
   await page.close();
 });
 
+test("a password copied by a web component's own button is not recorded", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  await clearHistory();
+  await page.evaluate(function () {
+    const host = document.createElement("div");
+    document.body.prepend(host);
+    host.attachShadow({ mode: "open" }).innerHTML = '<input type="password" value="shadow-pass"><button id="copy-shadow">Copy</button>';
+    host.shadowRoot.querySelector("button").onclick = function () {
+      const field = document.createElement("textarea");
+      field.value = host.shadowRoot.querySelector("input").value;
+      document.body.append(field);
+      field.select();
+      document.execCommand("copy");
+      field.remove();
+    };
+  });
+  await page.locator("#copy-shadow").click();
+  await expect.poll(async function () { return readClipboard(page); }).toBe("shadow-pass");
+  await page.locator("#disabled-field").click({ modifiers: ["Alt"], force: true });
+  await expect.poll(readHistoryTexts).toEqual(["ID-99"]);
+  await page.close();
+});
+
+test("the script in web pages cannot read the history", async function () {
+  const { page } = await openPage("fixtures/basic-copy.html?storage-access");
+  const extensionPage = await openExtensionPage("popup.html");
+  const result = await extensionPage.evaluate(async function () {
+    const [tab] = (await chrome.tabs.query({})).filter(function (item) { return (item.url || "").includes("?storage-access"); });
+    const [injection] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: async function () {
+        const listed = await chrome.runtime.sendMessage({ type: "COPY_TEXT_LOCAL_HISTORY_LIST", payload: {} });
+        return [listed.ok, await chrome.storage.local.get("copyHistory").then(function () { return "readable"; }, function () { return "refused"; })];
+      },
+    });
+    return injection.result;
+  });
+  expect(result).toEqual([false, "refused"]);
+  await extensionPage.close();
+  await page.close();
+});
+
 test("copies disabled controls and the label of a checkbox", async function () {
   const { page } = await openPage("fixtures/frames-and-dialogs.html");
   for (const [selector, expected] of [["#disabled-button", "Pay now"], ["#disabled-field", "ID-99"], ["#checkbox", "Accept terms"]]) {
@@ -1788,13 +1830,13 @@ test("exports a backup and imports it back after history and settings are cleare
       dialog.accept();
     });
     await optionsPage.locator("#backup_import_input").setInputFiles(editedPath);
+    await expect(optionsPage.locator("#save_status")).toContainText("(+1)");
     await expect.poll(async function () {
       return (await readHistoryEntries()).length;
     }).toBe(2);
     await waitForSyncSetting("copyHistoryLimit", 20);
     await waitForSyncSetting("metaKey", "Ctrl");
     await expect(optionsPage.locator("#meta_key")).toHaveValue("Ctrl");
-    await expect(optionsPage.locator("#save_status")).toContainText("(+1)");
   } finally {
     await optionsPage.close();
     await updateSyncSettings({ metaKey: "Alt" });
@@ -2580,6 +2622,98 @@ test("typing a history size in the popup never trims history to an intermediate 
       return chrome.storage.local.set({ copyHistory: [] });
     });
     await cleanupPage.close();
+  }
+});
+
+test("a smaller history size deletes entries only after confirming", async function () {
+  for (const [path, fieldId, buttonId] of [
+    ["popup.html", "#popup_copy_history_limit", "#popup_history_limit_confirm"],
+    ["options.html#history", "#copy_history_limit", "#history_limit_confirm"],
+  ]) {
+    const page = await openExtensionPage(path);
+    try {
+      await page.evaluate(async function () {
+        await chrome.storage.sync.set({ copyHistoryLimit: 30 });
+        await chrome.storage.local.set({
+          copyHistory: Array.from({ length: 25 }, function (_, index) {
+            return { id: "seed-" + index, text: "Seeded entry " + index, createdAt: Date.now() - index * 1000, pinned: index === 24 };
+          }),
+        });
+      });
+      await page.reload();
+      if (path === "popup.html") {
+        await page.locator("#popup_more_label").click();
+      }
+      const field = page.locator(fieldId);
+      const button = page.locator(buttonId);
+      await expect(field).toHaveValue("30");
+
+      await field.fill("5");
+      await field.blur();
+      await expect(button).toContainText("19");
+      await expect(field).toHaveValue("5");
+      await waitForSyncSetting("copyHistoryLimit", 30);
+      expect((await readHistoryEntries()).length).toBe(25);
+
+      // Another number typed right before the click is not what the button asked about.
+      await field.fill("2");
+      await button.evaluate(function (element) { element.click(); });
+      await waitForSyncSetting("copyHistoryLimit", 30);
+
+      await field.fill("26");
+      await field.blur();
+      await expect(button).toBeHidden();
+      await waitForSyncSetting("copyHistoryLimit", 26);
+
+      await field.fill("10");
+      await field.blur();
+      await expect(button).toContainText("14");
+      // Entries that arrived after the question are not part of the answer.
+      await page.evaluate(async function () {
+        const { copyHistory } = await chrome.storage.local.get("copyHistory");
+        await chrome.storage.local.set({ copyHistory: copyHistory.concat({ id: "late", text: "Late entry", createdAt: 1 }) });
+      });
+      await button.click();
+      await expect(button).toContainText("15");
+      await waitForSyncSetting("copyHistoryLimit", 26);
+      await button.click();
+      await expect(button).toBeHidden();
+      await expect(field).toBeFocused();
+      await waitForSyncSetting("copyHistoryLimit", 10);
+      await expect.poll(async function () { return (await readHistoryEntries()).length; }).toBe(11);
+    } finally {
+      await page.close();
+    }
+  }
+  await updateSyncSettings({ copyHistoryLimit: 20 });
+  await clearHistory();
+});
+
+test("importing into a full history keeps both and raises the history size", async function () {
+  const page = await openExtensionPage("options.html#history");
+  try {
+    await page.evaluate(async function () {
+      await chrome.storage.sync.set({ copyHistoryLimit: 20 });
+      await chrome.storage.local.set({
+        copyHistory: Array.from({ length: 20 }, function (_, index) { return { id: "own-" + index, text: "own " + index, createdAt: index + 1 }; }),
+      });
+    });
+    const backup = {
+      format: "copy-text-without-selecting-backup",
+      version: 1,
+      history: Array.from({ length: 20 }, function (_, index) { return { id: "new-" + index, text: "new " + index, createdAt: 1000 + index }; }),
+    };
+    for (const added of ["(+20)", "(+0)"]) {
+      page.once("dialog", function (dialog) { dialog.accept(); });
+      await page.locator("#backup_import_input").setInputFiles({ name: "backup.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+      await expect(page.locator("#save_status")).toContainText(added);
+      expect((await readHistoryEntries()).length).toBe(40);
+      await waitForSyncSetting("copyHistoryLimit", 40);
+    }
+  } finally {
+    await page.close();
+    await updateSyncSettings({ copyHistoryLimit: 20 });
+    await clearHistory();
   }
 });
 

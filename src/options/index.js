@@ -64,6 +64,17 @@
   context.history = createOptionsHistoryView(context);
   context.backup = createOptionsBackup(context);
 
+  context.historyLimitField = utils.addHistoryLimitField(
+    document.getElementById("copy_history_limit"),
+    document.getElementById("history_limit_confirm"),
+    {
+      getLimit: function () { return state.settings.copyHistoryLimit; },
+      t: context.ui.t,
+      save: function (limit) { return context.settingsForm.saveOptions({ copyHistoryLimit: limit }); },
+      onError: function (error) { reportSaveError("Saving options failed.", error); },
+    }
+  );
+
   document.addEventListener("DOMContentLoaded", initializeOptions);
 
   async function initializeOptions() {
@@ -143,11 +154,6 @@
     document.getElementById("ui_language").addEventListener("change", function () {
       context.settingsForm.handleLanguageChange().catch(function (error) {
         reportOptionsError("Changing options language failed.", error);
-      });
-    });
-    document.getElementById("copy_history_limit").addEventListener("change", function () {
-      context.settingsForm.saveOptions().catch(function (error) {
-        reportSaveError("Saving options failed.", error);
       });
     });
 

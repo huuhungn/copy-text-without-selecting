@@ -84,7 +84,7 @@ var DEFAULT_SETTINGS = {
         history_recency_now: "Vừa xong", history_recency_minutes: "{n} phút trước", history_recency_hours: "{n} giờ trước", history_recency_days: "{n} ngày trước",
         history_group_today: "Hôm nay", history_group_yesterday: "Hôm qua",
         save_status_failed: "Chưa lưu được. Danh sách domain quá dài có thể vượt giới hạn đồng bộ của Chrome.", domain_invalid: "Chưa lưu. Domain không hợp lệ: {value}",
-        history_bulk_toggle_button: "Chọn nhiều mục", clear_history_button: "Xóa lịch sử", clear_confirm: "Bấm lần nữa để xóa hết", popup_history_onboarding: "Giữ {key} rồi click vào chữ bất kỳ để copy.", history_no_results: "Không có mục lịch sử phù hợp.",
+        history_bulk_toggle_button: "Chọn nhiều mục", clear_history_button: "Xóa lịch sử", clear_confirm: "Bấm lần nữa để xóa hết", history_limit_confirm: "Lưu và xóa {n} mục cũ nhất", popup_history_onboarding: "Giữ {key} rồi click vào chữ bất kỳ để copy.", history_no_results: "Không có mục lịch sử phù hợp.",
         analytics_title: "Phân tích nội bộ", analytics_total_actions: "Tổng hành động", analytics_native_actions: "Lượt copy mặc định",
         analytics_selection_actions: "Lượt copy vùng chọn", analytics_shortcut_actions: "Lượt dùng phím tắt", analytics_blocked_actions: "Lượt bị chặn", analytics_toast_events: "Lượt toast hiển thị",
         analytics_top_domains: "Domain dùng nhiều nhất", analytics_empty_domains: "Chưa có hoạt động domain nào.", analytics_reset_done: "Đã xóa analytics", reset_analytics_button: "Xóa analytics",
@@ -99,7 +99,7 @@ var DEFAULT_SETTINGS = {
         backup_title: "Sao lưu", backup_help: "Lưu cài đặt và lịch sử copy ra file, ví dụ trước khi cài lại extension.",
         backup_export_button: "Xuất bản sao lưu", backup_import_button: "Nhập bản sao lưu", backup_exported: "Đã xuất bản sao lưu",
         backup_imported: "Đã nhập bản sao lưu", backup_invalid: "File này không phải bản sao lưu hợp lệ.",
-        backup_import_confirm: "Nhập sẽ thay cài đặt hiện tại (số mục lịch sử không bị giảm) và thêm các mục lịch sử chưa có. Tiếp tục?",
+        backup_import_confirm: "Nhập sẽ thay cài đặt hiện tại (số mục lịch sử được lưu sẽ tăng nếu cần) và thêm các mục lịch sử chưa có. Tiếp tục?",
         toast_copy_failed: "Copy thất bại", toast_fragment_link: "Link tới đoạn chữ này", toast_fragment_unavailable: "Không có chữ hiển thị để tạo link", toast_collected: "Đã gom {n}",
         toast_not_saved: "Không lưu vào lịch sử", toast_nothing_to_copy: "Không có gì để copy ở đây",
         collect_mode_on: "Bật chế độ gom: các lần copy được nối lại", collect_mode_off: "Tắt chế độ gom ({n})",
@@ -740,6 +740,53 @@ var DEFAULT_SETTINGS = {
         button.addEventListener("blur", reset);
     }
 
+    // A smaller history size deletes entries for good, so it is only saved with the button that says how many.
+    function addHistoryLimitField(field, button, options) {
+        var pendingLimit = null;
+        var acceptedExcess = 0;
+        function setPending(limit) {
+            pendingLimit = limit;
+            if (limit === null && document.activeElement === button) field.focus();
+            button.hidden = limit === null;
+        }
+        async function saveLimit(limit, accepted) {
+            try {
+                var stored = await safeStorageGet("local", { copyHistory: [] });
+                if (field.value !== String(limit)) return;
+                var excess = countUnpinned(stored.copyHistory) - limit;
+                // The history may have grown since the button named a number; then it has to ask again.
+                if (limit < options.getLimit() && excess > accepted) {
+                    button.textContent = options.t("history_limit_confirm", "Save and delete the oldest items ({n})").replace("{n}", excess);
+                    acceptedExcess = excess;
+                    setPending(limit);
+                    return;
+                }
+                setPending(null);
+                await options.save(limit);
+            } catch (error) {
+                options.onError(error);
+            }
+        }
+        field.addEventListener("change", function () {
+            // A blank or invalid field keeps the stored limit.
+            if (!field.value.trim()) field.value = String(options.getLimit());
+            var limit = normalizeCopyHistoryLimit(field.value);
+            field.value = String(limit);
+            setPending(null);
+            saveLimit(limit, 0);
+        });
+        button.addEventListener("click", function () {
+            // Typing another number and clicking right away must not save a size nobody was asked about.
+            if (pendingLimit === null || field.value !== String(pendingLimit)) return;
+            saveLimit(pendingLimit, acceptedExcess);
+        });
+        return {
+            show: function (limit) {
+                if (pendingLimit === null && document.activeElement !== field) field.value = String(limit);
+            }
+        };
+    }
+
     function formatRelativeTime(t, value) {
         var delta = Date.now() - Number(value || 0);
         if (!Number.isFinite(delta) || delta < 60000) return t("history_recency_now", "Just now");
@@ -755,7 +802,7 @@ var DEFAULT_SETTINGS = {
         var normalizedText = String(entry.text === undefined || entry.text === null ? "" : entry.text);
         if (!normalizedText.trim()) return null;
         var normalizedEntry = {
-            id: String(entry.id || (Date.now() + "-" + Math.random().toString(16).slice(2))),
+            id: String(entry.id || createHistoryId()),
             text: normalizedText,
             snippet: getTextSnippet(entry.snippet || normalizedText),
             createdAt: Number(entry.createdAt || Date.now()),
@@ -815,6 +862,18 @@ var DEFAULT_SETTINGS = {
         return trimHistoryEntries(updatedEntries, maxItems);
     }
 
+    function createHistoryId() {
+        return Date.now() + "-" + Math.random().toString(16).slice(2);
+    }
+
+    function countUnpinned(entries) {
+        return (Array.isArray(entries) ? entries : []).filter(function (entry) { return entry && !entry.pinned; }).length;
+    }
+
+    function compareNewestFirst(a, b) {
+        return Number(b.createdAt || 0) - Number(a.createdAt || 0);
+    }
+
     function trimHistoryEntries(entries, maxUnpinned) {
         var unpinned = 0;
         return (Array.isArray(entries) ? entries : []).filter(function (entry) {
@@ -825,7 +884,7 @@ var DEFAULT_SETTINGS = {
         });
     }
 
-    // Imported entries never replace an existing copy of the same text; newest first, pinned kept.
+    // Imported entries only fill free places: they never replace a stored entry. Newest first, pinned kept.
     function mergeImportedHistory(currentEntries, importedEntries, limit) {
         var current = (Array.isArray(currentEntries) ? currentEntries : []).map(normalizeHistoryEntry).filter(Boolean);
         var byText = new Map(current.map(function (entry) { return [entry.text, entry]; }));
@@ -839,22 +898,17 @@ var DEFAULT_SETTINGS = {
                 existing.pinned = !!(existing.pinned || entry.pinned);
                 return;
             }
-            var baseId = entry.id;
-            var suffix = 1;
-            while (seenIds.has(entry.id)) {
-                entry.id = baseId + "-imported" + (suffix > 1 ? "-" + suffix : "");
-                suffix += 1;
-            }
+            if (seenIds.has(entry.id)) entry.id = createHistoryId();
             byText.set(entry.text, entry);
             seenIds.add(entry.id);
             added.push(entry);
         });
-        var merged = current.concat(added).sort(function (a, b) {
-            return Number(b.createdAt || 0) - Number(a.createdAt || 0);
-        });
         var maxItems = normalizeCopyHistoryLimit(limit === undefined || limit === null || limit === "" ? DEFAULT_COPY_HISTORY_LIMIT : limit);
+        var kept = trimHistoryEntries(current, maxItems);
+        var room = maxItems - countUnpinned(kept);
+        var merged = kept.concat(trimHistoryEntries(added.sort(compareNewestFirst), room)).sort(compareNewestFirst);
         return {
-            history: trimHistoryEntries(merged, maxItems),
+            history: merged,
             addedIds: added.map(function (entry) { return entry.id; })
         };
     }
@@ -894,7 +948,9 @@ var DEFAULT_SETTINGS = {
         var now = Date.now();
         var safe = Object.assign({}, raw, {
             id: typeof raw.id === "string" || typeof raw.id === "number" ? String(raw.id) : "",
-            createdAt: Number.isFinite(createdAt) && createdAt > 0 ? Math.min(createdAt, now) : 1
+            createdAt: Number.isFinite(createdAt) && createdAt > 0 ? Math.min(createdAt, now) : 1,
+            // Rebuilt from the text, so the list cannot show something else than what gets copied.
+            snippet: ""
         });
         return normalizeHistoryEntry(safe);
     }
@@ -1220,6 +1276,8 @@ module.exports = {
     SMART_FORMATS: SMART_FORMATS,
     UI_MESSAGES: VI_MESSAGES,
     addConfirmedClick: addConfirmedClick,
+    addHistoryLimitField: addHistoryLimitField,
+    countUnpinned: countUnpinned,
     formatRelativeTime: formatRelativeTime,
     normalizeDomain: normalizeDomain,
     normalizeExcludedDomains: normalizeExcludedDomains,
