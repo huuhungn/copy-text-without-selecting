@@ -557,6 +557,7 @@ input[type="range"] {
     flex-wrap: wrap;
 }
 
+#history_limit_confirm[hidden],
 .history-smart-actions[hidden] {
     display: none;
 }

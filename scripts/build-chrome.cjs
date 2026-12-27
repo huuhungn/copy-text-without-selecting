@@ -66,6 +66,11 @@ async function buildChrome(outputDir = CHROME_DIST_DIR) {
 
   // Chrome may be running from outputDir, so a failed or stopped build must not leave it half written.
   const stagingDir = `${outputDir}.tmp`;
+  const previousDir = `${outputDir}.old`;
+  if (!fs.existsSync(outputDir) && fs.existsSync(previousDir)) {
+    // The last build was stopped between its two renames.
+    fs.renameSync(previousDir, outputDir);
+  }
   let verification;
   try {
     copyReleaseFiles(PROJECT_ROOT, stagingDir);

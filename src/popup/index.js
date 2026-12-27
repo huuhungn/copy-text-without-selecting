@@ -23,6 +23,7 @@ const { createPopupHistoryView } = require("./history-view.js");
     avoidEditable: document.getElementById("popup_avoid_editable"),
     toastDuration: document.getElementById("popup_toast_duration"),
     copyHistoryLimit: document.getElementById("popup_copy_history_limit"),
+    historyLimitConfirm: document.getElementById("popup_history_limit_confirm"),
     openOptions: document.getElementById("open_options"),
     clearHistory: document.getElementById("clear_history"),
     viewAllHistory: document.getElementById("view_all_history"),
@@ -57,6 +58,23 @@ const { createPopupHistoryView } = require("./history-view.js");
   context.ui = createPopupUi(context);
   context.state = createPopupState(context);
   context.historyView = createPopupHistoryView(context);
+  context.historyLimitField = utils.addHistoryLimitField(elements.copyHistoryLimit, elements.historyLimitConfirm, {
+    getLimit: function () { return settings.copyHistoryLimit; },
+    t: context.ui.t,
+    save: function (limit) { saveSettings({ copyHistoryLimit: limit }); },
+  });
+
+  function saveSettings(changes) {
+    context.state.saveSettings(changes).catch(function (error) {
+      if (!reportPopupError("Saving popup settings failed.", error)) {
+        context.ui.showStatus(context.ui.t("save_status_failed", "Could not save. A very long domain list can exceed Chrome's sync limit."));
+      }
+    });
+  }
+
+  function handleSettingChange() {
+    saveSettings();
+  }
 
   document.addEventListener("DOMContentLoaded", initializePopup);
 
@@ -75,17 +93,16 @@ const { createPopupHistoryView } = require("./history-view.js");
       }
     }
 
-    elements.metaKey.addEventListener("change", context.state.saveSettings);
-    elements.previewEnabled.addEventListener("change", context.state.saveSettings);
-    elements.avoidEditable.addEventListener("change", context.state.saveSettings);
+    elements.metaKey.addEventListener("change", handleSettingChange);
+    elements.previewEnabled.addEventListener("change", handleSettingChange);
+    elements.avoidEditable.addEventListener("change", handleSettingChange);
     elements.toastDuration.addEventListener("input", function () {
       // Closing the popup sends no change event, so a number is saved as soon as it needs no correction.
       if (Number(elements.toastDuration.value) === utils.normalizeToastDuration(elements.toastDuration.value)) {
-        context.state.saveSettings();
+        saveSettings();
       }
     });
-    elements.toastDuration.addEventListener("change", context.state.saveSettings);
-    elements.copyHistoryLimit.addEventListener("change", context.state.saveSettings);
+    elements.toastDuration.addEventListener("change", handleSettingChange);
     elements.toggleSite.addEventListener("click", function () {
       context.state.toggleCurrentSite().catch(function (error) {
         reportPopupError("Toggling popup site state failed.", error);

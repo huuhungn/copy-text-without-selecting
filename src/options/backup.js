@@ -40,24 +40,22 @@ function createOptionsBackup(context) {
 
     const confirmed = window.confirm(context.ui.t(
       "backup_import_confirm",
-      "Importing replaces your current settings (history size never shrinks) and adds history items you do not have yet. Continue?"
+      "Importing replaces your current settings (history size grows if needed) and adds history items you do not have yet. Continue?"
     ));
     if (!confirmed) {
       return;
     }
 
     const current = context.utils.mergeSettings(await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS));
-    // Never shrink history through an import: a smaller or zero limit in the file would trim this profile's entries.
-    const historyLimit = backup.settings
-      ? Math.max(current.copyHistoryLimit, backup.settings.copyHistoryLimit)
-      : current.copyHistoryLimit;
+    const listed = await sendHistoryMessage("COPY_TEXT_LOCAL_HISTORY_LIST", { limit: 0 });
+    const historyLimit = getImportLimit(current.copyHistoryLimit, backup, listed.payload.history);
     // History first: writing settings triggers a background trim that must already see the larger limit.
     const response = await sendHistoryMessage("COPY_TEXT_LOCAL_HISTORY_IMPORT", {
       entries: backup.history,
       limit: historyLimit,
     });
-    if (backup.settings) {
-      await context.utils.safeStorageSet("sync", Object.assign({}, backup.settings, { copyHistoryLimit: historyLimit }));
+    if (backup.settings || historyLimit !== current.copyHistoryLimit) {
+      await context.utils.safeStorageSet("sync", Object.assign({}, backup.settings || current, { copyHistoryLimit: historyLimit }));
     }
     await context.settingsForm.restoreOptions();
     context.ui.applyMessages();
@@ -65,6 +63,19 @@ function createOptionsBackup(context) {
     const local = response.payload && response.payload.local;
     const added = local && Number.isFinite(local.added) ? local.added : 0;
     context.ui.showStatus(context.ui.t("backup_imported", "Backup imported") + " (+" + added + ")");
+  }
+
+  // Never below the current size, and large enough for both histories. History that is off in both stays off.
+  function getImportLimit(currentLimit, backup, history) {
+    const limit = Math.max(currentLimit, backup.settings ? backup.settings.copyHistoryLimit : 0);
+    if (!limit) {
+      return limit;
+    }
+    const storedTexts = new Set(history.map(function (entry) { return entry.text; }));
+    const newTexts = new Set(backup.history.filter(function (entry) {
+      return !entry.pinned && !storedTexts.has(entry.text);
+    }).map(function (entry) { return entry.text; }));
+    return context.utils.normalizeCopyHistoryLimit(Math.max(limit, context.utils.countUnpinned(history) + newTexts.size));
   }
 
   async function sendHistoryMessage(type, payload) {

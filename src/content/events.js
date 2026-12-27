@@ -237,10 +237,25 @@ function createContentEvents(context) {
     helpers.saveHistory(copiedText, "copied", "native");
   }
 
+  // The document and every open shadow root in it.
+  function getRootsWithShadow() {
+    const roots = [document];
+    for (const root of roots) {
+      root.querySelectorAll("*").forEach(function (element) {
+        if (element.shadowRoot) {
+          roots.push(element.shadowRoot);
+        }
+      });
+    }
+    return roots;
+  }
+
   // A page's "copy password" button copies through a temporary field that does not look secret.
   function isSecretFieldValue(text) {
-    return Array.from(document.querySelectorAll("input, textarea")).some(function (field) {
-      return helpers.isSecretField(field) && field.value.trim() === text.trim();
+    return getRootsWithShadow().some(function (root) {
+      return Array.from(root.querySelectorAll("input, textarea")).some(function (field) {
+        return helpers.isSecretField(field) && field.value.trim() === text.trim();
+      });
     });
   }
 
