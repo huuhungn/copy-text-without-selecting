@@ -31,6 +31,18 @@ test("a failed build keeps the previous output, a good build replaces it", async
   assert.deepEqual(fs.readdirSync(outputDir), ["previous.js"]);
 
   bundleFails = false;
+  const renameSync = fs.renameSync;
+  const rename = t.mock.method(fs, "renameSync", function (from, to) {
+    if (from.endsWith(".tmp")) {
+      throw new Error("folder is locked");
+    }
+    renameSync(from, to);
+  });
+  await assert.rejects(buildChrome(outputDir), /folder is locked/);
+  assert.deepEqual(fs.readdirSync(root), ["chrome"]);
+  assert.deepEqual(fs.readdirSync(outputDir), ["previous.js"]);
+
+  rename.mock.restore();
   const { files } = await buildChrome(outputDir);
   assert.ok(files.includes("menu.js"));
   assert.ok(fs.existsSync(path.join(outputDir, "menu.js")));

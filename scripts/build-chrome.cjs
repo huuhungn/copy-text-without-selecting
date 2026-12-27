@@ -38,6 +38,24 @@ async function bundleChromeScripts(outputDir) {
   return BUNDLED_OUTPUT_FILES.slice();
 }
 
+function replaceDir(sourceDir, targetDir) {
+  const previousDir = `${targetDir}.old`;
+  fs.rmSync(previousDir, { recursive: true, force: true });
+  const hasPrevious = fs.existsSync(targetDir);
+  if (hasPrevious) {
+    fs.renameSync(targetDir, previousDir);
+  }
+  try {
+    fs.renameSync(sourceDir, targetDir);
+  } catch (error) {
+    if (hasPrevious) {
+      fs.renameSync(previousDir, targetDir);
+    }
+    throw error;
+  }
+  fs.rmSync(previousDir, { recursive: true, force: true });
+}
+
 async function buildChrome(outputDir = CHROME_DIST_DIR) {
   const manifest = readJson(path.join(PROJECT_ROOT, "manifest.json"));
   const pkg = readJson(path.join(PROJECT_ROOT, "package.json"));
@@ -65,8 +83,7 @@ async function buildChrome(outputDir = CHROME_DIST_DIR) {
       throw new Error(messages.join("\n"));
     }
 
-    fs.rmSync(outputDir, { recursive: true, force: true });
-    fs.cpSync(stagingDir, outputDir, { recursive: true });
+    replaceDir(stagingDir, outputDir);
   } finally {
     fs.rmSync(stagingDir, { recursive: true, force: true });
   }
