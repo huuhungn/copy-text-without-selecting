@@ -24,7 +24,7 @@ unpacked Chrome extension. It is not distributed through the Chrome Web Store.
 - Copy toast that says what was copied, such as "Table · 3 rows" or "Link · Markdown"
 - Smart copy formatting for images and structured developer text
 - Text copied the way the page lays it out: lines, list numbers, table columns, and code without its line numbers or copy button
-- KaTeX formulas copied as their TeX source, alone, in a sentence, or in a selection
+- KaTeX and MathJax 4 formulas copied as their TeX source, alone, in a sentence, or in a selection
 - Domain blacklist that disables both preview and copy behavior
 - Quick popup controls for the current site
 - Full tabbed settings center for General, Sites, Feedback, Language, and History

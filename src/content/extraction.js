@@ -2,6 +2,7 @@ function createContentExtraction(context, targeting) {
   const ACTION_SELECTOR = "button, [role='button'], [role='menuitem']";
   const CONTROL_SELECTOR = "input, textarea, select";
   const LINK_SELECTOR = "a[href]";
+  const FORMULA_SELECTOR = ".katex, mjx-container";
   const MAX_ACCESSIBLE_LABEL_LENGTH = 500;
   // Line numbers and copy buttons that highlighters put inside a code block.
   const CODE_EXTRAS_SELECTOR = [
@@ -263,7 +264,7 @@ function createContentExtraction(context, targeting) {
   function escapeLinkLabel(anchor, label) {
     let rest = label;
     let escaped = "";
-    Array.from(anchor.querySelectorAll ? anchor.querySelectorAll(".katex") : []).forEach(function (formula) {
+    Array.from(anchor.querySelectorAll ? anchor.querySelectorAll(FORMULA_SELECTOR) : []).forEach(function (formula) {
       const tex = getTexSource(formula).replace(/\s+/g, " ");
       const index = tex ? rest.indexOf(tex) : -1;
       // An unpaired bracket would end the label early.
@@ -521,15 +522,23 @@ function createContentExtraction(context, targeting) {
     const tagName = node.nodeName.toUpperCase();
     const cell = options.asSelected && /^T[DH]$/.test(tagName) && style.display !== "none" ? writer.startCell() : null;
     const isShown = options.asSelected ? style.display !== "none" : targeting.isElementShown(node, style);
-    if (!isShown || (options.skip && options.skip(node))) {
+    if (!isShown || isFormulaTwin(node) || (options.skip && options.skip(node))) {
       return;
     }
 
     const tex = getTexSource(node);
     if (tex) {
       // A sentence takes the whole formula when it holds any of its text.
-      if (!options.slices || (hasSlice(node, options.slices) && !isLeftOut(style, options))) {
+      if (!options.slices || (isFormulaTaken(node, options) && !isLeftOut(style, options))) {
+        // KaTeX wraps a displayed formula in a block; for MathJax the formula itself is the block.
+        const isBlock = getTextBoundary(node, style) === "block";
+        if (isBlock) {
+          writeBoundary(node, style, writer, options);
+        }
         writer.write(tex);
+        if (isBlock) {
+          writeBoundary(node, style, writer, options);
+        }
       }
       return;
     }
@@ -580,23 +589,62 @@ function createContentExtraction(context, targeting) {
     }
   }
 
+  function isFormulaTaken(formula, options) {
+    if (hasSlice(formula, options.slices)) {
+      return true;
+    }
+    // A formula that is only a drawing has no text of its own to be part of a slice.
+    if (options.range) {
+      return !formula.textContent.trim() && options.range.intersectsNode(formula);
+    }
+    if (targeting.getVisibleTextNodes(formula).length) {
+      return false;
+    }
+    const anchor = targeting.getFormulaAnchor(formula);
+    const slice = anchor && options.slices.get(anchor.node);
+    return !!slice && slice.startOffset <= anchor.offset && anchor.offset <= slice.endOffset;
+  }
+
   function hasSlice(node, slices) {
     return slices.has(node) || Array.from(node.childNodes || []).some(function (child) { return hasSlice(child, slices); });
   }
 
-  // KaTeX draws a formula as glyphs; only the TeX source it keeps beside them holds the meaning.
+  // KaTeX and MathJax draw a formula as glyphs or paths; only the TeX source they keep beside it holds the meaning.
   function getTexSource(element) {
-    if (!element.classList || !element.classList.contains("katex")) {
+    const isMathJax = element.nodeName.toUpperCase() === "MJX-CONTAINER";
+    if (!isMathJax && (!element.classList || !element.classList.contains("katex"))) {
       return "";
     }
     const annotation = element.querySelector('annotation[encoding="application/x-tex"]');
-    const tex = annotation ? annotation.textContent.trim() : "";
+    const tex = annotation ? annotation.textContent.trim() : isMathJax ? getMathJaxSource(element) : "";
     if (!tex) {
       return "";
     }
     const parent = element.parentElement;
-    const delimiter = parent && parent.classList && parent.classList.contains("katex-display") ? "$$" : "$";
+    const isDisplay = isMathJax
+      ? element.getAttribute("display") === "true"
+      : parent && parent.classList && parent.classList.contains("katex-display");
+    const delimiter = isDisplay ? "$$" : "$";
     return delimiter + tex + delimiter;
+  }
+
+  // Wikipedia puts a copy of the formula for screen readers in front of the drawing, out of sight.
+  function isFormulaTwin(element) {
+    const next = element.nextElementSibling;
+    return !!next && next.nodeName.toUpperCase() === "MJX-CONTAINER" && !!element.querySelector(":scope > math") && !!getTexSource(next);
+  }
+
+  // MathJax 4 puts the source on the drawing of the whole formula; Wikipedia keeps it in its own data attribute.
+  function getMathJaxSource(element) {
+    const drawing = element.querySelector("[data-mml-node='math'], mjx-math");
+    if (!drawing) {
+      return "";
+    }
+    try {
+      return (drawing.getAttribute("data-latex") || JSON.parse(drawing.getAttribute("data-mw")).body.extsrc).trim();
+    } catch (error) {
+      return "";
+    }
   }
 
   // A selection that touches a KaTeX formula takes the whole formula, so its TeX source can replace the glyphs.
@@ -608,7 +656,7 @@ function createContentExtraction(context, targeting) {
     const start = getEnclosingFormula(range.startContainer);
     const end = getEnclosingFormula(range.endContainer);
     const root = targeting.getElementNode(range.commonAncestorContainer);
-    if (!start && !end && !Array.from(root ? root.querySelectorAll(".katex") : []).some(function (formula) {
+    if (!start && !end && !Array.from(root ? root.querySelectorAll(FORMULA_SELECTOR) : []).some(function (formula) {
       return range.intersectsNode(formula) && getTexSource(formula);
     })) {
       return null;
@@ -624,7 +672,7 @@ function createContentExtraction(context, targeting) {
   }
 
   function getEnclosingFormula(node) {
-    const formula = getClosestMatchingElement(targeting.getElementNode(node), ".katex");
+    const formula = getClosestMatchingElement(targeting.getElementNode(node), FORMULA_SELECTOR);
     return formula && getTexSource(formula) ? getClosestMatchingElement(formula, ".katex-display") || formula : null;
   }
 
@@ -641,7 +689,7 @@ function createContentExtraction(context, targeting) {
         });
       }
     }
-    return cleanText(collectVisibleLines(root, { slices: slices, asSelected: true })).trim();
+    return cleanText(collectVisibleLines(root, { slices: slices, range: range, asSelected: true })).trim();
   }
 
   function getComposedChildren(node) {
@@ -813,9 +861,13 @@ function createContentExtraction(context, targeting) {
         const fragment = (getFormulaRange(target.range) || target.range).cloneContents();
         const wrapper = document.createElement("div");
         wrapper.appendChild(fragment);
-        Array.from(wrapper.querySelectorAll ? wrapper.querySelectorAll(".katex") : []).forEach(function (formula) {
+        Array.from(wrapper.querySelectorAll ? wrapper.querySelectorAll(FORMULA_SELECTOR) : []).forEach(function (formula) {
           const tex = getTexSource(formula);
           if (tex) {
+            const previous = formula.previousElementSibling;
+            if (previous && isFormulaTwin(previous)) {
+              previous.remove();
+            }
             formula.textContent = tex;
           }
         });
@@ -857,6 +909,8 @@ function createContentExtraction(context, targeting) {
     Array.from(element.childNodes).forEach(function (child) {
       if (child.nodeType !== Node.ELEMENT_NODE) {
         clone.appendChild(inertDocument.importNode(child, false));
+      } else if (isFormulaTwin(child)) {
+        return;
       } else if (targeting.isElementShown(child, getStyle(child))) {
         clone.appendChild(cloneVisible(child, inertDocument));
       } else if (/^T[DH]$/.test(child.nodeName) && getStyle(child).display !== "none") {

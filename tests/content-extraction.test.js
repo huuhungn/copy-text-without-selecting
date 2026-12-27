@@ -47,6 +47,7 @@ function withExtraction(callback) {
       isNodeVisible: function () { return true; },
       isElementShown: function (node) { return node.style.display !== "none"; },
       getElementNode: function (node) { return isElement(node) ? node : node.parentElement; },
+      getVisibleTextNodes: function (node) { return node.textContent.trim() ? [node] : []; },
     }));
   } finally {
     Object.keys(previous).forEach(function (key) {
