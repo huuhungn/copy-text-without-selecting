@@ -244,7 +244,9 @@ test("an import restores an entry that is larger than a new copy may be", async 
   const storage = createStorage({ copyHistory: [] }, { sync: { copyHistoryLimit: 20 } });
   const response = await sendRuntimeMessage(createLocalHistoryController(storage.utils), {
     type: "COPY_TEXT_LOCAL_HISTORY_IMPORT",
-    payload: { limit: 20, entries: [{ id: "small", text: "s", createdAt: 1 }, { id: "big", text: "b".repeat(1536 * 1024), createdAt: 2 }] },
+    payload: { limit: 20, entries: [{ id: "small", text: "s", createdAt: 1 }, { id: "big", text: "b".repeat(1536 * 1024), createdAt: 2 },
+      // Larger than the whole history may be: left out alone.
+      { id: "huge", text: "h".repeat(4 * 1024 * 1024), createdAt: 3 }] },
   });
   assert.equal(response.payload.local.added, 2);
   assert.deepEqual(storage.read().copyHistory.map(function (entry) { return entry.id; }), ["big", "small"]);

@@ -737,7 +737,7 @@ function createContentTargeting(context, dependencies) {
         return true;
       }
       const parent = extraction().getComposedParentElement(element);
-      isNewTree = parent !== element.parentElement || /^(INPUT|TEXTAREA|SELECT)$/.test(element.nodeName);
+      isNewTree = parent !== element.parentElement || /^(INPUT|TEXTAREA|SELECT)$/i.test(element.nodeName);
       element = parent;
     }
     return false;

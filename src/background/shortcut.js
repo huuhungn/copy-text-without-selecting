@@ -1,3 +1,5 @@
+const FRAME_TIMEOUT_MS = 1000;
+
 async function triggerShortcutCopy(utils, saveAnalyticsEvent) {
   const settings = utils.mergeSettings(await utils.safeStorageGet("sync", utils.DEFAULT_SETTINGS));
   if (!settings.keyboardShortcutEnabled) {
@@ -29,6 +31,7 @@ async function triggerShortcutCopy(utils, saveAnalyticsEvent) {
       // Tabs opened before an extension update have no content script yet.
       await utils.safeExecuteScript({
         target: { tabId: activeTab.id, allFrames: true },
+        injectImmediately: true,
         files: ["shared.js", "menu.js"],
       });
       frameId = await findShortcutFrame(utils, activeTab.id);
@@ -57,14 +60,21 @@ async function triggerShortcutCopy(utils, saveAnalyticsEvent) {
 // Selection, focus and mouse can be in different frames; only the frame with the best candidate copies.
 // Returns null when the top frame has no content script.
 async function findShortcutFrame(utils, tabId) {
-  const results = await utils.safeExecuteScript({
+  // Chrome answers only after every frame has; a frame that hangs must not hold back the rest of the page.
+  let timer = 0;
+  const timeout = new Promise(function (resolve) { timer = setTimeout(resolve, FRAME_TIMEOUT_MS, null); });
+  const results = await Promise.race([timeout, utils.safeExecuteScript({
     target: { tabId: tabId, allFrames: true },
     injectImmediately: true,
     func: function () {
       const state = globalThis.__copyTextWithAltClickContentScriptState;
       return state && state.getShortcutRank ? state.getShortcutRank() : null;
     },
-  });
+  })]);
+  clearTimeout(timer);
+  if (!results) {
+    return 0;
+  }
   const frames = results.filter(function (frame) { return frame.result; });
   if (!frames.some(function (frame) { return frame.frameId === 0; })) {
     return null;

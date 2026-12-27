@@ -71,7 +71,10 @@
   state.scriptState = {
     dispose: dispose,
     getCollect: function () { return state.collect; },
-    getShortcutRank: helpers.getShortcutRank,
+    getShortcutRank: function () {
+      // A frame that would refuse the shortcut must not take it from the others.
+      return isExtensionUsable() && !isCurrentHostExcluded() ? helpers.getShortcutRank() : { rank: 0, pointerTime: 0 };
+    },
   };
   if (state.collect) {
     state.collect.onChange = reportCollectBadge;

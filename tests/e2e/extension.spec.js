@@ -2587,6 +2587,10 @@ test("a text area next to copied text adds nothing to it", async function () {
     await altClick(page.locator("#label"));
     await expect.poll(readHistoryTexts).toEqual(["Private key"]);
     expect(await readClipboard(page)).toBe("Private key");
+
+    await page.locator("#label").dblclick({ modifiers: ["Alt"] });
+    await expect.poll(function () { return readClipboard(page); }).toContain("#:~:text=");
+    expect(await readClipboard(page)).not.toContain("SECRET");
   } finally {
     await page.close();
   }
@@ -2818,6 +2822,7 @@ test("the shortcut prefers the element under the mouse over a button that was cl
     await page.evaluate(function () {
       document.querySelector("details").insertAdjacentHTML("afterend", '<input type="checkbox" aria-label="Accept terms">');
     });
+    await page.locator("#hovered").hover();
     await page.keyboard.press("Tab");
     await pressShortcut("/fixtures/basic-copy.html");
     await expect.poll(function () { return readClipboard(page); }).toBe("Accept terms");

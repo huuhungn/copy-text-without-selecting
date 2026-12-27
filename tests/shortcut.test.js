@@ -162,6 +162,23 @@ test("the shortcut goes to the one frame with the best candidate", async functio
   }
 });
 
+test("a frame that never answers does not block the shortcut", async function () {
+  const originalChrome = global.chrome;
+  const sentTo = [];
+  global.chrome = { tabs: { sendMessage: async function (tabId, message, options) {
+    sentTo.push(options.frameId);
+    return { ok: true, copied: true };
+  } } };
+  try {
+    const utils = createShortcutUtils({});
+    utils.safeExecuteScript = function () { return new Promise(function () {}); };
+    assert.equal((await triggerShortcutCopy(utils, async function () {})).copied, true);
+    assert.deepEqual(sentTo, [0]);
+  } finally {
+    global.chrome = originalChrome;
+  }
+});
+
 test("collect mode toggle goes to the top frame of the active tab only", async function () {
   const originalChrome = global.chrome;
   const sent = [];

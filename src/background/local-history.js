@@ -189,7 +189,10 @@ function createLocalHistoryController(utils) {
         // History is turned off; never let an import wipe what is already stored.
         return { ok: true, payload: { local: { ok: true, added: 0, count: current.length } } };
       }
-      const merged = utils.mergeImportedHistory(current, payload.entries, limit);
+      const merged = utils.mergeImportedHistory(current, payload.entries.filter(function (entry) {
+        // An entry over the whole budget would push out the rest of the backup and then go itself.
+        return getSerializedBytes(entry) <= MAX_HISTORY_BYTES;
+      }), limit);
       const importedIds = new Set(merged.addedIds);
       const history = trimHistoryToStorageBudget(merged.history, function (entry) { return importedIds.has(entry.id); });
       // Count only imported entries that survived the limit and storage budget.
