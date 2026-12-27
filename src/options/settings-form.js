@@ -27,7 +27,7 @@ function createSettingsForm(context) {
     document.getElementById("keyboard_shortcut_enabled").checked = settings.keyboardShortcutEnabled;
     document.getElementById("clean_link_tracking").checked = settings.cleanLinkTracking;
     document.getElementById("ui_language").value = settings.uiLanguage;
-    document.getElementById("copy_history_limit").value = String(settings.copyHistoryLimit);
+    context.historyLimitField.show(settings.copyHistoryLimit);
     if (!isTyping) {
       setDurationControls(settings.toastDurationMs);
     }
@@ -35,17 +35,12 @@ function createSettingsForm(context) {
     document.getElementById("history_group").value = context.state.historyFilters.group;
   }
 
-  async function saveOptions() {
+  async function saveOptions(changes) {
     if (!context.isExtensionUsable()) {
       return;
     }
 
     const stored = await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS);
-    const limitField = document.getElementById("copy_history_limit");
-    if (!limitField.value.trim()) {
-      // A blank or invalid field keeps the stored limit; saving it would reset the limit and trim history.
-      limitField.value = String(context.utils.mergeSettings(stored).copyHistoryLimit);
-    }
     const durationField = document.getElementById("toast_duration");
     if (!durationField.value.trim()) {
       durationField.value = String(context.utils.mergeSettings(stored).toastDurationMs);
@@ -59,8 +54,7 @@ function createSettingsForm(context) {
       cleanLinkTracking: document.getElementById("clean_link_tracking").checked,
       toastDurationMs: durationField.value,
       uiLanguage: document.getElementById("ui_language").value,
-      copyHistoryLimit: document.getElementById("copy_history_limit").value,
-    }));
+    }, changes));
 
     setDurationControls(settings.toastDurationMs);
     setSettings(settings);

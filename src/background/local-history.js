@@ -1,5 +1,8 @@
 const LEGACY_OUTBOX_KEY = "copyHistorySyncOutbox";
 const LEGACY_OUTBOX_DB_NAME = "copyTextHistorySyncOutbox";
+const MAX_HISTORY_BYTES = 4 * 1024 * 1024;
+// Storing a larger copy would push most of the history out.
+const MAX_ENTRY_BYTES = 1024 * 1024;
 
 function createLocalHistoryController(utils) {
   let storageQueue = Promise.resolve();
@@ -19,6 +22,11 @@ function createLocalHistoryController(utils) {
     let work = null;
     if (message.type === "COPY_TEXT_LOCAL_HISTORY_ADD") {
       work = handleAdd(payload);
+    } else if (message.type === "COPY_TEXT_LOCAL_HISTORY_ANALYTICS") {
+      work = addAnalyticsEvents(payload.events).then(function () { return { ok: true }; });
+    } else if (!isExtensionPage(sender)) {
+      // Web pages only add; reading and changing the history is for the popup and the options page.
+      work = null;
     } else if (message.type === "COPY_TEXT_LOCAL_HISTORY_LIST") {
       work = handleList(payload);
     } else if (message.type === "COPY_TEXT_LOCAL_HISTORY_DELETE") {
@@ -57,20 +65,29 @@ function createLocalHistoryController(utils) {
   }
 
   function handleAdd(payload) {
-    const limit = utils.normalizeCopyHistoryLimit(payload.limit);
-    if (!limit) {
+    const entry = payload.entry || {};
+    if (getSerializedBytes(entry) > MAX_ENTRY_BYTES) {
       return Promise.resolve({
         ok: true,
         payload: {
-          local: { ok: true, stored: false, reason: "local-history-disabled" },
+          local: { ok: true, stored: false, reason: "entry-too-large" },
         },
       });
     }
 
     return enqueueStorage(async function () {
-      const history = trimHistoryToStorageBudget(
-        utils.pushHistoryEntry(await readHistory(), payload.entry || {}, limit)
-      );
+      const current = await readHistory();
+      // The size comes from the settings: a page that names its own could empty the history.
+      const limit = await readCopyHistoryLimit(null, current.length);
+      if (!limit) {
+        return {
+          ok: true,
+          payload: {
+            local: { ok: true, stored: false, reason: "local-history-disabled" },
+          },
+        };
+      }
+      const history = trimHistoryToStorageBudget(utils.pushHistoryEntry(current, entry, limit));
       const stored = await writeHistory(history);
       return mutationResponse(stored, {
         stored: !!stored,
@@ -172,8 +189,11 @@ function createLocalHistoryController(utils) {
         // History is turned off; never let an import wipe what is already stored.
         return { ok: true, payload: { local: { ok: true, added: 0, count: current.length } } };
       }
-      const merged = utils.mergeImportedHistory(current, payload.entries, limit);
-      const history = trimHistoryToStorageBudget(merged.history);
+      const merged = utils.mergeImportedHistory(current, payload.entries.filter(function (entry) {
+        return getSerializedBytes(entry) <= MAX_ENTRY_BYTES;
+      }), limit);
+      const importedIds = new Set(merged.addedIds);
+      const history = trimHistoryToStorageBudget(merged.history, function (entry) { return importedIds.has(entry.id); });
       // Count only imported entries that survived the limit and storage budget.
       const keptIds = new Set(history.map(function (entry) { return entry.id; }));
       const added = merged.addedIds.filter(function (id) { return keptIds.has(id); }).length;
@@ -183,6 +203,16 @@ function createLocalHistoryController(utils) {
         "HISTORY_IMPORT_FAILED",
         "Failed to import local history."
       );
+    });
+  }
+
+  function addAnalyticsEvents(events) {
+    return enqueueStorage(async function () {
+      const current = await utils.safeStorageGet("local", { copyAnalytics: utils.DEFAULT_ANALYTICS });
+      const copyAnalytics = (Array.isArray(events) ? events : []).reduce(function (analytics, event) {
+        return utils.recordAnalyticsEvent(analytics, event || {});
+      }, current.copyAnalytics);
+      return utils.safeStorageSet("local", { copyAnalytics });
     });
   }
 
@@ -230,6 +260,7 @@ function createLocalHistoryController(utils) {
 
   return {
     handleRuntimeMessage,
+    addAnalyticsEvents,
     trimHistory: trimLocalHistory,
     cleanupLegacyCompanionState: function () {
       return cleanupLegacyCompanionState(utils);
@@ -246,22 +277,32 @@ function serializeHistory(history) {
   });
 }
 
-function trimHistoryToStorageBudget(history) {
+function isExtensionPage(sender) {
+  return !!(sender && sender.url && sender.url.startsWith(chrome.runtime.getURL("")));
+}
+
+function getSerializedBytes(value) {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
+// Removes from the end: first the entries isExpendable picks, unpinned before pinned, then the others.
+function trimHistoryToStorageBudget(history, isExpendable) {
   const result = Array.isArray(history) ? history.slice() : [];
-  const maxBytes = 4 * 1024 * 1024;
-  const encoder = new TextEncoder();
   // Size each entry once so large imports stay linear; total matches JSON.stringify(result).
-  const sizes = result.map(function (entry) {
-    return encoder.encode(JSON.stringify(entry)).length;
-  });
+  const sizes = result.map(getSerializedBytes);
+  const removalOrder = [
+    function (entry) { return !entry.pinned; },
+    function () { return true; },
+  ];
+  if (isExpendable) {
+    removalOrder.unshift(function (entry) { return !entry.pinned && isExpendable(entry); }, isExpendable);
+  }
   let serializedBytes = 2 + sizes.reduce(function (sum, size) { return sum + size; }, 0) + Math.max(0, result.length - 1);
-  while (serializedBytes > maxBytes && result.length > 1) {
-    let indexToRemove = result.length - 1;
-    for (let index = result.length - 1; index >= 0; index -= 1) {
-      if (!result[index].pinned) {
-        indexToRemove = index;
-        break;
-      }
+  while (serializedBytes > MAX_HISTORY_BYTES && result.length > 1) {
+    let indexToRemove = result.findLastIndex(removalOrder[0]);
+    while (indexToRemove === -1) {
+      removalOrder.shift();
+      indexToRemove = result.findLastIndex(removalOrder[0]);
     }
     serializedBytes -= sizes[indexToRemove] + 1;
     result.splice(indexToRemove, 1);

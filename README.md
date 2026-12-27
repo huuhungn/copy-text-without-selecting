@@ -77,10 +77,10 @@ The clicked text is copied immediately without manual selection in the common ca
 - **Feedback duration**: controls how long copy feedback remains visible
 - **Excluded domains**: one hostname per line, matched against the host and its subdomains
 - **Extension language**: `Auto`, `English`, or `Vietnamese`
-- **Copy history size**: controls how many recent copied items remain available
+- **Copy history size**: controls how many recent copied items remain available. A smaller size that deletes entries asks first; a copy larger than 1 MB is not kept in the history
 - **History search/filter**: filter by source and domain from the options page
 - **Local analytics**: summary cards and top domains, stored locally only
-- **Backup**: exports settings and history to a JSON file and imports it back without duplicating entries
+- **Backup**: exports settings and history to a JSON file and imports it back without duplicating entries. Stored entries are never replaced: the history size grows when both do not fit
 - **Keyboard shortcut mode**: lets `Alt+Shift+C` (change it in `chrome://extensions/shortcuts`) copy without a click. It takes the selection first, then an element focused with the keyboard, then the element under the mouse
 - **Collect mode**: press `Alt+Shift+A` (change it in `chrome://extensions/shortcuts`) to start collecting; each copy is added to the clipboard, until you press the shortcut again. One-line copies are put on a line each, so they paste as rows of a spreadsheet; when a copy has several lines, a blank line separates the copies. Collecting ends when the page reloads or navigates, and copies inside iframes are not collected. The toolbar icon shows how many copies are collected in the current tab
 - **Link to text**: a double-click with the copy modifier copies a `#:~:text=` link to the clicked text. When the same short text appears more than once, the link adds the neighbouring text so it opens the copy you clicked

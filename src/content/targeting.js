@@ -850,7 +850,8 @@ function createContentTargeting(context, dependencies) {
       ? activeElement
       : null;
     // A mouse click leaves the focus behind on a button; only keyboard focus beats the element under the mouse.
-    if (focusedElement && focusedElement.matches(":focus-visible")) {
+    // A text field always looks focused by keyboard, so there the mouse decides.
+    if (focusedElement && focusedElement.matches(":focus-visible:not(input, textarea, [contenteditable], [role='textbox'])")) {
       return focusedElement;
     }
 

@@ -46,16 +46,17 @@ function createOptionsUi(context) {
     const commands = await chrome.commands.getAll();
     const getShortcut = function (name) {
       const command = commands.find(function (item) { return item.name === name; });
-      return (command && command.shortcut) || t("shortcut_not_set", "(no shortcut set)");
+      return (command && command.shortcut) || t("shortcut_not_set", "The shortcut you set at chrome://extensions/shortcuts");
     };
-    const key = context.utils.formatModifier(context.getSettings().metaKey);
+    const settings = context.getSettings();
+    const key = context.utils.formatModifier(settings.metaKey);
     document.getElementById("how_to_list").replaceChildren(...[
       t("how_to_click", "{key} + click copies what the outline shows.").replace("{key}", key),
-      t("how_to_scroll", "Scroll while the outline is visible to take more or less, such as a whole paragraph or a single table cell."),
+      settings.previewEnabled && t("how_to_scroll", "Scroll while the outline is visible to take more or less, such as a whole paragraph or a single table cell."),
       t("how_to_double_click", "{key} + double-click copies a link that opens the page at that text.").replace("{key}", key),
-      t("how_to_shortcut", "{shortcut} copies the selection, the focused element, or the element under the mouse.").replace("{shortcut}", getShortcut("copy-focused-target")),
+      settings.keyboardShortcutEnabled && t("how_to_shortcut", "{shortcut} copies the selection, the focused element, or the element under the mouse.").replace("{shortcut}", getShortcut("copy-focused-target")),
       t("how_to_collect", "{shortcut} turns collect mode on or off: copies are joined together.").replace("{shortcut}", getShortcut("toggle-collect-mode")),
-    ].map(function (text) {
+    ].filter(Boolean).map(function (text) {
       const item = document.createElement("li");
       item.textContent = text;
       return item;
@@ -94,7 +95,7 @@ function createOptionsUi(context) {
     setText("backup_export_button", "Export backup");
     setText("backup_import_button", "Import backup");
     setText("keyboard_shortcut_enabled_label", "Keyboard shortcut mode");
-    setText("keyboard_shortcut_enabled_help", "Allow the browser shortcut to copy the hovered target or the focused element without clicking.");
+    setText("keyboard_shortcut_enabled_help", "Allow the browser shortcut to copy the selection, the focused element, or the element under the mouse without clicking.");
     setText("keyboard_shortcut_hint", "You can customize the extension shortcut in chrome://extensions/shortcuts.");
     setText("sites_section_title", "Excluded domains");
     setText("unlocked_domains_title", "Unlocked sites");
