@@ -2,7 +2,7 @@ function createContentExtraction(context, targeting) {
   const ACTION_SELECTOR = "button, [role='button'], [role='menuitem']";
   const CONTROL_SELECTOR = "input, textarea, select";
   const LINK_SELECTOR = "a[href]";
-  const FORMULA_SELECTOR = ".katex, mjx-container, math";
+  const FORMULA_SELECTOR = ".katex, mjx-container, math, img[class*='mwe-math']";
   const TEX_SELECTOR = 'annotation[encoding="application/x-tex"]';
   // A line of a Monaco or Ace viewer; a wrapped Ace line is a group of them. CodeMirror 5 draws each line as a <pre>.
   const EDITOR_LINE_SELECTOR = ".monaco-editor .view-line, .ace_line_group, .ace_text-layer > .ace_line";
@@ -773,9 +773,9 @@ function createContentExtraction(context, targeting) {
     const width = getEquationWidth(row.parentElement) || 1;
     const equations = [];
     cells.forEach(function (cell, index) {
-      equations[Math.floor(index / width)] = (equations[Math.floor(index / width)] || "") + cell;
+      equations[Math.floor(index / width)] = (index % width ? equations[Math.floor(index / width)] + PART_EDGE : "") + cell;
     });
-    return equations.filter(function (equation) { return width === 1 || equation.trim(); }).join(", ");
+    return equations.filter(function (equation) { return width === 1 || spaceMath(equation).trim(); }).join(", ");
   }
 
   // The formulas in an element, without the MathML that KaTeX and MathJax keep inside theirs.
@@ -1034,9 +1034,10 @@ function createContentExtraction(context, targeting) {
         const fragment = (getFormulaRange(target.range) || target.range).cloneContents();
         const wrapper = document.createElement("div");
         wrapper.appendChild(fragment);
+        // The source of an image is in its twin.
+        const formulas = getFormulas(wrapper).map(function (formula) { return [formula, getTexSource(formula)]; });
         Array.from(wrapper.querySelectorAll ? wrapper.querySelectorAll("*") : []).filter(isFormulaTwin).forEach(function (twin) { twin.remove(); });
-        getFormulas(wrapper).forEach(function (formula) {
-          const tex = getTexSource(formula);
+        formulas.forEach(function ([formula, tex]) {
           if (tex) {
             formula.replaceWith(writeFormula(document.createElement("span"), tex));
           }
@@ -1071,11 +1072,10 @@ function createContentExtraction(context, targeting) {
 
   function cloneVisible(element, inertDocument) {
     const clone = inertDocument.importNode(element, false);
-    // An image can be pasted as it is.
-    const tex = element.nodeName === "IMG" ? "" : getTexSource(element);
+    const tex = getTexSource(element);
     if (tex) {
-      // The sanitizer drops MathML.
-      return writeFormula(element.nodeName === "math" ? inertDocument.createElement("span") : clone, tex);
+      // The sanitizer drops MathML and images.
+      return writeFormula(/^(math|IMG)$/.test(element.nodeName) ? inertDocument.createElement("span") : clone, tex);
     }
     Array.from(element.childNodes).forEach(function (child) {
       if (child.nodeType !== Node.ELEMENT_NODE) {

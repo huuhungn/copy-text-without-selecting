@@ -475,12 +475,18 @@ const BLANK_EDITOR_LINES = [
   "#cm5 .CodeMirror-code > div:nth-child(3) pre",
   "#ace .ace_line_group:nth-child(3)",
   "#monaco .view-line:nth-child(3)",
-  // Below the last line.
+  // Below the last line, and beside the lines.
   "#monaco .below",
+  "#monaco .minimap",
 ];
 
 test("safe mode copies the line of a read-only CodeMirror 5, Ace or Monaco viewer and skips the editors", async function () {
   const { page } = await openPage("fixtures/code-editors.html");
+  for (const [selector, expected] of [["#monaco .widget", "Widget text"], ["#highlighted", "let z = 1;"]]) {
+    await clearClipboard(page);
+    await altClickAt(page, selector);
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
   // An old page can lay out its editors with a table.
   await page.evaluate(function () {
     const table = document.body.appendChild(document.createElement("table"));
@@ -581,10 +587,10 @@ test("a MathJax 3 or native MathML formula without TeX is written out on one lin
   await expectCopy("[Lemma\\_1 a\\_b](https://example.com/lemma)", function () { return altClick(page.locator("#link a")); });
   await expectCopy("a=b\nc=d", function () { return altClick(page.locator("#aligned mtr").first()); });
   expect(await readClipboardHtml(page)).toMatch(/a=b<br>c=d/);
-  // The TeX of the hidden copy stands for the image, which rich text keeps.
+  // The TeX of the hidden copy stands for the image.
   await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#old-wikipedia")); });
   await expectCopy("Then $u+v$ ends.", function () { return altClick(page.locator("#old-wikipedia")); });
-  expect(await readClipboardHtml(page)).not.toContain("u+v</");
+  expect(await readClipboardHtml(page)).toMatch(/Then <span>.*<span>\$u\+v\$<\/span><\/span> ends\./);
   await page.evaluate(function () { getSelection().removeAllRanges(); });
 
   // The wheel widens the text under the mouse to its sentence, then to its paragraph.

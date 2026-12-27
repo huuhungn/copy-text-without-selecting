@@ -537,24 +537,27 @@ function createContentTargeting(context, dependencies) {
 
   // The line of a code editor at the height of the mouse. The element under the mouse is not enough: Ace's text takes no
   // pointer events, Monaco's cursor can cover a line, and a blank line holds no text to stop at.
-  // Null stands for the empty part of an editor, below its last line, and undefined for a point outside its lines.
+  // Null stands for a part of an editor without a line, such as its minimap; undefined leaves the point to the page.
   function getEditorLine(clientX, clientY) {
     if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
       return undefined;
     }
     const element = pierceShadowDOM(document.elementFromPoint(clientX, clientY), clientX, clientY);
-    if (!element || !extraction().getClosestMatchingElement(element, ".CodeMirror-lines, .CodeMirror-gutters, .ace_content, .ace_gutter, "
-      + ".monaco-editor .lines-content, .monaco-editor .margin")) {
+    const editor = extraction().getClosestMatchingElement(element, ".CodeMirror, .ace_editor, .monaco-editor");
+    // Highlighted code without an editor can use the same class. A widget has a text of its own.
+    if (!editor || !editor.querySelector(".CodeMirror-lines, .ace_text-layer, .view-lines")
+      || extraction().getClosestMatchingElement(element, ".contentWidgets, .overlayWidgets, .overflowingContentWidgets, .overflowingOverlayWidgets, "
+        + ".CodeMirror-linewidget, .CodeMirror-dialog, .ace_lineWidgetContainer, .ace_search")) {
       return undefined;
     }
-    const editor = extraction().getClosestMatchingElement(element, ".CodeMirror, .ace_editor, .monaco-editor");
-    const line = editor && Array.from(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line")).find(function (line) {
+    if (!extraction().getClosestMatchingElement(element, ".CodeMirror-lines, .CodeMirror-gutters, .ace_content, .ace_gutter, "
+      + ".monaco-editor .lines-content, .monaco-editor .margin")) {
+      return null;
+    }
+    return Array.from(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line")).find(function (line) {
       const rect = line.getBoundingClientRect();
       return clientY >= rect.top && clientY < rect.bottom;
-    });
-    // A widget between or below the lines is not empty.
-    return line || (element.matches(".lines-content, .view-lines, .margin, .ace_content, .ace_layer, .ace_gutter, "
-      + ".CodeMirror-lines, .CodeMirror-gutters") ? null : undefined);
+    }) || null;
   }
 
   function getDeepElementTarget(sourceElement, clientX, clientY) {

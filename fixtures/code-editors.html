@@ -44,10 +44,15 @@
                 <div class="view-lines" aria-hidden="true"><div class="view-line"><span><span>function&#160;greet(name)&#160;{</span></span></div><div class="view-line"><span><span>&#160;&#160;&#160;&#160;</span><span>const</span><span>&#160;text&#160;=&#160;"a&#160;&#160;b";</span></span></div><div class="view-line"><span><span></span></span></div></div>
                 <div class="cursors-layer"><div class="cursor"></div></div>
                 <div class="view-lines below" style="height: 30px"></div>
+                <div class="contentWidgets"><div class="widget" style="position: absolute; top: 0; left: 300px">Widget text</div></div>
             </div>
+            <div class="minimap" style="position: absolute; top: 0; right: 0; width: 40px; height: 60px"></div>
             <textarea class="inputarea" aria-autocomplete="none"></textarea>
         </div>
     </div>
+
+    <!-- Code highlighted without an editor. -->
+    <pre class="CodeMirror" id="highlighted"><span>let</span> z = 1;</pre>
 
     <!-- Monaco with EditContext, which keeps a read-only <textarea> even while editable. -->
     <div class="monaco-editor" id="monaco-edit-context">

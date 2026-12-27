@@ -156,6 +156,7 @@ test("MathML without TeX is written out on one line", function () {
     [table({}, [[mn("1"), mn("2")], [mn("3"), mn("4")]]), "1, 2; 3, 4"],
     [table({ columnalign: "right left" }, [[mi("a"), row(mo("="), mi("b"))], [mi("c"), row(mo("="), mi("d"))]]), "a=b\nc=d"],
     [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), mi("b")), mi("c"), row(mo("="), mi("d"))]]), "a=b, c=d"],
+    [table({ columnalign: "right left" }, [[mn("1"), mn("2")]]), "1 2"],
     [table({ columnalign: "right center left" }, [[mi("a"), mo("="), mi("b")], [mi("c"), mo("="), mi("d")]]), "a=b\nc=d"],
     [of("semantics", row(mi("z")), mathml("annotation", {}, "TeX")), "z"],
     [of("munknown", mi("p"), mi("q")), "pq"],
