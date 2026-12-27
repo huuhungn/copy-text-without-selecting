@@ -202,6 +202,9 @@ function createContentEvents(context) {
 
     if (!event.relatedTarget) {
       hoverState.hoveredElement = null;
+      // The mouse left this frame, so the next key press must not find the old place again.
+      hoverState.pointerClientX = null;
+      hoverState.pointerClientY = null;
       helpers.resetScopeState();
       helpers.hidePreview();
       return;
