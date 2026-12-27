@@ -37,7 +37,9 @@ copy that was clicked, and the options page lists unlocked sites.
 
 Text is copied the way the page lays it out, with its lines, list numbers, and
 table columns. Scrolling down with the copy modifier narrows a table or list to
-one cell or item, and KaTeX and MathJax 4 formulas are copied as their TeX source. Values of
+one cell or item, and KaTeX and MathJax 4 formulas are copied as their TeX source;
+MathJax 3 and MathML formulas are written out on one line. Read-only code viewers
+(CodeMirror, Ace, Monaco) copy the line under the mouse. Values of
 password, code, and card fields never enter the history, and nothing copied in
 an Incognito window is stored.
 
@@ -59,7 +61,9 @@ Icon trên thanh công cụ đếm số mục đang gom, link tới đoạn ch�
 chỗ đã nhấp, và trang Options liệt kê các trang đã mở khoá.
 Chữ được copy đúng như cách trang hiển thị, giữ dòng, số thứ tự và cột bảng.
 Lăn chuột xuống khi giữ phím copy để lấy đúng một ô bảng hoặc một mục danh sách,
-và công thức KaTeX và MathJax 4 được copy dạng TeX. Giá trị ô mật khẩu, mã xác nhận và thẻ
+công thức KaTeX và MathJax 4 được copy dạng TeX, còn MathJax 3 và MathML được viết
+thành một dòng. Khung xem code chỉ đọc (CodeMirror, Ace, Monaco) copy được dòng dưới
+con trỏ. Giá trị ô mật khẩu, mã xác nhận và thẻ
 không vào lịch sử; copy trong cửa sổ ẩn danh cũng không được lưu.
 
 Lịch sử và thống kê chỉ nằm trong Chrome profile hiện tại. Cài đặt có thể được
