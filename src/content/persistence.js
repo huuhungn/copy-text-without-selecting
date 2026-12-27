@@ -36,7 +36,6 @@ function createContentPersistence(context) {
     }
     const failure = await sendToBackground("COPY_TEXT_LOCAL_HISTORY_ADD", {
       entry: entry,
-      limit: settings().copyHistoryLimit,
     });
     if (failure && utils.isExtensionContextValid()) {
       console.warn("Saving copy history through the background service worker failed:", failure);

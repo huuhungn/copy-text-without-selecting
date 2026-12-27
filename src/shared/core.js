@@ -743,32 +743,42 @@ var DEFAULT_SETTINGS = {
     // A smaller history size deletes entries for good, so it is only saved with the button that says how many.
     function addHistoryLimitField(field, button, options) {
         var pendingLimit = null;
+        var acceptedExcess = 0;
         function setPending(limit) {
             pendingLimit = limit;
+            if (limit === null && document.activeElement === button) field.focus();
             button.hidden = limit === null;
         }
-        field.addEventListener("change", async function () {
+        async function saveLimit(limit, accepted) {
+            try {
+                var stored = await safeStorageGet("local", { copyHistory: [] });
+                if (field.value !== String(limit)) return;
+                var excess = countUnpinned(stored.copyHistory) - limit;
+                // The history may have grown since the button named a number; then it has to ask again.
+                if (limit < options.getLimit() && excess > accepted) {
+                    button.textContent = options.t("history_limit_confirm", "Save and delete the oldest items ({n})").replace("{n}", excess);
+                    acceptedExcess = excess;
+                    setPending(limit);
+                    return;
+                }
+                setPending(null);
+                await options.save(limit);
+            } catch (error) {
+                options.onError(error);
+            }
+        }
+        field.addEventListener("change", function () {
             // A blank or invalid field keeps the stored limit.
             if (!field.value.trim()) field.value = String(options.getLimit());
             var limit = normalizeCopyHistoryLimit(field.value);
             field.value = String(limit);
             setPending(null);
-            var stored = await safeStorageGet("local", { copyHistory: [] });
-            if (field.value !== String(limit)) return;
-            var excess = countUnpinned(stored.copyHistory) - limit;
-            if (limit < options.getLimit() && excess > 0) {
-                button.textContent = options.t("history_limit_confirm", "Save and delete the oldest items ({n})").replace("{n}", excess);
-                setPending(limit);
-                return;
-            }
-            options.save(limit);
+            saveLimit(limit, 0);
         });
         button.addEventListener("click", function () {
             // Typing another number and clicking right away must not save a size nobody was asked about.
             if (pendingLimit === null || field.value !== String(pendingLimit)) return;
-            var limit = pendingLimit;
-            setPending(null);
-            options.save(limit);
+            saveLimit(pendingLimit, acceptedExcess);
         });
         return {
             show: function (limit) {

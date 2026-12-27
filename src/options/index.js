@@ -70,11 +70,8 @@
     {
       getLimit: function () { return state.settings.copyHistoryLimit; },
       t: context.ui.t,
-      save: function (limit) {
-        context.settingsForm.saveOptions({ copyHistoryLimit: limit }).catch(function (error) {
-          reportSaveError("Saving options failed.", error);
-        });
-      },
+      save: function (limit) { return context.settingsForm.saveOptions({ copyHistoryLimit: limit }); },
+      onError: function (error) { reportSaveError("Saving options failed.", error); },
     }
   );
 

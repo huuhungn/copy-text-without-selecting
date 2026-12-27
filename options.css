@@ -557,6 +557,11 @@ input[type="range"] {
     flex-wrap: wrap;
 }
 
+/* Announces the button inside it without taking part in the layout. */
+.live-slot {
+    display: contents;
+}
+
 #history_limit_confirm[hidden],
 .history-smart-actions[hidden] {
     display: none;

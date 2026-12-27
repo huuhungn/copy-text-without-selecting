@@ -1830,13 +1830,13 @@ test("exports a backup and imports it back after history and settings are cleare
       dialog.accept();
     });
     await optionsPage.locator("#backup_import_input").setInputFiles(editedPath);
+    await expect(optionsPage.locator("#save_status")).toContainText("(+1)");
     await expect.poll(async function () {
       return (await readHistoryEntries()).length;
     }).toBe(2);
     await waitForSyncSetting("copyHistoryLimit", 20);
     await waitForSyncSetting("metaKey", "Ctrl");
     await expect(optionsPage.locator("#meta_key")).toHaveValue("Ctrl");
-    await expect(optionsPage.locator("#save_status")).toContainText("(+1)");
   } finally {
     await optionsPage.close();
     await updateSyncSettings({ metaKey: "Alt" });
@@ -2668,8 +2668,17 @@ test("a smaller history size deletes entries only after confirming", async funct
       await field.fill("10");
       await field.blur();
       await expect(button).toContainText("14");
+      // Entries that arrived after the question are not part of the answer.
+      await page.evaluate(async function () {
+        const { copyHistory } = await chrome.storage.local.get("copyHistory");
+        await chrome.storage.local.set({ copyHistory: copyHistory.concat({ id: "late", text: "Late entry", createdAt: 1 }) });
+      });
+      await button.click();
+      await expect(button).toContainText("15");
+      await waitForSyncSetting("copyHistoryLimit", 26);
       await button.click();
       await expect(button).toBeHidden();
+      await expect(field).toBeFocused();
       await waitForSyncSetting("copyHistoryLimit", 10);
       await expect.poll(async function () { return (await readHistoryEntries()).length; }).toBe(11);
     } finally {

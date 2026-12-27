@@ -49,20 +49,20 @@ function createOptionsBackup(context) {
     const current = context.utils.mergeSettings(await context.utils.safeStorageGet("sync", context.utils.DEFAULT_SETTINGS));
     const listed = await sendHistoryMessage("COPY_TEXT_LOCAL_HISTORY_LIST", { limit: 0 });
     const historyLimit = getImportLimit(current.copyHistoryLimit, backup, listed.payload.history);
-    // History first: writing settings triggers a background trim that must already see the larger limit.
+    // Settings first: if the larger size cannot be saved, the next copy would trim the merged history to the old one.
+    if (backup.settings || historyLimit !== current.copyHistoryLimit) {
+      await context.utils.safeStorageSet("sync", Object.assign({}, backup.settings || current, { copyHistoryLimit: historyLimit }));
+    }
     const response = await sendHistoryMessage("COPY_TEXT_LOCAL_HISTORY_IMPORT", {
       entries: backup.history,
       limit: historyLimit,
     });
-    if (backup.settings || historyLimit !== current.copyHistoryLimit) {
-      await context.utils.safeStorageSet("sync", Object.assign({}, backup.settings || current, { copyHistoryLimit: historyLimit }));
-    }
     await context.settingsForm.restoreOptions();
     context.ui.applyMessages();
     await context.history.renderHistoryAndAnalytics();
     const local = response.payload && response.payload.local;
     const added = local && Number.isFinite(local.added) ? local.added : 0;
-    context.ui.showStatus(context.ui.t("backup_imported", "Backup imported") + " (+" + added + ")");
+    context.ui.showStatus(context.ui.t("backup_imported", "Backup imported") + " (+" + added + ")", 6000);
   }
 
   // Never below the current size, and large enough for both histories. History that is off in both stays off.

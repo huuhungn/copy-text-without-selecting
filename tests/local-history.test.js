@@ -58,12 +58,11 @@ function createStorage(initial, options) {
 }
 
 test("local history stays disabled when the configured limit is zero", async function () {
-  const storage = createStorage();
+  const storage = createStorage({}, { sync: { copyHistoryLimit: 0 } });
   const controller = createLocalHistoryController(storage.utils);
   const response = await sendRuntimeMessage(controller, {
     type: "COPY_TEXT_LOCAL_HISTORY_ADD",
     payload: {
-      limit: 0,
       entry: { text: "not stored", createdAt: 1 },
     },
   });
@@ -84,11 +83,11 @@ test("local history serializes concurrent writes", async function () {
   await Promise.all([
     sendRuntimeMessage(controller, {
       type: "COPY_TEXT_LOCAL_HISTORY_ADD",
-      payload: { limit: 10, entry: { text: "first", createdAt: 1 } },
+      payload: { entry: { text: "first", createdAt: 1 } },
     }),
     sendRuntimeMessage(controller, {
       type: "COPY_TEXT_LOCAL_HISTORY_ADD",
-      payload: { limit: 10, entry: { text: "second", createdAt: 2 } },
+      payload: { entry: { text: "second", createdAt: 2 } },
     }),
   ]);
 
@@ -146,7 +145,7 @@ test("pin, bulk delete, and clear mutate local history", async function () {
 
   await sendRuntimeMessage(controller, {
     type: "COPY_TEXT_LOCAL_HISTORY_ADD",
-    payload: { limit: 10, entry: { text: "new", createdAt: 3 } },
+    payload: { entry: { text: "new", createdAt: 3 } },
   });
   assert.equal((await sendRuntimeMessage(controller, {
     type: "COPY_TEXT_LOCAL_HISTORY_CLEAR",
@@ -178,7 +177,7 @@ test("local history reports storage write failures", async function () {
   const controller = createLocalHistoryController(storage.utils);
   const response = await sendRuntimeMessage(controller, {
     type: "COPY_TEXT_LOCAL_HISTORY_ADD",
-    payload: { limit: 10, entry: { text: "lost", createdAt: 1 } },
+    payload: { entry: { text: "lost", createdAt: 1 } },
   });
 
   assert.equal(response.ok, false);
@@ -194,7 +193,7 @@ test("local history trims multibyte payloads to its storage budget on add", asyn
   for (const name of ["first", "second", "third", "fourth", "fifth"]) {
     await sendRuntimeMessage(controller, {
       type: "COPY_TEXT_LOCAL_HISTORY_ADD",
-      payload: { limit: 10, entry: { text: largeText + name } },
+      payload: { entry: { text: largeText + name } },
     });
   }
 
@@ -209,7 +208,7 @@ test("a very large copy is not stored instead of pushing out the history", async
   const storage = createStorage({ copyHistory });
   const response = await sendRuntimeMessage(createLocalHistoryController(storage.utils), {
     type: "COPY_TEXT_LOCAL_HISTORY_ADD",
-    payload: { limit: 500, entry: { text: "x".repeat(4.5 * 1024 * 1024) } },
+    payload: { entry: { text: "x".repeat(4.5 * 1024 * 1024) } },
   });
   assert.equal(response.ok, true);
   assert.equal(response.payload.local.stored, false);
@@ -218,7 +217,7 @@ test("a very large copy is not stored instead of pushing out the history", async
 
 test("an import never removes stored entries, neither for the limit nor for the storage budget", async function () {
   const own = Array.from({ length: 3 }, function (_, index) { return { id: "own" + index, text: "own " + index, createdAt: index + 1 }; });
-  const storage = createStorage({ copyHistory: own });
+  const storage = createStorage({ copyHistory: own }, { sync: { copyHistoryLimit: 20 } });
   const controller = createLocalHistoryController(storage.utils);
   const getOwn = function () {
     return storage.read().copyHistory.filter(function (entry) { return entry.id.startsWith("own"); }).length;
@@ -234,10 +233,11 @@ test("an import never removes stored entries, neither for the limit nor for the 
   const response = await sendRuntimeMessage(controller, {
     type: "COPY_TEXT_LOCAL_HISTORY_IMPORT",
     payload: { limit: 20, entries: Array.from({ length: 6 }, function (_, index) {
-      return { id: "big" + index, text: index + "y".repeat(1024 * 1024), createdAt: 200 + index, pinned: true };
-    }) },
+      return { id: "big" + index, text: index + "y".repeat(1000 * 1024), createdAt: 200 + index, pinned: true };
+    }).concat({ id: "huge", text: "z".repeat(1024 * 1024), createdAt: 300 }) },
   });
-  assert.equal(response.payload.local.added, 3);
+  assert.equal(response.payload.local.added, 4);
+  assert.ok(!storage.read().copyHistory.some(function (entry) { return entry.id === "huge"; }));
   assert.equal(getOwn(), 3);
 });
 
@@ -255,7 +255,7 @@ test("a web page can only add to the history and the counters", async function (
   }
   await sendRuntimeMessage(controller, {
     type: "COPY_TEXT_LOCAL_HISTORY_ADD",
-    payload: { limit: 10, entry: { text: "new" } },
+    payload: { limit: 1, entry: { text: "new" } },
   }, page);
   assert.deepEqual(storage.read().copyHistory.map(function (entry) { return entry.text; }), ["new", "private"]);
 });

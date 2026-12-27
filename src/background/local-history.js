@@ -65,16 +65,6 @@ function createLocalHistoryController(utils) {
   }
 
   function handleAdd(payload) {
-    const limit = utils.normalizeCopyHistoryLimit(payload.limit);
-    if (!limit) {
-      return Promise.resolve({
-        ok: true,
-        payload: {
-          local: { ok: true, stored: false, reason: "local-history-disabled" },
-        },
-      });
-    }
-
     const entry = payload.entry || {};
     if (getSerializedBytes(entry) > MAX_ENTRY_BYTES) {
       return Promise.resolve({
@@ -86,9 +76,18 @@ function createLocalHistoryController(utils) {
     }
 
     return enqueueStorage(async function () {
-      const history = trimHistoryToStorageBudget(
-        utils.pushHistoryEntry(await readHistory(), entry, limit)
-      );
+      const current = await readHistory();
+      // The size comes from the settings: a page that names its own could empty the history.
+      const limit = await readCopyHistoryLimit(null, current.length);
+      if (!limit) {
+        return {
+          ok: true,
+          payload: {
+            local: { ok: true, stored: false, reason: "local-history-disabled" },
+          },
+        };
+      }
+      const history = trimHistoryToStorageBudget(utils.pushHistoryEntry(current, entry, limit));
       const stored = await writeHistory(history);
       return mutationResponse(stored, {
         stored: !!stored,
@@ -190,7 +189,9 @@ function createLocalHistoryController(utils) {
         // History is turned off; never let an import wipe what is already stored.
         return { ok: true, payload: { local: { ok: true, added: 0, count: current.length } } };
       }
-      const merged = utils.mergeImportedHistory(current, payload.entries, limit);
+      const merged = utils.mergeImportedHistory(current, payload.entries.filter(function (entry) {
+        return getSerializedBytes(entry) <= MAX_ENTRY_BYTES;
+      }), limit);
       const importedIds = new Set(merged.addedIds);
       const history = trimHistoryToStorageBudget(merged.history, function (entry) { return importedIds.has(entry.id); });
       // Count only imported entries that survived the limit and storage budget.

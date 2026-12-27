@@ -61,15 +61,18 @@ const { createPopupHistoryView } = require("./history-view.js");
   context.historyLimitField = utils.addHistoryLimitField(elements.copyHistoryLimit, elements.historyLimitConfirm, {
     getLimit: function () { return settings.copyHistoryLimit; },
     t: context.ui.t,
-    save: function (limit) { saveSettings({ copyHistoryLimit: limit }); },
+    save: function (limit) { return context.state.saveSettings({ copyHistoryLimit: limit }); },
+    onError: reportSaveError,
   });
 
   function saveSettings(changes) {
-    context.state.saveSettings(changes).catch(function (error) {
-      if (!reportPopupError("Saving popup settings failed.", error)) {
-        context.ui.showStatus(context.ui.t("save_status_failed", "Could not save. A very long domain list can exceed Chrome's sync limit."));
-      }
-    });
+    context.state.saveSettings(changes).catch(reportSaveError);
+  }
+
+  function reportSaveError(error) {
+    if (!reportPopupError("Saving popup settings failed.", error)) {
+      context.ui.showStatus(context.ui.t("save_status_failed", "Could not save. A very long domain list can exceed Chrome's sync limit."));
+    }
   }
 
   function handleSettingChange() {
