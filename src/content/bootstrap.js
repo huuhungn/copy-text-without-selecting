@@ -24,6 +24,7 @@
       previewAnimationFrame: 0,
       pointerClientX: null,
       pointerClientY: null,
+      pointerTime: 0,
       scopeLevel: 0,
       scopeAnchorClientX: null,
       scopeAnchorClientY: null,
@@ -67,7 +68,11 @@
     isUsable: isExtensionUsable,
     isOwnCopy: function () { return state.suppressNativeCopyTracking; },
   });
-  state.scriptState = { dispose: dispose, getCollect: function () { return state.collect; } };
+  state.scriptState = {
+    dispose: dispose,
+    getCollect: function () { return state.collect; },
+    getShortcutRank: helpers.getShortcutRank,
+  };
   if (state.collect) {
     state.collect.onChange = reportCollectBadge;
   }
@@ -117,14 +122,6 @@
     }
 
     const shortcutTarget = helpers.resolveShortcutTarget();
-    if (!shortcutTarget && window !== window.top) {
-      // Every frame receives the shortcut message; only the top frame reports "no target".
-      return false;
-    }
-    if (helpers.isFrameElement(shortcutTarget)) {
-      // The frame inside it handles the shortcut, so it is not copied twice.
-      return false;
-    }
     if (!shortcutTarget) {
       helpers.saveAnalyticsEvent({
         toastKind: "status",

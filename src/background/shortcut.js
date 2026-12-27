@@ -24,29 +24,24 @@ async function triggerShortcutCopy(utils, saveAnalyticsEvent) {
 
   let response = null;
   try {
-    response = await chrome.tabs.sendMessage(activeTab.id, {
-      type: "COPY_TEXT_WITHOUT_SELECTING_SHORTCUT",
-    });
-  } catch (error) {
-    if (utils.isExtensionContextInvalidatedError(error)) {
-      return { copied: false, reason: "context-invalidated" };
-    }
-
-    try {
+    let frameId = await findShortcutFrame(utils, activeTab.id);
+    if (frameId === null) {
+      // Tabs opened before an extension update have no content script yet.
       await utils.safeExecuteScript({
-        target: { tabId: activeTab.id },
+        target: { tabId: activeTab.id, allFrames: true },
         files: ["shared.js", "menu.js"],
       });
-
-      response = await chrome.tabs.sendMessage(activeTab.id, {
-        type: "COPY_TEXT_WITHOUT_SELECTING_SHORTCUT",
-      });
-    } catch (secondError) {
-      if (utils.isExtensionContextInvalidatedError(secondError)) {
-        return { copied: false, reason: "context-invalidated" };
-      }
-      return { copied: false, reason: "send-failed" };
+      frameId = await findShortcutFrame(utils, activeTab.id);
     }
+
+    response = await chrome.tabs.sendMessage(activeTab.id, {
+      type: "COPY_TEXT_WITHOUT_SELECTING_SHORTCUT",
+    }, { frameId: frameId || 0 });
+  } catch (error) {
+    return {
+      copied: false,
+      reason: utils.isExtensionContextInvalidatedError(error) ? "context-invalidated" : "send-failed",
+    };
   }
 
   if (!isShortcutCopySuccess(response)) {
@@ -57,6 +52,28 @@ async function triggerShortcutCopy(utils, saveAnalyticsEvent) {
   }
 
   return { copied: true, reason: "copied" };
+}
+
+// Selection, focus and mouse can be in different frames; only the frame with the best candidate copies.
+// Returns null when the top frame has no content script.
+async function findShortcutFrame(utils, tabId) {
+  const results = await utils.safeExecuteScript({
+    target: { tabId: tabId, allFrames: true },
+    injectImmediately: true,
+    func: function () {
+      const state = globalThis.__copyTextWithAltClickContentScriptState;
+      return state && state.getShortcutRank ? state.getShortcutRank() : null;
+    },
+  });
+  const frames = results.filter(function (frame) { return frame.result; });
+  if (!frames.some(function (frame) { return frame.frameId === 0; })) {
+    return null;
+  }
+  frames.sort(function (left, right) {
+    return right.result.rank - left.result.rank || right.result.pointerTime - left.result.pointerTime;
+  });
+  // Without any candidate the top frame tells the user so.
+  return frames[0].result.rank ? frames[0].frameId : 0;
 }
 
 // shortcut: collect mode lives in the top frame only, so copies made inside iframes are not collected.
