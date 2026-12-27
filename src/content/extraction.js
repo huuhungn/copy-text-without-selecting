@@ -522,7 +522,7 @@ function createContentExtraction(context, targeting) {
     const tagName = node.nodeName.toUpperCase();
     const cell = options.asSelected && /^T[DH]$/.test(tagName) && style.display !== "none" ? writer.startCell() : null;
     const isShown = options.asSelected ? style.display !== "none" : targeting.isElementShown(node, style);
-    if (!isShown || (options.skip && options.skip(node))) {
+    if (!isShown || isFormulaTwin(node) || (options.skip && options.skip(node))) {
       return;
     }
 
@@ -586,11 +586,11 @@ function createContentExtraction(context, targeting) {
       return true;
     }
     // A formula that is only a drawing has no text of its own to be part of a slice.
-    if (formula.textContent.trim()) {
-      return false;
-    }
     if (options.range) {
-      return options.range.intersectsNode(formula);
+      return !formula.textContent.trim() && options.range.intersectsNode(formula);
+    }
+    if (targeting.getVisibleTextNodes(formula).length) {
+      return false;
     }
     const anchor = targeting.getFormulaAnchor(formula);
     const slice = anchor && options.slices.get(anchor.node);
@@ -618,6 +618,12 @@ function createContentExtraction(context, targeting) {
       : parent && parent.classList && parent.classList.contains("katex-display");
     const delimiter = isDisplay ? "$$" : "$";
     return delimiter + tex + delimiter;
+  }
+
+  // Wikipedia puts a copy of the formula for screen readers in front of the drawing, out of sight.
+  function isFormulaTwin(element) {
+    const next = element.nextElementSibling;
+    return !!next && next.nodeName.toUpperCase() === "MJX-CONTAINER" && !!element.querySelector(":scope > math") && !!getTexSource(next);
   }
 
   // MathJax 4 puts the source on the drawing of the whole formula; Wikipedia keeps it in its own data attribute.
@@ -850,6 +856,10 @@ function createContentExtraction(context, targeting) {
         Array.from(wrapper.querySelectorAll ? wrapper.querySelectorAll(FORMULA_SELECTOR) : []).forEach(function (formula) {
           const tex = getTexSource(formula);
           if (tex) {
+            const previous = formula.previousElementSibling;
+            if (previous && isFormulaTwin(previous)) {
+              previous.remove();
+            }
             formula.textContent = tex;
           }
         });
@@ -891,6 +901,8 @@ function createContentExtraction(context, targeting) {
     Array.from(element.childNodes).forEach(function (child) {
       if (child.nodeType !== Node.ELEMENT_NODE) {
         clone.appendChild(inertDocument.importNode(child, false));
+      } else if (isFormulaTwin(child)) {
+        return;
       } else if (targeting.isElementShown(child, getStyle(child))) {
         clone.appendChild(cloneVisible(child, inertDocument));
       } else if (/^T[DH]$/.test(child.nodeName) && getStyle(child).display !== "none") {

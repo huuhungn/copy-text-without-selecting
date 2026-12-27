@@ -104,12 +104,17 @@ function createContentTargeting(context, dependencies) {
     if (ownText) {
       return { node: ownText, offset: 0 };
     }
-    const textNodes = getVisibleTextNodes(findScopeParagraphElement(formula));
+    // A displayed formula is a block of its own, so look for the paragraph from its parent.
+    const textNodes = getVisibleTextNodes(findScopeParagraphElement(extraction().getComposedParentElement(formula))).filter(hasMeaningfulText);
     const next = textNodes.find(function (node) {
       return formula.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING;
     });
+    if (next) {
+      // The space after a formula can still belong to the sentence before it.
+      return { node: next, offset: next.textContent.search(/\S/) };
+    }
     const previous = textNodes[textNodes.length - 1];
-    return next ? { node: next, offset: 0 } : previous ? { node: previous, offset: previous.textContent.length } : null;
+    return previous ? { node: previous, offset: previous.textContent.length } : null;
   }
 
   function expandToSentence(textNode, offset) {

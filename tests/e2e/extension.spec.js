@@ -459,6 +459,11 @@ test("a KaTeX or MathJax formula is copied as TeX from under its root sign, in a
     await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
   }
 
+  // Wikipedia hides a copy for screen readers in front of the drawing.
+  await page.locator("#wikipedia-sentence").click({ modifiers: ["Alt"], position: { x: 5, y: 8 } });
+  await expect.poll(async function () { return readClipboard(page); }).toBe("Named $e^{i \\pi}$ here.");
+  expect(await readClipboardHtml(page)).not.toContain("<math");
+
   // The page holds the glyphs, not the TeX, so no link can point at it.
   await page.locator("#mathml-only").dblclick({ modifiers: ["Alt"] });
   await page.waitForTimeout(700);
@@ -572,7 +577,7 @@ test("the wheel widens a formula without a drawing to its sentence and paragraph
 
 test("the wheel widens a drawn MathJax formula to its own sentence", async function () {
   const { page } = await openPage("fixtures/formula-selection.html");
-  for (const [selector, expected] of [["#drawn-middle", "Let $m$ be odd."], ["#drawn-last", "Then use $n$"]]) {
+  for (const [selector, expected] of [["#drawn-first", "$$k$$ Holds for all."], ["#drawn-middle", "Let $m$ be odd."], ["#drawn-last", "Then use $n$"]]) {
     await clearClipboard(page);
     const box = await page.locator(selector).boundingBox();
     await page.keyboard.down("Alt");
