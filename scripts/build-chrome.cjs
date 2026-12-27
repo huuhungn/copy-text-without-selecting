@@ -1,4 +1,5 @@
 const esbuild = require("esbuild");
+const fs = require("node:fs");
 const path = require("node:path");
 const {
   BUNDLED_OUTPUT_FILES,
@@ -37,7 +38,7 @@ async function bundleChromeScripts(outputDir) {
   return BUNDLED_OUTPUT_FILES.slice();
 }
 
-async function buildChrome() {
+async function buildChrome(outputDir = CHROME_DIST_DIR) {
   const manifest = readJson(path.join(PROJECT_ROOT, "manifest.json"));
   const pkg = readJson(path.join(PROJECT_ROOT, "package.json"));
   const errors = validateManifestData(manifest, pkg);
@@ -45,24 +46,34 @@ async function buildChrome() {
     throw new Error(errors.join("\n"));
   }
 
-  copyReleaseFiles(PROJECT_ROOT, CHROME_DIST_DIR);
-  await bundleChromeScripts(CHROME_DIST_DIR);
-  normalizeReleaseTextFiles(CHROME_DIST_DIR);
-  const verification = verifyChromeBuildOutput(CHROME_DIST_DIR, getExpectedChromeOutputPaths(PROJECT_ROOT));
-  if (verification.missing.length || verification.extras.length) {
-    const messages = [];
-    if (verification.missing.length) {
-      messages.push("Missing files: " + verification.missing.join(", "));
+  // Chrome may be running from outputDir, so a failed or stopped build must not leave it half written.
+  const stagingDir = `${outputDir}.tmp`;
+  let verification;
+  try {
+    copyReleaseFiles(PROJECT_ROOT, stagingDir);
+    await bundleChromeScripts(stagingDir);
+    normalizeReleaseTextFiles(stagingDir);
+    verification = verifyChromeBuildOutput(stagingDir, getExpectedChromeOutputPaths(PROJECT_ROOT));
+    if (verification.missing.length || verification.extras.length) {
+      const messages = [];
+      if (verification.missing.length) {
+        messages.push("Missing files: " + verification.missing.join(", "));
+      }
+      if (verification.extras.length) {
+        messages.push("Unexpected files: " + verification.extras.join(", "));
+      }
+      throw new Error(messages.join("\n"));
     }
-    if (verification.extras.length) {
-      messages.push("Unexpected files: " + verification.extras.join(", "));
-    }
-    throw new Error(messages.join("\n"));
+
+    fs.rmSync(outputDir, { recursive: true, force: true });
+    fs.cpSync(stagingDir, outputDir, { recursive: true });
+  } finally {
+    fs.rmSync(stagingDir, { recursive: true, force: true });
   }
 
-  console.log(`Chrome build complete: ${verification.actual.length} file(s) -> ${CHROME_DIST_DIR}`);
+  console.log(`Chrome build complete: ${verification.actual.length} file(s) -> ${outputDir}`);
   return {
-    outputDir: CHROME_DIST_DIR,
+    outputDir,
     files: verification.actual,
   };
 }
