@@ -1332,6 +1332,30 @@ test("copies once when the page redraws the pressed text before the release", as
   await page.close();
 });
 
+test("a menu that closes on the press does not copy the text behind it", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  await page.bringToFront();
+  const box = await page.locator("#plain").boundingBox();
+  for (const type of ["pointerdown", "mousedown", "pointerup"]) {
+    await page.evaluate(function (options) {
+      const menu = document.createElement("div");
+      menu.textContent = "Banana";
+      Object.assign(menu.style, { position: "fixed", background: "white", left: options.box.x + "px", top: options.box.y + "px", width: "200px", height: options.box.height + "px" });
+      menu.addEventListener(options.type, function () { menu.remove(); });
+      document.body.append(menu);
+    }, { type, box });
+    await clearClipboard(page);
+    await page.keyboard.down("Alt");
+    await page.mouse.move(box.x + 10, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await page.waitForTimeout(300);
+    expect(await readClipboard(page), type).toBe("");
+  }
+  await page.close();
+});
+
 test("one click inside a disabled fieldset copies once", async function () {
   const { page } = await openPage("fixtures/frames-and-dialogs.html");
   await page.bringToFront();
@@ -3420,6 +3444,25 @@ test("the keyboard focus stays in the history list after copying again and delet
       await page.keyboard.press("Enter");
       await expect(items).toHaveCount(0);
       await expect(page.locator(".history-list")).toBeFocused();
+    } finally {
+      await page.close();
+      await clearHistory();
+    }
+  }
+});
+
+test("Space after deleting an entry with the mouse does not delete the next one", async function () {
+  for (const path of ["popup.html", "options.html#history"]) {
+    await seedHistory(["Entry one", "Entry two", "Entry three"]);
+    const page = await openExtensionPage(path);
+    try {
+      const items = page.locator(".history-item");
+      await expect(items).toHaveCount(3);
+      await page.getByRole("button", { name: "Delete: Entry two", exact: true }).click();
+      await expect(items).toHaveCount(2);
+      await page.keyboard.press("Space");
+      await page.waitForTimeout(300);
+      await expect(items).toHaveCount(2);
     } finally {
       await page.close();
       await clearHistory();

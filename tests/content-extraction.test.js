@@ -242,6 +242,11 @@ test("MathML without TeX is written out on one line", function () {
     [of("mfrac", mi("speed"), mathml("mtext", {}, "km/h")), "speed/(km/h)"],
     [row(mathml("mi", { mathvariant: "double-struck" }, "R"), mo("\u2192"), mi("R"), mathml("mi", { mathvariant: "double-struck" }, "k")), "\u211D\u2192R\u{1D55C}"],
     [of("semantics", row(mi("z")), mathml("annotation", {}, "TeX")), "z"],
+    [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), mi("b")), row(mo("\u2212"), mi("c")), row(mo("="), mi("d"))]]), "a=b, \u2212c=d"],
+    [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), of("msup", mi("b"), mo("+"))), mi("c"), row(mo("="), mi("d"))]]), "a=b^+, c=d"],
+    [row(mn("2"), of("mfrac", mathml("mtext", {}, "a\u00A0b"), mi("c"))), "2 (a\u00A0b)/c"],
+    [row(of("msub", mi("H"), mn("2")), of("msup", of("mrow"), mo("+"))), "H_2^+"],
+    [of("msup", mi("x"), row(of("mfrac", mn("1"), mn("2")))), "x^(1/2)"],
     [of("munknown", mi("p"), mi("q")), "pq"],
   ].forEach(function ([formula, expected]) {
     assert.equal(visibleLines(element("P", {}, [mathml("math", {}, [formula])])), expected);
