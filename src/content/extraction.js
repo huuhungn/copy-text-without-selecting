@@ -565,6 +565,12 @@ function createContentExtraction(context, targeting) {
       return;
     }
 
+    if (!options.slices && node.classList && node.classList.contains("cm-tab")) {
+      // CodeMirror 5 draws a tab as spaces.
+      writer.write("\t");
+      return;
+    }
+
     if (tagName === "BR") {
       if (!isLeftOut(style, options)) {
         writer.newLine();
@@ -924,11 +930,26 @@ function createContentExtraction(context, targeting) {
         // A continuation row can start with a part that only indents it: a text node in Ace, a span without a class in Monaco.
         const indent = index && (row.querySelector(":scope > span > span[class='']:first-child")
           || (row.firstChild && row.firstChild.nodeType === Node.TEXT_NODE && row.firstChild));
-        return row.textContent.slice(indent ? indent.textContent.length : 0);
+        return readEditorRow(row).slice(indent ? indent.textContent.length : 0);
       }).join("")).replace(/\s+$/, "");
     }
     // Prompts and line numbers are often marked unselectable; that says nothing when all of the code is.
     return readCode(container, isUnselectable) || readCode(container, function () { return false; });
+  }
+
+  // Ace can draw marks in place of its spaces and tabs, and at the end of a line.
+  function readEditorRow(row) {
+    if (!row.querySelector(".ace_invisible")) {
+      return row.textContent;
+    }
+    const copy = row.cloneNode(true);
+    copy.querySelectorAll(".ace_invisible").forEach(function (mark) {
+      mark.textContent = mark.matches(".ace_invisible_eol") ? ""
+        : mark.matches(".ace_invisible_tab") ? "\t"
+          // The mark of a full-width space is the only one that is not a middle dot.
+          : mark.textContent.replace(/[^\u30FB]/g, " ").replace(/\u30FB/g, "\u3000");
+    });
+    return copy.textContent;
   }
 
   function readCode(container, isExtra) {

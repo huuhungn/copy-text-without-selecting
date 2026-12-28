@@ -640,6 +640,21 @@ test("a line pinned to the top of a Monaco viewer is copied whole", async functi
   await page.close();
 });
 
+test("the marks of invisible characters in Ace and the drawn tabs of CodeMirror 5 are copied as the characters", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  await page.evaluate(function () {
+    document.querySelector("#ace .ace_line").innerHTML = '<span class="ace_indent-guide ace_invisible ace_invisible_tab">\u2014\u2014\u2014\u2014</span>let'
+      + '<span class="ace_invisible ace_invisible_space">\u00B7\u00B7</span>a<span class="ace_invisible ace_invisible_space">\u30FB</span>= "\u00B7";<span class="ace_invisible ace_invisible_eol">\u00AC</span>';
+    document.querySelector("#cm5 pre").innerHTML = '<span><span class="cm-tab" role="presentation" cm-text="\t">    </span><span>let</span> b;</span>';
+  });
+  for (const [selector, expected] of [["#ace .ace_line", "\tlet  a\u3000= \"\u00B7\";"], ["#cm5 pre", "\tlet b;"]]) {
+    await clearClipboard(page);
+    await altClickAt(page, selector);
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+  await page.close();
+});
+
 test("with safe mode off, one line of an editable Ace editor is copied", async function () {
   await updateSyncSettings({ avoidEditable: false });
   const { page } = await openPage("fixtures/code-editors.html");
