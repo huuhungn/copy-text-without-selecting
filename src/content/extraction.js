@@ -5,7 +5,7 @@ function createContentExtraction(context, targeting) {
   const FORMULA_SELECTOR = ".katex, mjx-container, math, img[class*='mwe-math']";
   const TEX_SELECTOR = 'annotation[encoding="application/x-tex"]';
   // A line of a Monaco or Ace viewer; a wrapped Ace line is a group of them. CodeMirror 5 draws each line as a <pre>.
-  const EDITOR_LINE_SELECTOR = ".monaco-editor .view-line, .ace_line_group, .ace_text-layer > .ace_line";
+  const EDITOR_LINE_SELECTOR = ".monaco-editor .view-line, .monaco-editor .sticky-line-content, .ace_line_group, .ace_text-layer > .ace_line";
   const MAX_ACCESSIBLE_LABEL_LENGTH = 500;
   // Line numbers and copy buttons that highlighters put inside a code block.
   const CODE_EXTRAS_SELECTOR = [
@@ -357,6 +357,10 @@ function createContentExtraction(context, targeting) {
   }
 
   function getImageText(node) {
+    const tex = getTexSource(node);
+    if (tex) {
+      return tex;
+    }
     const source = node.currentSrc || node.src || "";
     const alternative = node.getAttribute("alt") || "";
     // An inline data: image is usually a lazy-loading placeholder; its description says more.
@@ -580,6 +584,12 @@ function createContentExtraction(context, targeting) {
       return;
     }
 
+    if (!options.slices && node.classList && node.classList.contains("cm-tab")) {
+      // CodeMirror 5 draws a tab as spaces.
+      writer.write("\t");
+      return;
+    }
+
     if (tagName === "BR") {
       if (!isLeftOut(style, options)) {
         writer.newLine();
@@ -662,7 +672,7 @@ function createContentExtraction(context, targeting) {
       return "";
     }
     const annotation = element.querySelector(TEX_SELECTOR);
-    const tex = annotation ? annotation.textContent.trim() : isMathJax ? getMathJaxSource(element) : "";
+    const tex = annotation ? annotation.textContent.trim() : getMathJaxSource(element);
     if (!tex) {
       // MathJax 3 keeps no TeX in the page, only the MathML it keeps for screen readers.
       const math = isMath ? element : isMathJax && element.querySelector("mjx-assistive-mml > math");
@@ -930,9 +940,10 @@ function createContentExtraction(context, targeting) {
       && !!(next.querySelector(TEX_SELECTOR) || getMathJaxSource(next));
   }
 
-  // MathJax 4 puts the source on the drawing of the whole formula; Wikipedia keeps it in its own data attribute.
+  // MathJax 4 puts the source on the drawing of the whole formula; Wikipedia keeps it in its own data attribute, also on
+  // the MathML that its script has not drawn.
   function getMathJaxSource(element) {
-    const drawing = element.querySelector("[data-mml-node='math'], mjx-math");
+    const drawing = element.nodeName === "math" ? element : element.querySelector("[data-mml-node='math'], mjx-math");
     if (!drawing) {
       return "";
     }
@@ -1040,11 +1051,26 @@ function createContentExtraction(context, targeting) {
         // A continuation row can start with a part that only indents it: a text node in Ace, a span without a class in Monaco.
         const indent = index && (row.querySelector(":scope > span > span[class='']:first-child")
           || (row.firstChild && row.firstChild.nodeType === Node.TEXT_NODE && row.firstChild));
-        return row.textContent.slice(indent ? indent.textContent.length : 0);
+        return readEditorRow(row).slice(indent ? indent.textContent.length : 0);
       }).join("")).replace(/\s+$/, "");
     }
     // Prompts and line numbers are often marked unselectable; that says nothing when all of the code is.
     return readCode(container, isUnselectable) || readCode(container, function () { return false; });
+  }
+
+  // Ace can draw marks in place of its spaces and tabs, and at the end of a line.
+  function readEditorRow(row) {
+    if (!row.querySelector(".ace_invisible")) {
+      return row.textContent;
+    }
+    const copy = row.cloneNode(true);
+    copy.querySelectorAll(".ace_invisible").forEach(function (mark) {
+      mark.textContent = mark.matches(".ace_invisible_eol") ? ""
+        : mark.matches(".ace_invisible_tab") ? "\t"
+          // The mark of a full-width space is the only one that is not a middle dot.
+          : mark.textContent.replace(/[^\u30FB]/g, " ").replace(/\u30FB/g, "\u3000");
+    });
+    return copy.textContent;
   }
 
   function readCode(container, isExtra) {
@@ -1336,6 +1362,7 @@ function createContentExtraction(context, targeting) {
     resolveExtractionContext,
     getClosestSemanticElement,
     getEnclosingFormula,
+    getTexSource,
     isCodeExtra,
     getAccessibleActionLabel,
     getAccessibleElementLabel,

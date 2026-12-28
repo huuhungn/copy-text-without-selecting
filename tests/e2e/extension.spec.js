@@ -583,6 +583,78 @@ test("the text of a block between two lines of a Monaco viewer is outlined and c
   await page.close();
 });
 
+test("the shortcut copies the whole selection of an Ace or Monaco viewer, not the part in its hidden field", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  async function pressWithSelection(selector, part, whole) {
+    await clearClipboard(page);
+    await page.locator(selector).evaluate(function (textarea, input) {
+      textarea.value = input.part;
+      textarea.focus();
+      textarea.select();
+      // Both editors answer a copy themselves.
+      textarea.oncopy = function (event) {
+        if (input.whole) {
+          event.clipboardData.setData("text/plain", input.whole);
+          event.preventDefault();
+        }
+      };
+    }, { part, whole });
+    await pressShortcut("/fixtures/code-editors.html");
+  }
+  const whole = Array.from({ length: 60 }, function (_, index) { return "row" + (index + 1); }).join("\n");
+  for (const selector of ["#ace textarea", "#monaco textarea"]) {
+    for (const [part, expected] of [["row1\n\u2026row60", whole], ["row", "row"]]) {
+      await pressWithSelection(selector, part, expected);
+      await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: selector }).toBe(expected);
+    }
+    await pressWithSelection(selector, "row1\n\u2026row60", "");
+    await page.waitForTimeout(300);
+    expect(await readClipboard(page), selector).toBe("");
+  }
+  await page.locator("#ace textarea").evaluate(function (textarea) { textarea.readOnly = false; });
+  await pressWithSelection("#ace textarea", "row1", whole);
+  await page.waitForTimeout(300);
+  expect(await readClipboard(page)).toBe("");
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
+  await page.close();
+});
+
+test("a line pinned to the top of a Monaco viewer is copied whole", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  await page.locator("#monaco .overflow-guard").evaluate(function (editor) {
+    editor.insertAdjacentHTML("beforeend", '<div class="overlayWidgets"><div class="sticky-widget" style="position: absolute; top: 0; width: 400px; height: 40px; background: #fff">'
+      + '<div style="position: absolute"><span class="sticky-line-number" style="display: block; height: 20px">7</span><span class="sticky-line-number" style="display: block; height: 20px">8</span></div>'
+      + '<div style="margin-left: 30px"><span class="sticky-line-content" style="display: block; height: 20px"><span><span>function</span><span>&nbsp;outer()&nbsp;{</span></span></span>'
+      + '<span class="sticky-line-content" style="display: block; height: 20px"><span><span>&nbsp;&nbsp;if</span><span>&nbsp;(a)&nbsp;{</span></span></span></div></div></div>');
+  });
+  for (const [selector, expected] of [
+    [".sticky-line-content:nth-child(1) span span", "function outer() {"],
+    [".sticky-line-content:nth-child(2) span span:nth-child(2)", "  if (a) {"],
+    [".sticky-line-number:nth-child(2)", "  if (a) {"],
+  ]) {
+    await clearClipboard(page);
+    await altClickAt(page, selector);
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+  await page.close();
+});
+
+test("the marks of invisible characters in Ace and the drawn tabs of CodeMirror 5 are copied as the characters", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  await page.evaluate(function () {
+    document.querySelector("#ace .ace_line").innerHTML = '<span class="ace_indent-guide ace_invisible ace_invisible_tab">\u2014\u2014\u2014\u2014</span>let'
+      + '<span class="ace_invisible ace_invisible_space">\u00B7\u00B7</span>a<span class="ace_invisible ace_invisible_space">\u30FB</span>= "\u00B7";<span class="ace_invisible ace_invisible_eol">\u00AC</span>';
+    document.querySelector("#cm5 pre").innerHTML = '<span><span class="cm-tab" role="presentation" cm-text="\t">    </span><span>let</span> b;</span>';
+  });
+  for (const [selector, expected] of [["#ace .ace_line", "\tlet  a\u3000= \"\u00B7\";"], ["#cm5 pre", "\tlet b;"]]) {
+    await clearClipboard(page);
+    await altClickAt(page, selector);
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+  await page.close();
+});
+
 test("with safe mode off, one line of an editable Ace editor is copied", async function () {
   await updateSyncSettings({ avoidEditable: false });
   const { page } = await openPage("fixtures/code-editors.html");
@@ -649,7 +721,9 @@ test("a MathJax 3 or native MathML formula without TeX is written out on one lin
   await expectCopy("(A+B)^\u203E=ln(a/b)", function () { return altClick(page.locator("#grouped mfrac")); });
   await expectCopy("x+if y is prime", function () { return altClick(page.locator("#action mi")); });
   await expectCopy("x+y=2\nx-y=0", function () { return altClick(page.locator("#system mtr").first()); });
+  await expectCopy("$\\sqrt[3]{x}$", function () { return altClick(page.locator("#wikipedia-mathml mroot")); });
   // The TeX of the hidden copy stands for the image.
+  await expectCopy("$u+v$", function () { return altClick(page.locator("#old-wikipedia img")); });
   await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#old-wikipedia")); });
   await expectCopy("Then $u+v$ ends.", function () { return altClick(page.locator("#old-wikipedia")); });
   expect(await readClipboardHtml(page)).toMatch(/Then <span>.*<span>\$u\+v\$<\/span><\/span> ends\./);
@@ -686,6 +760,32 @@ test("a MathJax 3 or native MathML formula without TeX is written out on one lin
   await expectCopy("n k", function () { return altClick(page.locator("#twin math").first()); });
   await page.evaluate(function () { getSelection().removeAllRanges(); });
 
+  await page.close();
+});
+
+test("the image of a formula that is hidden from screen readers is copied once in a list, a table and a link", async function () {
+  const { page } = await openPage("fixtures/mathml-formulas.html");
+  await page.evaluate(function () {
+    const formula = document.querySelector("#old-wikipedia > span").outerHTML;
+    const withoutTex = formula.replace(/<annotation.*<\/annotation>/, "");
+    document.body.innerHTML = `<ul><li>Item ${formula} here</li></ul><table><tr><td>Cell ${formula} here</td></tr></table>`
+      + `<a href="https://example.com/">Link ${formula} here</a><ol><li>Bare ${withoutTex} here</li></ol>`;
+  });
+  for (const [selector, expected] of [
+    ["ul li", "- Item $u+v$ here"],
+    ["td", "Cell $u+v$ here"],
+    ["a", "[Link $u+v$ here](https://example.com/)"],
+    ["ol li", "1. Bare u here"],
+  ]) {
+    await clearClipboard(page);
+    await page.locator(selector).click({ modifiers: ["Alt"], position: { x: 5, y: 8 } });
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+    if (selector !== "ol li") {
+      expect((await readClipboardHtml(page)).split("$u+v$").length, selector).toBe(2);
+    }
+  }
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
   await page.close();
 });
 
@@ -803,7 +903,7 @@ test("the wheel widens a drawn MathJax formula to its own sentence", async funct
     await page.mouse.wheel(0, -100);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await page.keyboard.up("Alt");
-    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: selector }).toBe(expected);
     await page.mouse.move(1, 1);
   }
   await clearHistory();
@@ -2444,7 +2544,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.mouse.click(trailingPoint.x, trailingPoint.y);
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
-    return readClipboard(page);
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   }).toBe("First bold target words ending here.");
 
   await page.keyboard.down("Alt");
@@ -2454,7 +2554,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.mouse.click(inlinePoint.x, inlinePoint.y);
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
-    return readClipboard(page);
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   }).toBe("First bold target words ending here. Next sentence.");
 
   await page.keyboard.down("Alt");
@@ -2465,7 +2565,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.mouse.click(inlinePoint.x, inlinePoint.y);
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
-    return readClipboard(page);
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   }).toBe("First bold target words ending here. Next sentence.\n\nContainer sibling.");
 
   await page.keyboard.down("Alt");
@@ -2476,7 +2576,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.mouse.click(inlinePoint.x, inlinePoint.y);
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
-    return readClipboard(page);
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   }).toBe("bold target words");
 
   await page.close();

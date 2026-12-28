@@ -10,6 +10,7 @@ function createContentTargeting(context, dependencies) {
   const SCOPE_CONTAINER = 3;
   const BLANK_SPACE_TOLERANCE = 48;
   const VIEW_ZONE_SELECTOR = ".monaco-editor .view-zones > *";
+  const EDITOR_INPUT_SELECTOR = "textarea.ace_text-input, .monaco-editor textarea.inputarea";
   const TEXT_ENTRY_SELECTOR = "input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image']), textarea, [contenteditable], [role='textbox']";
 
   function settings() {
@@ -360,6 +361,10 @@ function createContentTargeting(context, dependencies) {
   function resolvePrecisionTarget(sourceNode, options) {
     const localContext = options || {};
     const sourceElement = getElementNode(sourceNode);
+    if (localContext.ignoreSelectionPointer && isEditorInput(sourceElement)) {
+      const text = readEditorSelection(sourceElement);
+      return text.trim() ? { kind: "selection", rect: sourceElement.getBoundingClientRect(), text: text, node: sourceElement } : null;
+    }
     // The shortcut may mean the focused button, link or field; then the place of the mouse says nothing.
     const isFocusTarget = localContext.ignoreSelectionPointer && sourceElement !== hoverState.hoveredElement && isFocusStop(sourceElement);
     const pointerClientX = isFocusTarget ? null : hoverState.pointerClientX;
@@ -491,7 +496,7 @@ function createContentTargeting(context, dependencies) {
     }
 
     const activeElement = getDeepActiveElement(document);
-    if (activeElement && (activeElement.nodeName == "INPUT" || activeElement.nodeName == "TEXTAREA")) {
+    if (activeElement && (activeElement.nodeName == "INPUT" || activeElement.nodeName == "TEXTAREA") && !isEditorInput(activeElement)) {
       const start = typeof activeElement.selectionStart == "number" ? activeElement.selectionStart : 0;
       const end = typeof activeElement.selectionEnd == "number" ? activeElement.selectionEnd : 0;
       if (end > start) {
@@ -508,6 +513,34 @@ function createContentTargeting(context, dependencies) {
     }
 
     return null;
+  }
+
+  function isEditorInput(element) {
+    return !!element && element.matches(EDITOR_INPUT_SELECTOR);
+  }
+
+  // The hidden field of an editor holds only a part of a long selection; the editor itself answers a copy with all of it.
+  function readEditorSelection(input) {
+    let text = "";
+    function readCopy(event) {
+      if (event.defaultPrevented) {
+        text = event.clipboardData.getData("text/plain");
+      }
+      // Without data the browser leaves the clipboard as it is.
+      event.clipboardData.clearData();
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    // Added last, so it runs right after the editor's own listener.
+    input.addEventListener("copy", readCopy);
+    context.state.suppressNativeCopyTracking = true;
+    try {
+      document.execCommand("copy");
+    } finally {
+      context.state.suppressNativeCopyTracking = false;
+      input.removeEventListener("copy", readCopy);
+    }
+    return text;
   }
 
   function isPageRoot(element) {
@@ -553,6 +586,11 @@ function createContentTargeting(context, dependencies) {
       return undefined;
     }
     const element = getElementAtPoint(clientX, clientY);
+    const pinnedLines = extraction().getClosestMatchingElement(element, ".monaco-editor .sticky-widget");
+    if (pinnedLines) {
+      const pinnedLine = findLineAt(pinnedLines.querySelectorAll(".sticky-line-content"), clientY);
+      return pinnedLine ? [pinnedLine] : null;
+    }
     const editor = extraction().getClosestMatchingElement(element, ".CodeMirror, .ace_editor, .monaco-editor");
     // Highlighted code without an editor can use the same class. A widget has a text of its own.
     if (!editor || !editor.querySelector(".CodeMirror-lines, .ace_text-layer, .view-lines")
@@ -564,14 +602,18 @@ function createContentTargeting(context, dependencies) {
       + ".monaco-editor .lines-content, .monaco-editor .margin")) {
       return null;
     }
-    const line = Array.from(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line")).find(function (candidate) {
-      const rect = candidate.getBoundingClientRect();
-      return clientY >= rect.top && clientY < rect.bottom;
-    });
+    const line = findLineAt(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line"), clientY);
     if (line) {
       return getWrappedRows(editor, line);
     }
     return hasMeaningfulText(extraction().getClosestMatchingElement(element, VIEW_ZONE_SELECTOR)) ? undefined : null;
+  }
+
+  function findLineAt(lines, clientY) {
+    return Array.from(lines).find(function (line) {
+      const rect = line.getBoundingClientRect();
+      return clientY >= rect.top && clientY < rect.bottom;
+    });
   }
 
   // Monaco draws each row of a wrapped line as a line of its own, in no order; only the first has a number in the margin.
@@ -747,8 +789,9 @@ function createContentTargeting(context, dependencies) {
 
   // Looks at the element alone; isNodeVisible also checks its ancestors.
   function isElementShown(element, style) {
-    // Monaco hides its view zones from screen readers only.
-    if (element.hidden || (element.getAttribute("aria-hidden") == "true" && !element.matches(".monaco-editor .view-zones"))) {
+    // Monaco hides its view zones from screen readers only, and older wikis the image of a formula.
+    if (element.hidden || (element.getAttribute("aria-hidden") == "true" && !element.matches(".monaco-editor .view-zones")
+      && !(element.nodeName == "IMG" && extraction().getTexSource(element)))) {
       return false;
     }
     return !style || (style.display != "none" && style.visibility != "hidden");
