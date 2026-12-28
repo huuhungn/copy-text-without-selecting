@@ -1375,7 +1375,7 @@ test("copies on a page that stops every click at window capture", async function
 });
 
 test("without the Clipboard API a copy keeps rich text and focus, also inside a modal dialog", async function () {
-  const { page } = await openPage("fixtures/frames-and-dialogs.html?no-clipboard-api");
+  const { page, consoleMessages } = await openPage("fixtures/frames-and-dialogs.html?no-clipboard-api");
   const reader = (await openPage("fixtures/basic-copy.html")).page;
   await page.bringToFront();
   await page.locator("#disabled-field").scrollIntoViewIfNeeded();
@@ -1393,6 +1393,7 @@ test("without the Clipboard API a copy keeps rich text and focus, also inside a 
   await expect.poll(async function () { return readLatestHistoryText(); }).toBe("Dialog words");
   await reader.bringToFront();
   expect(await readClipboard(reader)).toBe("Dialog words");
+  expect(consoleMessages.filter(function (message) { return /clipboard/i.test(message); })).toEqual([]);
   await reader.close();
   await page.close();
 });
