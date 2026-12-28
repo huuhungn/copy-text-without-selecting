@@ -3323,6 +3323,49 @@ test("the keyboard focus stays in the history list after copying again and delet
   }
 });
 
+test("the keyboard focus stays on its history entry when another copy arrives", async function () {
+  const addCopy = async function (text) {
+    const serviceWorker = await getServiceWorker();
+    await serviceWorker.evaluate(async function (newText) {
+      const { copyHistory } = await chrome.storage.local.get("copyHistory");
+      await chrome.storage.local.set({ copyHistory: [{ id: "new-" + newText, text: newText, source: "click", createdAt: Date.now() }].concat(copyHistory) });
+    }, text);
+  };
+  await seedHistory(["Entry one", "Entry two", "Entry three"]);
+  let page = await openExtensionPage("options.html#history");
+  const button = function (name) { return page.getByRole("button", { name, exact: true }); };
+  const items = page.locator(".history-item");
+  try {
+    await page.evaluate(function () { navigator.clipboard.writeText = async function () {}; });
+    await page.locator("#history_bulk_toggle_button").click();
+    const checkbox = page.getByRole("checkbox", { name: "Entry two" });
+    await checkbox.focus();
+    await addCopy("Entry four");
+    await expect(items).toHaveCount(4);
+    await expect(checkbox).toBeFocused();
+
+    await button("Transform: Entry two").focus();
+    await page.keyboard.press("Enter");
+    await button("UPPER: Entry two").focus();
+    // The result is a new entry at the top.
+    await page.keyboard.press("Enter");
+    await expect(items).toHaveCount(5);
+    await expect(button("UPPER: Entry two")).toBeFocused();
+    await page.close();
+
+    // The popup shows three entries, so a new copy pushes out the last one.
+    await seedHistory(["Entry one", "Entry two", "Entry three"]);
+    page = await openExtensionPage("popup.html");
+    await button("Delete: Entry three").focus();
+    await addCopy("Entry four");
+    await expect(button("Delete: Entry three")).toHaveCount(0);
+    await expect(button("Copy again: Entry two")).toBeFocused();
+  } finally {
+    await page.close();
+    await clearHistory();
+  }
+});
+
 test("every button of a history entry names its entry, briefly", async function () {
   await seedHistory(["First entry " + "with many words ".repeat(20), "Second entry"]);
   for (const path of ["popup.html", "options.html#history"]) {

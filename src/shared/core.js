@@ -767,7 +767,8 @@ var DEFAULT_SETTINGS = {
     function rebuildKeepingFocus(list, rebuild) {
         var focused = list.contains(document.activeElement) ? document.activeElement : null;
         var getItems = function () { return Array.from(list.querySelectorAll(".history-item")); };
-        var index = focused ? getItems().indexOf(focused.closest(".history-item")) : -1;
+        var focusedItem = focused && focused.closest(".history-item");
+        var index = getItems().indexOf(focusedItem);
         var key = (focused && focused.dataset.focusKey) || "";
         // A mouse user keeps the place on the page; a keyboard user has to see where the focus went.
         var preventScroll = !!focused && !focused.matches(":focus-visible");
@@ -775,11 +776,12 @@ var DEFAULT_SETTINGS = {
         rebuild();
         if (!focused) return;
         var items = getItems();
-        var same = list.querySelector('[data-focus-key="' + CSS.escape(key) + '"]');
-        var item = same ? same.closest(".history-item") : items[Math.min(Math.max(index, 0), items.length - 1)];
+        var same = items.find(function (item) { return !!focusedItem && item.dataset.historyId === focusedItem.dataset.historyId; });
+        var item = same || items[Math.min(Math.max(index, 0), items.length - 1)];
+        // The next key press must not delete another entry, unless the user is deleting one after the other.
+        var isAllowed = !!same || !key.endsWith(":delete") || focused.dataset.pressed === "true";
         [
-            same,
-            item && item.querySelector('[data-focus-key$="' + CSS.escape(key.slice(key.lastIndexOf(":"))) + '"]'),
+            item && isAllowed && item.querySelector('[data-focus-key$="' + CSS.escape(key.slice(key.lastIndexOf(":"))) + '"]'),
             item && item.querySelector("button, input"),
             list
         ].some(function (target) {

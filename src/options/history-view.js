@@ -1,4 +1,7 @@
 function createOptionsHistoryView(context) {
+  // Every copy renders the list again; keep open transform panels across renders.
+  const openTransformIds = new Set();
+
   function normalizeSourceClass(source) {
     if (source == "click") return "extension";
     if (source == "shortcut") return "shortcut";
@@ -126,18 +129,21 @@ function createOptionsHistoryView(context) {
   function createHistoryItem(item) {
     const wrapper = document.createElement("div");
     wrapper.className = "history-item";
+    wrapper.dataset.historyId = item.id;
     wrapper.setAttribute("role", "listitem");
     wrapper.classList.toggle("selected", context.state.selectedHistoryIds.has(item.id));
 
     const top = document.createElement("div");
     top.className = "history-top";
 
+    const itemKey = String(item.id || "");
     const content = document.createElement("div");
     content.className = "field-group";
 
     if (context.state.bulkSelectionMode) {
       const selector = document.createElement("input");
       selector.type = "checkbox";
+      selector.dataset.focusKey = itemKey + ":select";
       selector.setAttribute("aria-label", item.snippet || item.text);
       selector.checked = context.state.selectedHistoryIds.has(item.id);
       selector.addEventListener("change", function () {
@@ -164,7 +170,6 @@ function createOptionsHistoryView(context) {
     const actions = document.createElement("div");
     actions.className = "history-actions";
 
-    const itemKey = String(item.id || "");
     const copyButton = document.createElement("button");
     copyButton.className = "secondary-button";
     copyButton.type = "button";
@@ -180,6 +185,7 @@ function createOptionsHistoryView(context) {
     deleteButton.dataset.focusKey = itemKey + ":delete";
     context.utils.setEntryButtonText(deleteButton, context.ui.t("history_delete_button", "Delete"), item);
     deleteButton.addEventListener("click", function () {
+      deleteButton.dataset.pressed = "true";
       deleteHistoryItem(item.id, item.text);
     });
 
@@ -215,14 +221,20 @@ function createOptionsHistoryView(context) {
       transformButton.type = "button";
       transformButton.dataset.focusKey = itemKey + ":transform";
       context.utils.setEntryButtonText(transformButton, context.ui.t("history_transform_button", "Transform"), item);
-      transformButton.setAttribute("aria-expanded", "false");
-      smartActions.hidden = true;
-      smartActions.id = "options-smart-actions-" + String(item.id || "").replace(/[^\w-]/g, "");
+      const isOpen = openTransformIds.has(itemKey);
+      transformButton.setAttribute("aria-expanded", String(isOpen));
+      smartActions.hidden = !isOpen;
+      smartActions.id = "options-smart-actions-" + itemKey.replace(/[^\w-]/g, "");
       transformButton.setAttribute("aria-controls", smartActions.id);
       transformButton.addEventListener("click", function () {
         const expanded = smartActions.hidden;
         smartActions.hidden = !expanded;
         transformButton.setAttribute("aria-expanded", String(expanded));
+        if (expanded) {
+          openTransformIds.add(itemKey);
+        } else {
+          openTransformIds.delete(itemKey);
+        }
       });
       actions.insertBefore(transformButton, deleteButton);
       wrapper.appendChild(smartActions);
@@ -298,6 +310,7 @@ function createOptionsHistoryView(context) {
       const button = document.createElement("button");
       button.className = "secondary-button smart-action-button";
       button.type = "button";
+      button.dataset.focusKey = String(item.id || "") + ":action:" + action.id;
       context.utils.setEntryButtonText(button, context.ui.t("smart_" + action.id, action.label), item);
       button.addEventListener("click", function () {
         replaySmartAction(item, action);

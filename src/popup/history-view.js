@@ -51,6 +51,7 @@ function createPopupHistoryView(context) {
   function createHistoryItem(item) {
     const wrapper = document.createElement("div");
     wrapper.className = "history-item";
+    wrapper.dataset.historyId = item.id;
     wrapper.setAttribute("role", "listitem");
 
     const top = document.createElement("div");
@@ -88,6 +89,7 @@ function createPopupHistoryView(context) {
     context.utils.setEntryButtonText(deleteButton, context.ui.t("history_delete_button", "Delete"), item);
     deleteButton.dataset.focusKey = itemKey + ":delete";
     deleteButton.addEventListener("click", function () {
+      deleteButton.dataset.pressed = "true";
       deleteHistoryItem(item.id, item.text).catch(function (error) {
         context.reportPopupError("Deleting popup history failed.", error);
       });
