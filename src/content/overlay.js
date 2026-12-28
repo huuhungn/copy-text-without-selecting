@@ -433,6 +433,12 @@ function createContentOverlay(context, targeting, extraction) {
       return context.state.overlayState;
     }
 
+    // The page removed the last overlay, maybe while its live region was in a dialog.
+    if (context.state.overlayState) {
+      context.state.overlayState.liveHost.remove();
+      raisedOver = null;
+    }
+
     const host = document.createElement("div");
     host.setAttribute("data-copy-text-overlay-root", "");
     Object.assign(host.style, {

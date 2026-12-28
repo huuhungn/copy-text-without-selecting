@@ -1448,6 +1448,17 @@ test("without ariaNotify a copy inside a modal dialog is announced and leaves no
       await expect.poll(readDialog).toEqual(before);
     }
 
+    // The page removes the overlay while its live region is in the dialog.
+    const overlay = page.locator("[data-copy-text-overlay-root]");
+    await pressShortcut("/fixtures/frames-and-dialogs.html");
+    await expect.poll(readDialog).toMatchObject({ children: before.children + 1 });
+    await overlay.evaluate(function (element) { element.remove(); });
+    await pressShortcut("/fixtures/frames-and-dialogs.html");
+    await expect(overlay).toHaveCount(1);
+    expect(await overlay.evaluate(function (element) { return element.matches(":popover-open"); })).toBe(true);
+    expect(await readDialog()).toMatchObject({ children: before.children + 1 });
+    await expect.poll(readDialog).toEqual(before);
+
     await dialog.evaluate(function (element) { element.close(); });
     await altClick(page.locator("#plain"));
     await expect.poll(function () { return readLiveRegions(page); }).toEqual(["Copied! 2 words"]);
