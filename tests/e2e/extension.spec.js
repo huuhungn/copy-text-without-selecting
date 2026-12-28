@@ -662,8 +662,9 @@ test("the marks of invisible characters in Ace and the drawn tabs of CodeMirror 
     document.querySelector("#ace .ace_line").innerHTML = '<span class="ace_indent-guide ace_invisible ace_invisible_tab">\u2014\u2014\u2014\u2014</span>let'
       + '<span class="ace_invisible ace_invisible_space">\u00B7\u00B7</span>a<span class="ace_invisible ace_invisible_space">\u30FB</span>= "\u00B7";<span class="ace_invisible ace_invisible_eol">\u00AC</span>';
     document.querySelector("#cm5 pre").innerHTML = '<span><span class="cm-tab" role="presentation" cm-text="\t">    </span><span>let</span> b;</span>';
+    document.querySelector("#highlighted").innerHTML = 'Open the <span class="cm-tab">Settings</span> tab';
   });
-  for (const [selector, expected] of [["#ace .ace_line", "\tlet  a\u3000= \"\u00B7\";"], ["#cm5 pre", "\tlet b;"]]) {
+  for (const [selector, expected] of [["#ace .ace_line", "\tlet  a\u3000= \"\u00B7\";"], ["#cm5 pre", "\tlet b;"], ["#highlighted", "Open the Settings tab"]]) {
     await clearClipboard(page);
     await altClickAt(page, selector);
     await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);

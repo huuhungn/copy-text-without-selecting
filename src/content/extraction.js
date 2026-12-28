@@ -584,7 +584,7 @@ function createContentExtraction(context, targeting) {
       return;
     }
 
-    if (!options.slices && node.classList && node.classList.contains("cm-tab")) {
+    if (!options.slices && node.classList && node.classList.contains("cm-tab") && node.getAttribute("cm-text") === "\t") {
       // CodeMirror 5 draws a tab as spaces.
       writer.write("\t");
       return;
