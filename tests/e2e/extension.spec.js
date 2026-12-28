@@ -4179,6 +4179,11 @@ test("a click on an empty transparent field copies the text it covers", async fu
     [select("opacity: 0", ""), "Lucy"],
     [select("opacity: 0", "typed"), "typed"],
     [select("", ""), ""],
+    // Ant Design hides neither the field nor its caret, only its box.
+    [select("background: transparent", ""), "Lucy"],
+    [select("background: transparent; border: 1px solid", ""), ""],
+    ["<div>Lucy <input id='t' style='border: 0; background: transparent'></div>", ""],
+    ["<div style='position: relative; height: 90px'>Around<input id='t' style='position: absolute; top: 60px; left: 0; height: 20px; border: 0; background: transparent'></div>", ""],
     // Two of them on top of each other.
     [select("opacity: 0", "").replace("Lucy", "Lucy<input style='position: absolute; inset: 0; width: 100%; opacity: 0'>"), "Lucy"],
   ]);

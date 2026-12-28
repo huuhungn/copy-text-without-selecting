@@ -25,10 +25,9 @@ function createContentTargeting(context, dependencies) {
     if (!element) {
       return element;
     }
-    if (isBlankOverlay(element)) {
-      const stack = element.getRootNode().elementsFromPoint(x, y);
-      const covered = stack[stack.indexOf(element) + 1];
-      return covered ? pierceShadowDOM(covered, x, y) : element;
+    const covered = getCoveredElement(element, x, y);
+    if (covered) {
+      return pierceShadowDOM(covered, x, y);
     }
     const root = element.shadowRoot;
     if (!root) {
@@ -42,9 +41,26 @@ function createContentTargeting(context, dependencies) {
   }
 
   // Drop-downs and upload areas lay an empty transparent field over the text they show.
-  function isBlankOverlay(element) {
-    return element.nodeName == "INPUT" && !element.value && !/^(checkbox|radio)$/.test(element.type)
-      && window.getComputedStyle(element).opacity === "0";
+  function getCoveredElement(element, x, y) {
+    if (element.nodeName != "INPUT" || element.value || /^(checkbox|radio)$/.test(element.type)) {
+      return null;
+    }
+    const style = window.getComputedStyle(element);
+    const isClear = !element.placeholder && /^(absolute|fixed)$/.test(style.position) && isTransparent(style.backgroundColor)
+      && (style.borderTopStyle === "none" || !parseFloat(style.borderTopWidth));
+    if (style.opacity !== "0" && !isClear) {
+      return null;
+    }
+    const stack = element.getRootNode().elementsFromPoint(x, y);
+    const covered = stack[stack.indexOf(element) + 1];
+    // A field that would show its value must lie on a box of its own size, or a click on it would copy the text around it.
+    return covered && (style.opacity === "0" || (covered.offsetHeight <= element.offsetHeight * 2 && extraction().hasVisibleText(covered)))
+      ? covered
+      : null;
+  }
+
+  function isTransparent(color) {
+    return /^(transparent|rgba\(.*, 0\)|.*\/ 0\))$/.test(color);
   }
 
   function getElementAtPoint(clientX, clientY) {
