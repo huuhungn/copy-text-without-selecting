@@ -4092,7 +4092,9 @@ test("the content of a closed or skipped part of the page is not copied", async 
     ["<ul><li><b id='t'>Shown</b><div style='content-visibility: hidden'>Skipped <p>text</p></div></li></ul>", "- Shown"],
     ["<ul><li><b id='t'>Shown</b><div hidden='until-found'>Found text</div></li></ul>", "- Shown"],
     ["<ul><li><b id='t'>Shown</b><div style='content-visibility: auto'>Later</div></li></ul>", "- Shown Later"],
-  ]);
+    // A style sheet can show the content without opening it.
+    ["<ul><li><b id='t'>Valid file</b><details class='wide'><summary>More</summary>Loose <p>text</p></details></li></ul>", "- Valid file More Loose text"],
+  ], ".wide::details-content { content-visibility: visible; }");
   const page = await openHtml("<ul><li><b>Shown</b><details><summary>More</summary>Loose <p>Closed text</p></details></li></ul>");
   try {
     await altClick(page.locator("b"));
@@ -4195,5 +4197,67 @@ test("direction marks at the ends of a copied text are left out", async function
     ["<p id='t'>\u2068Lucy\u2069</p>", "Lucy"],
     ["<p id='t'>\u200eBy \u2068Lucy\u2069</p>", "By \u2068Lucy\u2069"],
     ["<p id='t'>C\u200e and D</p>", "C\u200e and D"],
+  ]);
+});
+
+test("a box that starts far outside the window is copied when its content reaches into view", async function () {
+  const slides = function (width) {
+    return "<div style='position: relative; width: 400px; overflow: hidden; height: 60px'><ul style='position: absolute; left: -1200px; margin: 0; padding: 0; display: flex; width: " + width + "'>"
+      + ["One", "Two", "Three", "Four"].map(function (name, index) { return "<li style='flex: 0 0 400px; list-style: none'" + (index === 3 ? " id='t'" : "") + ">" + name + "</li>"; }).join("") + "</ul></div>";
+  };
+  await expectHtmlCopies([
+    [slides("2000px"), "One\nTwo\nThree\nFour"],
+    // The slides stick out of a track as wide as one of them.
+    [slides("400px"), "One\nTwo\nThree\nFour"],
+    ["<div style='position: relative; width: 600px; height: 60px; overflow: hidden'><div style='position: absolute; left: -1500px; width: 1900px; text-align: right'><span id='t'>Build phase</span></div></div>", "Build phase"],
+    // Below the window it still lies in its own box.
+    ["<ul><li><b id='t'>Head</b><div style='padding-top: 3000px'>" + slides("2000px").replace("id='t'", "") + "</div></li></ul>", "- Head\n  One\n  Two\n  Three\n  Four"],
+    ["<ul><li><b id='t'>Now</b><div style='position: absolute; left: -2000px; width: 300px'>Parked</div></li></ul>", "- Now"],
+  ]);
+});
+
+test("aria-hidden text that nobody can see or read is not copied", async function () {
+  const item = function (content) { return "<ul><li><b id='t'>Menu</b> " + content + "</li></ul>"; };
+  const hidden = function (style) { return item("<div aria-hidden='true' style='" + style + "'><p>Secret</p></div>"); };
+  const styles = [
+    "position: absolute; transform: scale(0)",
+    "position: absolute; transform: scaleY(0)",
+    "position: absolute; transform: rotateX(90deg)",
+    "position: fixed; top: 0; right: 0; width: 300px; transform: translateX(100%)",
+    "position: fixed; top: 0; left: -300px; width: 300px",
+    "position: fixed; left: 0; bottom: 0; transform: translateY(100%)",
+    "opacity: 0.01",
+    "clip-path: circle(0)",
+    "clip-path: inset(0 0 100% 0)",
+    "color: transparent",
+    "filter: blur(5px)",
+  ];
+  await expectHtmlCopies(styles.map(function (style) { return [hidden(style), "- Menu"]; }).concat([
+    [item("<div style='opacity: 0'><div aria-hidden='true'>Secret</div></div>"), "- Menu"],
+    [item("<div style='position: fixed; top: 0; right: 0; width: 300px; transform: translateX(100%)'><p aria-hidden='true'>Secret</p></div>"), "- Menu"],
+    [item("<div aria-hidden='true' style='display: grid; grid-template-rows: 0fr'><div style='overflow: hidden'><p>Secret</p></div></div>"), "- Menu"],
+    // A masked key cannot be read without the attribute either.
+    [item("<span style='filter: blur(4px)'>Secret</span>"), "- Menu"],
+    [hidden("opacity: 0.5"), "- Menu Secret"],
+    [hidden("filter: blur(0px)"), "- Menu Secret"],
+    [hidden("clip-path: inset(0 round 100%)"), "- Menu Secret"],
+    [hidden("color: transparent; -webkit-text-stroke: 1px black"), "- Menu Secret"],
+    [item("<span style='background: linear-gradient(red, blue); -webkit-background-clip: text; color: transparent'><span aria-hidden='true'>Gradient</span></span>"), "- Menu Gradient"],
+    [item("<div style='height: 3000px'></div><p aria-hidden='true'>Below the window</p>"), "- Menu Below the window"],
+    // A box that scrolls down is only cut off at its sides.
+    ["<ul style='height: 40px; overflow: hidden auto'><li id='t'>One <i aria-hidden='true'>1</i></li><li>Two <i aria-hidden='true'>2</i></li><li>Three <i aria-hidden='true'>3</i></li><li>Four <i aria-hidden='true'>4</i></li></ul>",
+      "- One 1\n- Two 2\n- Three 3\n- Four 4"],
+    // Scrolled above the start of the page, but only in its own box.
+    ["<ul style='height: 20px; overflow: hidden auto; scroll-snap-type: y mandatory'><li>One <i aria-hidden='true'>1</i></li><li>Two</li><li>Three</li><li>Four</li><li id='t' style='scroll-snap-align: start'>Five</li></ul>", "- One 1\n- Two\n- Three\n- Four\n- Five"],
+  ]));
+});
+
+test("the style sheet and the definitions inside an SVG are never copied", async function () {
+  const logo = "<svg width='90' height='30'><style>.a { fill: red }</style><defs><text>Unused</text></defs><metadata>Editor</metadata><title>Acme</title><path class='a' d='M0 0h90v30H0z'/></svg>";
+  await expectHtmlCopies([
+    ["<a id='t' href='https://example.com/a' aria-label='Home'>" + logo + "</a>", "[Home](https://example.com/a)"],
+    ["<a id='t' href='https://example.com/a'>" + logo + "</a>", "[Acme](https://example.com/a)"],
+    ["<b hidden id='name'>Named<style>.a { fill: red }</style></b><button id='t' aria-labelledby='name'></button>", "Named"],
+    ["<ul><li id='t'>Tea<style style='display: block'>.a { fill: red }</style></li></ul>", "- Tea"],
   ]);
 });

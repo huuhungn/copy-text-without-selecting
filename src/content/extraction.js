@@ -277,7 +277,7 @@ function createContentExtraction(context, targeting) {
     if (node.nodeType === Node.TEXT_NODE) {
       return node.textContent;
     }
-    return node.nodeType === Node.ELEMENT_NODE && !/^textarea$/i.test(node.nodeName)
+    return node.nodeType === Node.ELEMENT_NODE && !/^(textarea|style|script)$/i.test(node.nodeName)
       ? Array.from(node.childNodes).map(getTextOutsideTextAreas).join("")
       : "";
   }
@@ -1198,7 +1198,7 @@ function createContentExtraction(context, targeting) {
 
   // The text directly inside a closed <details>; targeting.isElementShown covers its elements.
   function getShownChildNodes(node) {
-    return Array.from((node.nodeName === "DETAILS" && !node.open ? node.children : node.childNodes) || []);
+    return Array.from((targeting.isClosed(node) ? node.children : node.childNodes) || []);
   }
 
   function extractTableAsTsv(table) {

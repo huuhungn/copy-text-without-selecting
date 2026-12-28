@@ -11,6 +11,7 @@ function createContentTargeting(context, dependencies) {
   const BLANK_SPACE_TOLERANCE = 48;
   const VIEW_ZONE_SELECTOR = ".monaco-editor .view-zones > *";
   const EDITOR_INPUT_SELECTOR = "textarea.ace_text-input, .monaco-editor textarea.inputarea, .monaco-editor .native-edit-context";
+  const NEVER_SHOWN = /^(style|script|defs|metadata)$/i;
   const TEXT_ENTRY_SELECTOR = "input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image']), textarea, [contenteditable], [role='textbox']";
 
   function settings() {
@@ -815,15 +816,15 @@ function createContentTargeting(context, dependencies) {
   // Looks at the element alone; isNodeVisible also checks its ancestors. Text that only screen readers get counts
   // as shown when withSpoken is set.
   function isElementShown(element, style, withSpoken) {
-    if (element.hidden || isFolded(element)
-      || (style && (style.display == "none" || style.visibility == "hidden" || style.contentVisibility == "hidden"))) {
+    if (element.hidden || isFolded(element) || NEVER_SHOWN.test(element.nodeName)
+      || (style && (style.display == "none" || style.visibility == "hidden" || style.contentVisibility == "hidden" || isBlurred(style)))) {
       return false;
     }
     if (isAriaHidden(element)) {
       return isSeenThoughAriaHidden(element, style);
     }
     // A formula out of sight, or a text whose drawing is split into pieces, is read in place of the drawing.
-    return withSpoken || !isOutOfSight(style) || holdsMath(element) || getSiblings(element).some(function (sibling) {
+    return withSpoken || !isOutOfSight(element, style) || holdsMath(element) || getSiblings(element).some(function (sibling) {
       return isAriaHidden(sibling) && haveSameWords(sibling, element);
     });
   }
@@ -834,7 +835,19 @@ function createContentTargeting(context, dependencies) {
 
   function isFolded(element) {
     const parent = element.parentElement;
-    return !!parent && parent.nodeName == "DETAILS" && !parent.open && element !== parent.querySelector(":scope > summary");
+    return !!parent && isClosed(parent) && element !== parent.querySelector(":scope > summary");
+  }
+
+  // A page can show the content of a <details> without opening it, as an accordion does on a wide screen.
+  function isClosed(element) {
+    return element.nodeName == "DETAILS" && !element.open
+      && !(CSS.supports("selector(::details-content)") && window.getComputedStyle(element, "::details-content").contentVisibility === "visible");
+  }
+
+  // Such text can be guessed at but not read: a masked key or a spoiler.
+  function isBlurred(style) {
+    const blur = /blur\(([\d.]+)/.exec(style.filter);
+    return !!blur && blur[1] > 1;
   }
 
   // aria-hidden speaks to screen readers only. Its text is on the page, unless it is a mere sign, such as the # of a
@@ -844,41 +857,105 @@ function createContentTargeting(context, dependencies) {
       return !!extraction().getTexSource(element);
     }
     const siblings = getSiblings(element);
-    return !(style && style.opacity === "0") && !isOutOfSight(style)
-      && (hasWord(element) || siblings.some(function (sibling) { return isAriaHidden(sibling) && hasWord(sibling); }))
+    return (style.display === "contents" || element.checkVisibility({ checkOpacity: true })) && !isFaint(element, style)
+      && !isClippedAway(style) && !isOutOfSight(element, style)
+      && (findWord(element) || siblings.some(function (sibling) { return isAriaHidden(sibling) && findWord(sibling); }))
       && !siblings.some(function (sibling) {
-        return holdsMath(sibling) || (isOutOfSight(window.getComputedStyle(sibling)) && haveSameWords(element, sibling));
+        return holdsMath(sibling) || (isOutOfSight(sibling, window.getComputedStyle(sibling)) && haveSameWords(element, sibling));
       })
       && !isCutOff(element);
   }
 
   // The ways to hide text from the eye but not from screen readers.
-  function isOutOfSight(style) {
+  function isOutOfSight(element, style) {
     if (!style || !/^(absolute|fixed)$/.test(style.position)) {
       return false;
     }
-    const clip = String(style.clip).match(/-?[\d.]+|auto/g) || [];
+    const clip = style.clip === "auto" ? [] : String(style.clip).match(/-?[\d.]+|auto/g) || [];
     return clip[1] - clip[3] <= 1 || clip[2] - clip[0] <= 1
-      || /^(inset\((50|100)%|polygon\(0px 0px, 0px 0px, 0px 0px)/.test(style.clipPath)
-      || parseFloat(style.left) <= -999 || parseFloat(style.top) <= -999
+      || isClippedAway(style)
+      || ((parseFloat(style.left) <= -999 || parseFloat(style.top) <= -999) && isFarAway(element))
       || (/hidden|clip/.test(style.overflow) && (parseFloat(style.width) <= 1 || parseFloat(style.height) <= 1));
+  }
+
+  function isClippedAway(style) {
+    return /^(inset\((50%|[^r)]*100%)|circle\(0(px|%)|polygon\(0px 0px, 0px 0px, 0px 0px)/.test(style.clipPath);
+  }
+
+  function isFaint(element, style) {
+    // A gradient or an outline draws the letters of a text without a color; the gradient can lie on a box around it.
+    let box = isTransparent(style.webkitTextFillColor) && !parseFloat(style.webkitTextStrokeWidth) ? element : null;
+    const isColorless = !!box;
+    while (box && !/text/.test(window.getComputedStyle(box).backgroundClip)) {
+      box = box.parentElement;
+    }
+    return style.opacity < 0.1 || (isColorless && !box);
+  }
+
+  // The track of a slider or a panned canvas has such a place too, but its content, which can stick out of it, reaches
+  // into the window or the box it is placed in.
+  function isFarAway(element) {
+    const rect = element.getBoundingClientRect();
+    const holder = element.offsetParent;
+    return ![{ left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }, holder && holder.getBoundingClientRect()].some(function (frame) {
+      return !!frame && rect.left < frame.right && rect.top < frame.bottom
+        && rect.left + Math.max(rect.width, element.scrollWidth) > frame.left && rect.top + Math.max(rect.height, element.scrollHeight) > frame.top;
+    });
   }
 
   // Closed panels and the other slides of a carousel are often aria-hidden, and only cut off by a box around them.
   // shortcut: looks at the two nearest boxes, look further when a slider nests its slides deeper.
   function isCutOff(element) {
     const rect = element.getBoundingClientRect();
-    const parent = element.parentElement;
-    // What sticks out of an element without a size of its own says nothing about that element.
-    const boxes = rect.width && rect.height ? [element, parent, parent && parent.parentElement] : [element];
+    // Scaled down to nothing or turned on its edge.
+    if ((element.offsetWidth && !Math.round(rect.width)) || (element.offsetHeight && !Math.round(rect.height))) {
+      return true;
+    }
+    const boxes = [element];
+    if (rect.width && rect.height) {
+      if (isOffPage(element, rect)) {
+        return true;
+      }
+      const parent = element.parentElement;
+      boxes.push(parent, parent && parent.parentElement);
+    } else {
+      // What sticks out of an element without a size of its own can still be cut off by a box inside it.
+      const word = findWord(element);
+      for (let box = word && word.parentElement; box && box !== element; box = box.parentElement) {
+        boxes.push(box);
+      }
+    }
     return boxes.some(function (box) {
-      if (!box || !/hidden|clip/.test(window.getComputedStyle(box).overflow)) {
+      const style = box && window.getComputedStyle(box);
+      if (!style || !/hidden|clip/.test(style.overflow)) {
         return false;
       }
       const frame = box.getBoundingClientRect();
-      return Math.min(rect.right, frame.right) - Math.max(rect.left, frame.left) <= 1
-        || Math.min(rect.bottom, frame.bottom) - Math.max(rect.top, frame.top) <= 1;
+      // A box that scrolls one way can be hidden the other way.
+      return (/hidden|clip/.test(style.overflowX) && Math.min(rect.right, frame.right) - Math.max(rect.left, frame.left) <= 1)
+        || (/hidden|clip/.test(style.overflowY) && Math.min(rect.bottom, frame.bottom) - Math.max(rect.top, frame.top) <= 1);
     });
+  }
+
+  // No scrolling reaches what lies before the start of the page, or beside the window in a fixed box.
+  function isOffPage(element, rect) {
+    if (rect.left < window.innerWidth && rect.top < window.innerHeight && rect.right > 0 && rect.bottom > 0) {
+      return false;
+    }
+    let right = rect.right;
+    let bottom = rect.bottom;
+    for (let box = element.parentElement; box; box = box.parentElement) {
+      right += box.scrollLeft;
+      bottom += box.scrollTop;
+    }
+    if (right <= 0 || bottom <= 0) {
+      return true;
+    }
+    let box = element;
+    while (box.offsetParent) {
+      box = box.offsetParent;
+    }
+    return window.getComputedStyle(box).position === "fixed";
   }
 
   function getSiblings(element) {
@@ -890,17 +967,17 @@ function createContentTargeting(context, dependencies) {
   }
 
   // Stops at the first word, since a page can be aria-hidden as a whole while a dialog is open.
-  function hasWord(element) {
+  function findWord(element) {
     if (element.nodeName == "svg" && !element.querySelector("text")) {
-      return false;
+      return null;
     }
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       if (/[\p{L}\p{N}]/u.test(walker.currentNode.data)) {
-        return true;
+        return walker.currentNode;
       }
     }
-    return false;
+    return null;
   }
 
   // Reads the first element only until it differs, since that can be the whole page.
@@ -1274,6 +1351,7 @@ function createContentTargeting(context, dependencies) {
     isNodeVisible,
     isElementShown,
     isRepeat,
+    isClosed,
     getRangeBoundingRect,
     isPointInsideRect,
     shouldIgnoreElement,
