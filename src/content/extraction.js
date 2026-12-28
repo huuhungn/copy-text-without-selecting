@@ -106,7 +106,7 @@ function createContentExtraction(context, targeting) {
       case "control":
         return getPlainText(extractionContext.element).trim();
       default:
-        return finishLines(collectVisibleLines(extractionContext.node));
+        return finishLines(collectVisibleLines(extractionContext.node) || collectVisibleLines(extractionContext.node, { withSpoken: true }));
     }
 
     return sanitizeText(raw);
@@ -510,21 +510,21 @@ function createContentExtraction(context, targeting) {
   }
 
   // Stops at the first visible word, so pointing at a big container stays cheap.
-  function hasVisibleText(node) {
-    return targeting.isNodeVisible(node) && hasComposedText(node);
+  function hasVisibleText(node, withSpoken) {
+    return targeting.isNodeVisible(node) && hasComposedText(node, withSpoken);
   }
 
-  function hasComposedText(node) {
+  function hasComposedText(node, withSpoken) {
     if (node.nodeType == Node.TEXT_NODE) {
       return !!cleanText(node.textContent).trim() && !isIconName(node);
     }
-    if (node.nodeType != Node.ELEMENT_NODE || !targeting.isElementShown(node, getStyle(node))) {
+    if (node.nodeType != Node.ELEMENT_NODE || !targeting.isElementShown(node, getStyle(node), withSpoken)) {
       return false;
     }
     if (/^(IMG|INPUT|TEXTAREA)$/i.test(node.nodeName)) {
       return !!String(node.getAttribute("alt") || "").trim();
     }
-    return getComposedChildren(node).some(hasComposedText);
+    return getComposedChildren(node).some(function (child) { return hasComposedText(child, withSpoken); });
   }
 
   function isIconName(textNode, parentStyle) {
@@ -1476,7 +1476,10 @@ function createContentExtraction(context, targeting) {
       }
       if (element && element.outerHTML) {
         // An inert document neither loads the copied images nor runs custom element code.
-        return sanitizeHtml(cloneVisible(element, document.implementation.createHTMLDocument("")).outerHTML);
+        const html = sanitizeHtml(cloneVisible(element, document.implementation.createHTMLDocument("")).outerHTML);
+        // The name of a field that only screen readers get is not in the clone.
+        const isBlank = extractionContext && extractionContext.kind === "text" && !html.replace(/<[^>]*>/g, "").trim();
+        return isBlank ? textToHtml(getText(target)) : html;
       }
     } catch (error) {
       // Fall back to plain text when DOM serialization is unavailable.

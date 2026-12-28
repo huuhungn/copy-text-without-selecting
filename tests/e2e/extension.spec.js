@@ -4331,3 +4331,14 @@ test("a text that a framework split with comments is copied as one", async funct
     ["<p id='t' style='padding-bottom: 20px'>One<br>Two<!-- -->three</p>", "Twothree"],
   ]);
 });
+
+test("a click beside a field that only screen readers can name copies that name, not the box around it", async function () {
+  const page = await openHtml("<aside><div style='padding: 30px'><label class='sr' for='q'>Filter sidebar</label><i id='t' style='display: block; height: 10px'></i><input id='q'></div><ul><li>Guides</li><li>Reference</li></ul></aside>", SCREEN_READER_CSS);
+  try {
+    await altClickAt(page, "#t");
+    await expect.poll(function () { return readClipboard(page); }).toBe("Filter sidebar");
+    expect(await readClipboardHtml(page)).toBe("Filter sidebar");
+  } finally {
+    await page.close();
+  }
+});

@@ -812,7 +812,8 @@ function createContentTargeting(context, dependencies) {
     if (node.nodeName.toUpperCase() == "IMG") {
       return !!extraction().getImageText(node);
     }
-    return extraction().hasVisibleText(node);
+    // An element with a text for screen readers alone, such as the label of a field, does not stand for the box around it.
+    return extraction().hasVisibleText(node, true);
   }
 
   function isNodeVisible(node) {
