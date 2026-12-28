@@ -639,6 +639,10 @@ test("a MathJax 3 or native MathML formula without TeX is written out on one lin
   await expectCopy("(a^2)/2", function () { return altClick(page.locator("#native mfrac")); });
   expect(await readClipboardHtml(page)).toContain("(a^2)/2");
   await expectCopy("$\\frac{p}{q}$", function () { return altClick(page.locator("#native-tex mfrac")); });
+  await expectCopy("{}_6^14 C", function () { return altClick(page.locator("#isotope mi").first()); });
+  await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#isotope")); });
+  await expectCopy("Carbon {}_6^14 C and {}_2^4 He^(2+) decay.", function () { return altClick(page.locator("#isotope")); });
+  await page.evaluate(function () { getSelection().removeAllRanges(); });
   await expectCopy("[Lemma\\_1 a\\_b](https://example.com/lemma)", function () { return altClick(page.locator("#link a")); });
   await expectCopy("a=b\nc=d", function () { return altClick(page.locator("#aligned mtr").first()); });
   expect(await readClipboardHtml(page)).toMatch(/a=b<br>c=d/);

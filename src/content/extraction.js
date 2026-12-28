@@ -713,6 +713,19 @@ function createContentExtraction(context, targeting) {
     const script = function (text) {
       return (parts[0].startsWith(PART_EDGE) ? PART_EDGE : "") + text + PART_END;
     };
+    // A prime is written without the caret.
+    const superscript = function (index) {
+      return /^[\u2032-\u2034\u2057']+$/.test(parts[index]) ? parts[index] : "^" + group(index);
+    };
+    // Pairs of a lower and an upper script, either of which can be empty. As in TeX, {} stands between two pairs.
+    const scriptPairs = function (start, end) {
+      const pairs = [];
+      for (let index = start; index < end; index += 2) {
+        pairs.push((spaceMath(parts[index]).trim() && "_" + group(index))
+          + (spaceMath(parts[index + 1] || "").trim() && superscript(index + 1)));
+      }
+      return pairs.filter(Boolean).join("{}");
+    };
 
     switch (name) {
       case "mfrac":
@@ -723,10 +736,15 @@ function createContentExtraction(context, targeting) {
       case "msqrt": return "\u221A(" + join() + ")";
       case "mroot": return "\u221A[" + parts[1] + "](" + parts[0] + ")";
       case "msub": return script(group(0) + "_" + group(1));
-      // A prime is written without the caret.
-      case "msup": return script(group(0) + (/^[\u2032-\u2034\u2057']+$/.test(parts[1]) ? parts[1] : "^" + group(1)));
+      case "msup": return script(group(0) + superscript(1));
       case "msubsup":
       case "munderover": return script(group(0) + "_" + group(1) + "^" + group(2));
+      case "mmultiscripts": {
+        const split = children.findIndex(function (child) { return child.localName === "mprescripts"; });
+        const before = split < 0 ? "" : scriptPairs(split + 1, children.length);
+        // The {} in front keeps the scripts before a symbol from reading as those of the text in front of it.
+        return (before && "{}" + before + PART_END) + script(group(0) + scriptPairs(1, split < 0 ? children.length : split));
+      }
       case "munder":
       case "mover": {
         const mark = name === "mover" ? MATH_ACCENTS[parts[1]] : MATH_UNDER_ACCENTS[parts[1]];
