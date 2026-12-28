@@ -11,6 +11,7 @@ function createContentTargeting(context, dependencies) {
   const BLANK_SPACE_TOLERANCE = 48;
   const VIEW_ZONE_SELECTOR = ".monaco-editor .view-zones > *";
   const EDITOR_INPUT_SELECTOR = "textarea.ace_text-input, .monaco-editor textarea.inputarea, .monaco-editor .native-edit-context";
+  const NEVER_SHOWN = /^(style|script|defs|metadata)$/i;
   const TEXT_ENTRY_SELECTOR = "input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image']), textarea, [contenteditable], [role='textbox']";
 
   function settings() {
@@ -25,6 +26,10 @@ function createContentTargeting(context, dependencies) {
     if (!element) {
       return element;
     }
+    const covered = getCoveredElement(element, x, y);
+    if (covered) {
+      return pierceShadowDOM(covered, x, y);
+    }
     const root = element.shadowRoot;
     if (!root) {
       return element;
@@ -34,6 +39,29 @@ function createContentTargeting(context, dependencies) {
       return element;
     }
     return pierceShadowDOM(deeper, x, y);
+  }
+
+  // Drop-downs and upload areas lay an empty transparent field over the text they show.
+  function getCoveredElement(element, x, y) {
+    if (element.nodeName != "INPUT" || element.value || /^(checkbox|radio)$/.test(element.type)) {
+      return null;
+    }
+    const style = window.getComputedStyle(element);
+    const isClear = !element.placeholder && /^(absolute|fixed)$/.test(style.position) && isTransparent(style.backgroundColor)
+      && (style.borderTopStyle === "none" || !parseFloat(style.borderTopWidth));
+    if (style.opacity !== "0" && !isClear) {
+      return null;
+    }
+    const stack = element.getRootNode().elementsFromPoint(x, y);
+    const covered = stack[stack.indexOf(element) + 1];
+    // A field that would show its value must lie on a box of its own size, or a click on it would copy the text around it.
+    return covered && (style.opacity === "0" || (covered.offsetHeight <= element.offsetHeight * 2 && extraction().hasVisibleText(covered)))
+      ? covered
+      : null;
+  }
+
+  function isTransparent(color) {
+    return /^(transparent|rgba\(.*, 0\)|.*\/ 0\))$/.test(color);
   }
 
   function getElementAtPoint(clientX, clientY) {
@@ -297,7 +325,7 @@ function createContentTargeting(context, dependencies) {
     let element = extraction().getEnclosingFormula(node) || getElementNode(node);
     while (element && element !== document.body && element !== document.documentElement) {
       const display = window.getComputedStyle ? window.getComputedStyle(element).display : "";
-      if (element.nodeName === "P" || element.nodeName === "LI" || display === "block" || display === "list-item" || display === "flex" || display === "grid") {
+      if (/^(P|LI|TD|TH)$/.test(element.nodeName) || display === "block" || display === "list-item" || display === "flex" || display === "grid") {
         return element;
       }
       element = extraction().getComposedParentElement(element);
@@ -349,9 +377,9 @@ function createContentTargeting(context, dependencies) {
       kind: "scope",
       node: element,
       rect: element.getBoundingClientRect ? element.getBoundingClientRect() : null,
-      text: extraction().collectVisibleLines(element, {
+      text: extraction().trimBlankLines(extraction().collectVisibleLines(element, {
         skip: function (child) { return child !== element && extraction().isCodeExtra(child); },
-      }).trim(),
+      })),
       textNodes: textNodes,
       textSlices: textNodes.map(createWholeTextSlice),
       scopeLevel: level,
@@ -463,9 +491,7 @@ function createContentTargeting(context, dependencies) {
       case "text": {
         let rect = null;
         if (extractionContext.node && extractionContext.node.nodeType === Node.TEXT_NODE) {
-          const textRange = document.createRange();
-          textRange.selectNodeContents(extractionContext.node);
-          rect = getRangeBoundingRect(textRange);
+          rect = getTextRunRect(extractionContext.node);
         } else if (extractionContext.node && extractionContext.node.getBoundingClientRect) {
           rect = extractionContext.node.getBoundingClientRect();
         }
@@ -560,18 +586,38 @@ function createContentTargeting(context, dependencies) {
     }
 
     const node = range.startContainer;
-    if (node && node.nodeType == Node.TEXT_NODE && String(node.textContent || "").trim() && isNodeVisible(node)) {
-      const textRange = document.createRange();
-      textRange.selectNodeContents(node);
+    if (node && node.nodeType == Node.TEXT_NODE && String(node.textContent || "").trim() && isNodeVisible(node)
+      && !extraction().isIconName(node)) {
       return {
         kind: "text",
         node: node,
         caretOffset: range.startOffset,
-        rect: getRangeBoundingRect(textRange),
+        rect: getTextRunRect(node),
       };
     }
 
     return null;
+  }
+
+  // Frameworks split one text into neighbouring nodes, often with a comment between them.
+  function getTextRun(node) {
+    const run = [node];
+    ["previousSibling", "nextSibling"].forEach(function (side) {
+      for (let sibling = node[side]; sibling && /^(3|8)$/.test(sibling.nodeType); sibling = sibling[side]) {
+        if (sibling.nodeType === Node.TEXT_NODE) {
+          run[side === "nextSibling" ? "push" : "unshift"](sibling);
+        }
+      }
+    });
+    return run;
+  }
+
+  function getTextRunRect(node) {
+    const run = getTextRun(node);
+    const range = document.createRange();
+    range.setStartBefore(run[0]);
+    range.setEndAfter(run[run.length - 1]);
+    return getRangeBoundingRect(range);
   }
 
   // The line of a code editor at the height of the mouse, as the elements it is drawn in. The element under the mouse is not enough: Ace's text takes no
@@ -766,7 +812,8 @@ function createContentTargeting(context, dependencies) {
     if (node.nodeName.toUpperCase() == "IMG") {
       return !!extraction().getImageText(node);
     }
-    return extraction().hasVisibleText(node);
+    // An element with a text for screen readers alone, such as the label of a field, does not stand for the box around it.
+    return extraction().hasVisibleText(node, true);
   }
 
   function isNodeVisible(node) {
@@ -784,14 +831,213 @@ function createContentTargeting(context, dependencies) {
     return true;
   }
 
-  // Looks at the element alone; isNodeVisible also checks its ancestors.
-  function isElementShown(element, style) {
-    // Monaco hides its view zones from screen readers only, and older wikis the image of a formula.
-    if (element.hidden || (element.getAttribute("aria-hidden") == "true" && !element.matches(".monaco-editor .view-zones")
-      && !(element.nodeName == "IMG" && extraction().getTexSource(element)))) {
+  // Looks at the element alone; isNodeVisible also checks its ancestors. Text that only screen readers get counts
+  // as shown when withSpoken is set.
+  function isElementShown(element, style, withSpoken) {
+    if (element.hidden || isFolded(element) || NEVER_SHOWN.test(element.nodeName)
+      || (style && (style.display == "none" || style.visibility == "hidden" || style.contentVisibility == "hidden" || isBlurred(style)))) {
       return false;
     }
-    return !style || (style.display != "none" && style.visibility != "hidden");
+    if (isAriaHidden(element)) {
+      return isSeenThoughAriaHidden(element, style);
+    }
+    // A formula out of sight, or a text whose drawing is split into pieces, is read in place of the drawing.
+    return withSpoken || !isOutOfSight(element, style) || holdsMath(element) || getSiblings(element).some(function (sibling) {
+      return isAriaHidden(sibling) && haveSameWords(sibling, element);
+    });
+  }
+
+  function isAriaHidden(element) {
+    return element.getAttribute("aria-hidden") == "true";
+  }
+
+  function isFolded(element) {
+    const parent = element.parentElement;
+    return !!parent && isClosed(parent) && element !== parent.querySelector(":scope > summary");
+  }
+
+  // A page can show the content of a <details> without opening it, as an accordion does on a wide screen.
+  function isClosed(element) {
+    return element.nodeName == "DETAILS" && !element.open
+      && !(CSS.supports("selector(::details-content)") && window.getComputedStyle(element, "::details-content").contentVisibility === "visible");
+  }
+
+  // Such text can be guessed at but not read: a masked key or a spoiler.
+  function isBlurred(style) {
+    const blur = /blur\(([\d.]+)/.exec(style.filter);
+    return !!blur && blur[1] > 1;
+  }
+
+  // aria-hidden speaks to screen readers only. Its text is on the page, unless it is a mere sign, such as the # of a
+  // heading, or draws what an element for screen readers beside it says better.
+  function isSeenThoughAriaHidden(element, style) {
+    if (element.nodeName == "IMG") {
+      return !!extraction().getTexSource(element);
+    }
+    const siblings = getSiblings(element);
+    return (style.display === "contents" || element.checkVisibility({ checkOpacity: true })) && !isFaint(element, style)
+      && !isClippedAway(style) && !isOutOfSight(element, style)
+      && (findWord(element) || siblings.some(function (sibling) { return isAriaHidden(sibling) && findWord(sibling); }))
+      && !siblings.some(function (sibling) {
+        return holdsMath(sibling) || (isOutOfSight(sibling, window.getComputedStyle(sibling)) && haveSameWords(element, sibling));
+      })
+      && !isCutOff(element);
+  }
+
+  // The ways to hide text from the eye but not from screen readers.
+  function isOutOfSight(element, style) {
+    if (!style || !/^(absolute|fixed)$/.test(style.position)) {
+      return false;
+    }
+    const clip = style.clip === "auto" ? [] : String(style.clip).match(/-?[\d.]+|auto/g) || [];
+    return clip[1] - clip[3] <= 1 || clip[2] - clip[0] <= 1
+      || isClippedAway(style)
+      || ((parseFloat(style.left) <= -999 || parseFloat(style.top) <= -999) && isFarAway(element))
+      || (/hidden|clip/.test(style.overflowX) && parseFloat(style.width) <= 1)
+      || (/hidden|clip/.test(style.overflowY) && parseFloat(style.height) <= 1);
+  }
+
+  function isClippedAway(style) {
+    return /^(inset\((50%|(?:[^r)]* )?100%)|circle\(0(px|%)|polygon\(0px 0px, 0px 0px, 0px 0px)/.test(style.clipPath);
+  }
+
+  function isFaint(element, style) {
+    // A gradient or an outline draws the letters of a text without a color; the gradient can lie on a box around it.
+    let box = isTransparent(style.webkitTextFillColor) && !parseFloat(style.webkitTextStrokeWidth) ? element : null;
+    const isColorless = !!box;
+    while (box && !/text/.test(window.getComputedStyle(box).backgroundClip)) {
+      box = box.parentElement;
+    }
+    return style.opacity < 0.1 || (isColorless && !box);
+  }
+
+  // The track of a slider or a panned canvas has such a place too, but its content, which can stick out of it, reaches
+  // into the window or the box it is placed in.
+  function isFarAway(element) {
+    const rect = element.getBoundingClientRect();
+    const holder = element.offsetParent;
+    return ![{ left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight }, holder && holder.getBoundingClientRect()].some(function (frame) {
+      return !!frame && rect.left < frame.right && rect.top < frame.bottom
+        && rect.left + Math.max(rect.width, element.scrollWidth) > frame.left && rect.top + Math.max(rect.height, element.scrollHeight) > frame.top;
+    });
+  }
+
+  // Closed panels and the other slides of a carousel are often aria-hidden, and only cut off by a box around them.
+  // shortcut: looks at the two nearest boxes, look further when a slider nests its slides deeper.
+  function isCutOff(element) {
+    const rect = element.getBoundingClientRect();
+    // Scaled down to nothing or turned on its edge.
+    if ((element.offsetWidth && !Math.round(rect.width)) || (element.offsetHeight && !Math.round(rect.height))) {
+      return true;
+    }
+    const boxes = [element];
+    if (rect.width && rect.height) {
+      if (isOffPage(element, rect)) {
+        return true;
+      }
+      const parent = element.parentElement;
+      boxes.push(parent, parent && parent.parentElement);
+    } else {
+      // What sticks out of an element without a size of its own can still be cut off by a box inside it.
+      const word = findWord(element);
+      for (let box = word && word.parentElement; box && box !== element; box = box.parentElement) {
+        boxes.push(box);
+      }
+    }
+    return boxes.some(function (box) {
+      const style = box && window.getComputedStyle(box);
+      if (!style || !/hidden|clip/.test(style.overflow)) {
+        return false;
+      }
+      const frame = box.getBoundingClientRect();
+      // A box that scrolls one way can be hidden the other way.
+      return (/hidden|clip/.test(style.overflowX) && Math.min(rect.right, frame.right) - Math.max(rect.left, frame.left) <= 1)
+        || (/hidden|clip/.test(style.overflowY) && Math.min(rect.bottom, frame.bottom) - Math.max(rect.top, frame.top) <= 1);
+    });
+  }
+
+  // No scrolling reaches what lies before the start of the page, or beside the window in a fixed box that does not scroll.
+  function isOffPage(element, rect) {
+    if (isInWindow(rect)) {
+      return false;
+    }
+    let right = rect.right;
+    let bottom = rect.bottom;
+    for (let box = element.parentElement; box; box = box.parentElement) {
+      right += box.scrollLeft;
+      bottom += box.scrollTop;
+    }
+    if (right <= 0 || bottom <= 0) {
+      return true;
+    }
+    let box = element;
+    while (box.offsetParent) {
+      box = box.offsetParent;
+    }
+    if (window.getComputedStyle(box).position !== "fixed") {
+      return false;
+    }
+    let scroller = element.parentElement;
+    while (scroller && !/auto|scroll/.test(window.getComputedStyle(scroller).overflow)) {
+      scroller = scroller === box ? null : scroller.parentElement;
+    }
+    return !scroller || !isInWindow(scroller.getBoundingClientRect());
+  }
+
+  function isInWindow(rect) {
+    return rect.left < window.innerWidth && rect.top < window.innerHeight && rect.right > 0 && rect.bottom > 0;
+  }
+
+  function getSiblings(element) {
+    return [element.previousElementSibling, element.nextElementSibling].filter(Boolean);
+  }
+
+  function holdsMath(element) {
+    return [element, element.firstElementChild].some(function (node) { return !!node && node.nodeName == "math"; });
+  }
+
+  // Stops at the first word, since a page can be aria-hidden as a whole while a dialog is open.
+  function findWord(element) {
+    if (element.nodeName == "svg" && !element.querySelector("text")) {
+      return null;
+    }
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      if (/[\p{L}\p{N}]/u.test(walker.currentNode.data)) {
+        return walker.currentNode;
+      }
+    }
+    return null;
+  }
+
+  // Reads the first element only until it differs, since that can be the whole page.
+  function haveSameWords(element, other) {
+    let rest = getWords(other);
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const words = getWords(walker.currentNode);
+      if (!rest.startsWith(words)) {
+        return false;
+      }
+      rest = rest.slice(words.length);
+    }
+    return !rest;
+  }
+
+  function getWords(node) {
+    return node.textContent.replace(/[^\p{L}\p{N}]+/gu, "");
+  }
+
+  // A label that rolls over or a row that never ends shows its text twice; the copy is aria-hidden.
+  function isRepeat(node) {
+    return node.nodeType == Node.ELEMENT_NODE && isAriaHidden(node) && ["previousElementSibling", "nextElementSibling"].some(function (side) {
+      let sibling = node[side];
+      // shortcut: ten copies in a row, raise it when a page repeats a text more often.
+      for (let count = 0; count < 10 && sibling && isAriaHidden(sibling) && haveSameWords(sibling, node); count += 1) {
+        sibling = sibling[side];
+      }
+      return !!sibling && !isAriaHidden(sibling) && haveSameWords(sibling, node) && isElementShown(sibling, window.getComputedStyle(sibling));
+    });
   }
 
   function getRangeBoundingRect(range) {
@@ -930,7 +1176,7 @@ function createContentTargeting(context, dependencies) {
       return [];
     }
     if (node.nodeType === Node.TEXT_NODE) {
-      return [createWholeTextSlice(node)];
+      return getTextRun(node).map(createWholeTextSlice);
     }
     const slices = getVisibleTextNodes(node).map(createWholeTextSlice);
     if (!slices.length && extraction().getEnclosingFormula(node)) {
@@ -1134,6 +1380,9 @@ function createContentTargeting(context, dependencies) {
     hasMeaningfulText,
     isNodeVisible,
     isElementShown,
+    isRepeat,
+    isClosed,
+    getTextRun,
     getRangeBoundingRect,
     isPointInsideRect,
     shouldIgnoreElement,

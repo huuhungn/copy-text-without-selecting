@@ -6,11 +6,12 @@ function createContentExtraction(context, targeting) {
   const TEX_SELECTOR = 'annotation[encoding="application/x-tex"]';
   // A line of a Monaco or Ace viewer; a wrapped Ace line is a group of them. CodeMirror 5 draws each line as a <pre>.
   const EDITOR_LINE_SELECTOR = ".monaco-editor .view-line, .monaco-editor .sticky-line-content, .ace_line_group, .ace_text-layer > .ace_line";
+  const TEXT_BLOCK_SELECTOR = "p, div, h1, h2, h3, h4, h5, h6, li, dt, dd, blockquote, pre, section, article, header, footer";
   const MAX_ACCESSIBLE_LABEL_LENGTH = 500;
   // Line numbers and copy buttons that highlighters put inside a code block.
   const CODE_EXTRAS_SELECTOR = [
     "button", "[role='button']", ".line-numbers:not(pre, code)", ".line-numbers-rows", ".line-number", ".lineno", ".linenos",
-    ".linenumber", ".react-syntax-highlighter-line-number", ".hljs-ln-numbers", ".gutter", ".rouge-gutter", ".blob-num",
+    ".linenumber", ".react-syntax-highlighter-line-number", ".hljs-ln-numbers", ".gutter", ".rouge-gutter", ".blob-num", "[aria-hidden='true']",
   ].join(", ");
   // The combining mark for each accent MathML draws over a letter; a brace adds nothing to the text.
   // Of the accents that share a mark, the first is the one written after a longer part.
@@ -54,7 +55,27 @@ function createContentExtraction(context, targeting) {
     TH: new Set(["colspan", "rowspan"]),
   };
 
+  // Only a word tells more than the title of a control; a sign or an icon glyph does not.
+  const HAS_WORD = /[\p{L}\p{N}]/u;
+  // Such a font draws the name of an icon as the icon. Only the first family counts: "Segoe UI Symbol" is a common fallback.
+  // A Nerd font draws words as words.
+  const ICON_FONT = /^(?![^,]*nerd)[^,]*(\b(icons?|symbols)\b|material(icons|symbols))/i;
+  // Full-width punctuation has its own space.
+  const WIDE_SIGN = "\u3001-\u301F\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65";
+  const ENDS_WITHOUT_GAP = new RegExp("[([{\u00AB\u201C\u2018" + WIDE_SIGN + "]$");
+  const STARTS_WITHOUT_GAP = new RegExp("^(?:[\\s,;:!?)\\]}\u00BB\u201D\u2019\u2026" + WIDE_SIGN + "]|\\.(?!\\w))");
+  // Chinese and Japanese put no space between words.
+  const UNSPACED_SCRIPT = "[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}]";
+  const ENDS_UNSPACED = new RegExp(UNSPACED_SCRIPT + "$", "u");
+  const STARTS_UNSPACED = new RegExp("^" + UNSPACED_SCRIPT, "u");
+  // The markers that a style sheet draws in place of those of the browser: a counter, or a bullet, a check mark or an icon.
+  const DRAWN_BULLET = /^"\s*[\p{P}\p{S}\p{Co}]+\s*"/u;
+
   function getText(target) {
+    return trimDirectionMarks(readTarget(target));
+  }
+
+  function readTarget(target) {
     const extractionContext = resolveExtractionContext(target);
     if (!extractionContext) {
       return "";
@@ -67,7 +88,7 @@ function createContentExtraction(context, targeting) {
         return formulaRange ? getRangeLines(formulaRange) : cleanText(extractionContext.text).trim();
       }
       case "scope":
-        return finishLines(extractionContext.text || collectVisibleLines(extractionContext.node));
+        return finishLines(extractionContext.text || collectVisibleLines(extractionContext.node), true);
       case "table":
         return sanitizeTableText(extractTableAsTsv(extractionContext.table));
       case "code":
@@ -86,7 +107,7 @@ function createContentExtraction(context, targeting) {
       case "control":
         return getPlainText(extractionContext.element).trim();
       default:
-        return finishLines(collectVisibleLines(extractionContext.node));
+        return finishLines(collectVisibleLines(extractionContext.node) || collectVisibleLines(extractionContext.node, { withSpoken: true }));
     }
 
     return sanitizeText(raw);
@@ -134,7 +155,13 @@ function createContentExtraction(context, targeting) {
     const table = getClosestMatchingElement(element, "table");
     // Highlighters lay out line numbers with a table around or inside the code block.
     if (table && !getClosestMatchingElement(codeContainer, "pre, " + EDITOR_LINE_SELECTOR)) {
-      return { kind: "table", table: table };
+      const codeLine = getCodeLine(codeContainer);
+      if (codeLine) {
+        return { kind: "code", container: codeLine };
+      }
+      if (!isLayoutTable(table)) {
+        return { kind: "table", table: table };
+      }
     }
 
     if (codeContainer) {
@@ -175,6 +202,83 @@ function createContentExtraction(context, targeting) {
     return isSplit ? block : container;
   }
 
+  // A line of a diff or a file that is laid out as a table, unlike a piece of code inside the text of a cell.
+  function getCodeLine(code) {
+    const isLine = function (element) {
+      const style = getStyle(element);
+      return isPreformatted(style) && getTextBoundary(element, style) === "block";
+    };
+    const lines = code && !isLine(code) ? Array.from(code.children).filter(isLine) : [];
+    // GitHub puts the sign of a changed line beside the line itself.
+    return lines.length === 1 ? lines[0] : lines.length || (code && isLine(code)) ? code : null;
+  }
+
+  // Follows the checks that browsers make before they call a table a table to a screen reader. In doubt it holds data.
+  // The cheap checks come first, since this runs on every move over a table that can be large.
+  function isLayoutTable(table) {
+    const role = String(table.getAttribute("role") || "").trim();
+    const rows = table.rows;
+    if (/^(presentation|none)$/i.test(role)) {
+      // A grid can hide the native roles of its table and give each row or cell a role of its own. A calendar has headers.
+      return ![rows[0], rows[rows.length - 1]].some(function (row) {
+        return !!row && [row].concat(Array.from(row.cells)).some(function (part) {
+          return part.nodeName === "TH" || /^(row|cell|gridcell)$/i.test(part.getAttribute("role"));
+        });
+      });
+    }
+    // Browsers also take a table of more rows than this for data.
+    const isStrip = rows.length <= 20 && (rows.length === 1 || Array.from(rows).every(function (row) { return row.cells.length < 2; }));
+    const isNested = !!table.getElementsByTagName("table")[0];
+    if (!rows.length || (!isStrip && (!isNested || holdsNestedRecords(rows))) || /^(table|grid|treegrid)$/i.test(role) || hasDataMarkup(table)) {
+      return false;
+    }
+    const isSingleCell = rows.length === 1 && rows[0].cells.length === 1;
+    return (isNested || Array.from(rows).some(function (row) { return Array.from(row.cells).some(hasSeveralBlocks); })
+      || (isSingleCell && !!table.querySelector("br + br")))
+      // A grid of lines shows a table, but a box around a single cell does not.
+      && (isSingleCell || !Array.from(rows[0].cells).some(hasVisibleBorder));
+  }
+
+  // A table inside one column, such as the actions of each row. A layout has a table in several places, or nothing beside it.
+  function holdsNestedRecords(rows) {
+    let column = -1;
+    return rows.length > 1 && Array.from(rows).every(function (row) {
+      return row.cells.length === rows[0].cells.length && Array.from(row.cells).every(function (cell) {
+        const isNesting = !!cell.getElementsByTagName("table")[0];
+        column = isNesting && column < 0 ? cell.cellIndex : column;
+        return !isNesting || cell.cellIndex === column;
+      }) && Array.from(row.cells).some(function (cell) { return cell.cellIndex !== column && cell.textContent.trim(); });
+    });
+  }
+
+  function hasDataMarkup(table) {
+    return !!(table.caption || table.tHead || table.tFoot || String(table.getAttribute("summary") || "").trim())
+      || Array.from(table.children).some(function (child) { return /^COL/.test(child.nodeName); })
+      || Array.from(table.rows).some(function (row) {
+        return Array.from(row.cells).some(function (cell) {
+          return cell.nodeName === "TH" || cell.hasAttribute("scope") || cell.hasAttribute("headers");
+        });
+      });
+  }
+
+  function hasSeveralBlocks(cell) {
+    // A walker stops at the second block, so a page in one cell stays cheap.
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_ELEMENT);
+    let count = 0;
+    while (count < 2 && walker.nextNode()) {
+      const block = walker.currentNode;
+      count += block.matches(TEXT_BLOCK_SELECTOR) && !block.querySelector(TEXT_BLOCK_SELECTOR) && block.textContent.trim() ? 1 : 0;
+    }
+    return count > 1;
+  }
+
+  function hasVisibleBorder(cell) {
+    const style = getStyle(cell);
+    return ["Top", "Right", "Bottom", "Left"].some(function (side) {
+      return parseFloat(style["border" + side + "Width"]) > 0 && !/^(transparent|rgba\(.*, 0\))$/.test(style["border" + side + "Color"]);
+    });
+  }
+
   function getComposedParentElement(element) {
     if (!element) {
       return null;
@@ -198,7 +302,7 @@ function createContentExtraction(context, targeting) {
     if (node.nodeType === Node.TEXT_NODE) {
       return node.textContent;
     }
-    return node.nodeType === Node.ELEMENT_NODE && !/^textarea$/i.test(node.nodeName)
+    return node.nodeType === Node.ELEMENT_NODE && !/^(textarea|style|script)$/i.test(node.nodeName)
       ? Array.from(node.childNodes).map(getTextOutsideTextAreas).join("")
       : "";
   }
@@ -207,6 +311,15 @@ function createContentExtraction(context, targeting) {
     if (!element) {
       return { text: "", source: "" };
     }
+
+    const seenText = normalizeAccessibleLabel(collectVisibleLines(element, { seenOnly: true }));
+    const hasSeenWord = hasWord(seenText);
+    // A lone number is a name of its own, but beside a picture it only counts or rates what the picture shows.
+    if (hasSeenWord && (/\p{L}/u.test(seenText) || !(element.querySelector("img, svg, i:empty") || /\p{So}/u.test(element.textContent)))) {
+      return { text: seenText, source: "text" };
+    }
+    const seenNumber = hasSeenWord ? seenText.replace(/[\p{So}\p{Sk}\uFE0F\u200D]/gu, "").trim() : "";
+    const addSeenNumber = function (label) { return label.includes(seenNumber) ? label : label + " " + seenNumber; };
 
     const labelledBy = String(element.getAttribute("aria-labelledby") || "").trim();
     if (labelledBy) {
@@ -217,18 +330,19 @@ function createContentExtraction(context, targeting) {
       }).join(" ");
       const normalizedLabelledText = normalizeAccessibleLabel(labelledText);
       if (normalizedLabelledText) {
-        return { text: normalizedLabelledText, source: "aria-labelledby" };
+        return { text: addSeenNumber(normalizedLabelledText), source: "aria-labelledby" };
       }
     }
 
     const ariaLabel = normalizeAccessibleLabel(element.getAttribute("aria-label"));
     if (ariaLabel) {
-      return { text: ariaLabel, source: "aria-label" };
+      return { text: addSeenNumber(ariaLabel), source: "aria-label" };
     }
 
-    const visibleText = normalizeAccessibleLabel(collectVisibleText(element));
-    if (visibleText) {
-      return { text: visibleText, source: "text" };
+    // The description of an image, or text for screen readers.
+    const spokenText = normalizeAccessibleLabel(collectVisibleLines(element, { withSpoken: true }));
+    if (hasWord(spokenText)) {
+      return { text: spokenText, source: "text" };
     }
 
     const title = normalizeAccessibleLabel(element.getAttribute("title"));
@@ -236,7 +350,12 @@ function createContentExtraction(context, targeting) {
       return { text: title, source: "title" };
     }
 
-    return { text: "", source: "" };
+    return { text: spokenText, source: spokenText ? "text" : "" };
+  }
+
+  // The letter x on its own is drawn as a cross.
+  function hasWord(text) {
+    return HAS_WORD.test(text) && !/^x$/i.test(text);
   }
 
   function getAccessibleLinkLabel(anchor) {
@@ -345,7 +464,7 @@ function createContentExtraction(context, targeting) {
     return metadata;
   }
   function normalizeAccessibleLabel(value) {
-    return sanitizeText(value).replace(/\s+/g, " ").slice(0, MAX_ACCESSIBLE_LABEL_LENGTH).trim();
+    return trimDirectionMarks(sanitizeText(value).replace(/\s+/g, " ")).slice(0, MAX_ACCESSIBLE_LABEL_LENGTH).trim();
   }
 
   function getExtractionNode(node) {
@@ -367,41 +486,52 @@ function createContentExtraction(context, targeting) {
     return /^data:/i.test(source) ? alternative || source : source || alternative;
   }
 
-  // Visible text on one line, for labels, cells and list items.
+  // Visible text on one line, for cells and list items. One that shows only an icon is read as a screen reader does.
   function collectVisibleText(node, options) {
-    return collectVisibleLines(node, options).replace(/\s+/g, " ").trim();
+    const text = collectVisibleLines(node, options).replace(/\s+/g, " ").trim();
+    return text || collectVisibleLines(node, Object.assign({ withSpoken: true }, options)).replace(/\s+/g, " ").trim();
   }
 
   // Visible text the way the page lays it out: blocks and <br> start a new line, inline markup adds nothing.
   // options.skip(element) leaves an element out; options.slices limits the text to parts of some text nodes;
-  // options.asSelected reads those slices the way the browser copies a selection.
+  // options.asSelected reads those slices the way the browser copies a selection; options.withSpoken adds the text that
+  // only screen readers get; options.seenOnly leaves out the descriptions of images; options.isShown says that the caller
+  // has checked that the node is visible.
   function collectVisibleLines(node, options) {
-    if (!node || !((options && options.asSelected) || targeting.isNodeVisible(node))) {
+    if (!node || !((options && (options.asSelected || options.isShown)) || targeting.isNodeVisible(node))) {
       return "";
     }
     const writer = createLineWriter();
     const parentStyle = getStyle(targeting.getElementNode(node));
     const slices = options && options.slices && new Map(options.slices.map(function (slice) { return [slice.node, slice]; }));
-    writeComposedText(node, parentStyle, writer, Object.assign({}, options, { slices: slices }));
+    const writeOptions = Object.assign({}, options, { slices: slices });
+    (node.nodeType === Node.TEXT_NODE ? targeting.getTextRun(node) : [node]).forEach(function (part) {
+      writeComposedText(part, parentStyle, writer, writeOptions);
+    });
     return writer.getText();
   }
 
   // Stops at the first visible word, so pointing at a big container stays cheap.
-  function hasVisibleText(node) {
-    return targeting.isNodeVisible(node) && hasComposedText(node);
+  function hasVisibleText(node, withSpoken) {
+    return targeting.isNodeVisible(node) && hasComposedText(node, withSpoken);
   }
 
-  function hasComposedText(node) {
+  function hasComposedText(node, withSpoken) {
     if (node.nodeType == Node.TEXT_NODE) {
-      return !!cleanText(node.textContent).trim();
+      return !!cleanText(node.textContent).trim() && !isIconName(node);
     }
-    if (node.nodeType != Node.ELEMENT_NODE || !targeting.isElementShown(node, getStyle(node))) {
+    if (node.nodeType != Node.ELEMENT_NODE || !targeting.isElementShown(node, getStyle(node), withSpoken)) {
       return false;
     }
     if (/^(IMG|INPUT|TEXTAREA)$/i.test(node.nodeName)) {
       return !!String(node.getAttribute("alt") || "").trim();
     }
-    return getComposedChildren(node).some(hasComposedText);
+    return getComposedChildren(node).some(function (child) { return hasComposedText(child, withSpoken); });
+  }
+
+  function isIconName(textNode, parentStyle) {
+    const style = /^\s*[a-z][a-z0-9_]*\s*$/.test(textNode.textContent) && (parentStyle || getStyle(targeting.getElementNode(textNode)));
+    return !!style && ICON_FONT.test(style.fontFamily);
   }
 
   function getStyle(element) {
@@ -415,16 +545,21 @@ function createContentExtraction(context, targeting) {
     let tabs = 0;
     let space = false;
     let lineBreaks = 0;
+    let last = null;
+    let edges = [];
 
-    function write(value) {
+    function write(value, node) {
       if (!value) {
         return;
       }
+      const piece = { value: value, node: node };
       if (text && (breaks || tabs)) {
         text += "\n".repeat(breaks) + "\t".repeat(tabs);
-      } else if (text && space && !endsWithSpace) {
+      } else if (text && !endsWithSpace && (space || (edges.length && hasGap(last, piece, edges)))) {
         text += " ";
       }
+      last = piece;
+      edges = [];
       breaks = 0;
       tabs = 0;
       space = false;
@@ -436,10 +571,10 @@ function createContentExtraction(context, targeting) {
       isEmptySince: function (mark) { return mark === text.length + ":" + breaks; },
       mark: function () { return text.length + ":" + breaks; },
       write: write,
-      writeCollapsed: function (value) {
+      writeCollapsed: function (value, node) {
         const collapsed = value.replace(/\s+/g, " ");
         space = space || collapsed.startsWith(" ");
-        write(collapsed.trim());
+        write(collapsed.trim(), node);
         space = space || collapsed.endsWith(" ");
       },
       newLine: function () { breaks += 1; lineBreaks += 1; },
@@ -463,8 +598,71 @@ function createContentExtraction(context, targeting) {
         tabs = (isEmpty ? cell.tabs : 0) + (hasNext ? 1 : 0);
       },
       addSpace: function () { space = true; },
+      addEdge: function (edge) { edges.push(edge); },
       getText: function () { return text; },
     };
+  }
+
+  // Whether the page shows a gap between two pieces of text that no white space parts. Edges are those of the elements
+  // that end or start between them.
+  function hasGap(previous, next, edges) {
+    // The colon of a clock stands apart from both numbers or from none.
+    const isClock = next.value === ":" && /\d$/.test(previous.value);
+    if (ENDS_WITHOUT_GAP.test(previous.value) || (STARTS_WITHOUT_GAP.test(next.value) && !isClock)) {
+      return false;
+    }
+    if (edges.some(function (edge) { return edge.isBox; })) {
+      return !previous.node || !next.node || areApart(getEdgeRect(previous.node, true), getEdgeRect(next.node, false));
+    }
+    const sum = function (property) {
+      return edges.reduce(function (total, edge) {
+        return total + (parseFloat(edge.style[property + (edge.isEnd ? "InlineEnd" : "InlineStart")]) || 0);
+      }, 0);
+    };
+    const margin = sum("margin");
+    // The padding of a link, often for an icon, does not part it from the rest of a Chinese or Japanese sentence.
+    const space = margin + (ENDS_UNSPACED.test(previous.value) && STARTS_UNSPACED.test(next.value) ? 0 : sum("padding"));
+    if (space <= 0) {
+      return false;
+    }
+    const fontSize = parseFloat(edges[0].style.fontSize) || 16;
+    // Wikipedia groups the digits of one number with a narrow margin.
+    const isNumber = /\d$/.test(previous.value) && /^\d/.test(next.value);
+    // The padding of a highlight or a code pill can touch the rest of its word.
+    return ((margin >= fontSize * 0.2 && !isNumber) || space >= fontSize * 0.5)
+      // A drop cap is part of the word that goes on in lower case.
+      && !(/^\p{Ll}/u.test(next.value) && edges.some(function (edge) { return edge.isEnd && isSingleLetter(edge.element); }));
+  }
+
+  // The box of the last or the first visible character of a text node.
+  function getEdgeRect(node, isLast) {
+    const value = node.textContent;
+    const offset = isLast ? value.trimEnd().length - 1 : value.search(/\S/);
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.setEnd(node, offset + 1);
+    return range.getBoundingClientRect();
+  }
+
+  function areApart(left, right) {
+    const height = Math.min(left.height, right.height);
+    return !height || Math.min(left.bottom, right.bottom) <= Math.max(left.top, right.top)
+      || Math.max(right.left - left.right, left.left - right.right) >= height * 0.15;
+  }
+
+  // A PDF viewer places each piece of a line on its own.
+  function isOnLineOf(element, style, sibling) {
+    const siblingStyle = style.position === "absolute" && getStyle(sibling);
+    if (!siblingStyle || siblingStyle.position !== "absolute") {
+      return false;
+    }
+    const first = element.getBoundingClientRect();
+    const second = sibling.getBoundingClientRect();
+    const height = Math.min(first.height, second.height);
+    // Columns of several lines each are not one line.
+    return height > 0 && first.height < parseFloat(style.fontSize) * 2 && second.height < parseFloat(siblingStyle.fontSize) * 2
+      && Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top) > height * 0.3
+      && Math.min(first.right, second.right) - Math.max(first.left, second.left) < Math.min(first.width, second.width) / 2;
   }
 
   function getTextBoundary(element, style) {
@@ -473,7 +671,10 @@ function createContentExtraction(context, targeting) {
       // An SVG description (lower-case name) is a label of its own.
       return "space";
     }
-    if (!display || /^(inline|contents|ruby|ruby-base|math)$/.test(display)) {
+    if (display === "inline") {
+      return "edge";
+    }
+    if (!display || /^(contents|ruby|ruby-base|math)$/.test(display)) {
       return "";
     }
     const isFloating = /^(left|right)$/.test(style.float);
@@ -481,21 +682,35 @@ function createContentExtraction(context, targeting) {
       return "block";
     }
     // A drop cap, or a heading animated letter by letter, is still one word.
-    const isWordPart = isSingleLetter(element) && (isFloating || (/^inline-/.test(display)
-      && (isSingleLetter(element.previousElementSibling) || isSingleLetter(element.nextElementSibling))));
-    return isWordPart ? "" : "space";
+    const isWordPart = (isFloating || /^inline-/.test(display)) && isSingleLetter(element) && (isFloating
+      || isSingleLetter(element.previousElementSibling) || isSingleLetter(element.nextElementSibling));
+    return isWordPart ? "" : /^inline-/.test(display) ? "box" : "space";
   }
 
   function isSingleLetter(element) {
     return !!element && /^\s*\p{L}\s*$/u.test(element.textContent);
   }
 
-  function writeBoundary(element, style, writer, options) {
+  function writeBoundary(element, style, writer, options, isEnd) {
     const boundary = getTextBoundary(element, style);
     if (boundary === "block") {
-      writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
+      const sibling = isEnd ? element.nextElementSibling : element.previousElementSibling;
+      // The end of an element and the start of the next one ask about the same two boxes.
+      const isKnown = !isEnd && !!sibling && writer.lastEnd === sibling;
+      const isOnLine = isKnown ? writer.isNextOnLine : isOnLineOf(element, style, sibling);
+      writer.lastEnd = isEnd ? element : null;
+      writer.isNextOnLine = isOnLine;
+      if (isOnLine) {
+        writer.addEdge({ isBox: true });
+      } else {
+        writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
+      }
     } else if (boundary && !isPreformatted(style) && !isLeftOut(style, options)) {
-      writer.addSpace();
+      if (boundary === "space") {
+        writer.addSpace();
+      } else {
+        writer.addEdge({ element: element, style: style, isEnd: isEnd, isBox: boundary === "box" });
+      }
     }
   }
 
@@ -510,7 +725,7 @@ function createContentExtraction(context, targeting) {
 
   function writeTextNode(node, parentStyle, writer, options) {
     let value = String(node.textContent || "");
-    if (isLeftOut(parentStyle, options)) {
+    if (isLeftOut(parentStyle, options) || (!options.asSelected && isIconName(node, parentStyle))) {
       return;
     }
     if (options.slices) {
@@ -524,7 +739,7 @@ function createContentExtraction(context, targeting) {
       return;
     }
     if (!isPreformatted(parentStyle)) {
-      writer.writeCollapsed(value);
+      writer.writeCollapsed(value, node);
       return;
     }
     if (!value.trim() && isBetweenBlocks(node)) {
@@ -536,9 +751,9 @@ function createContentExtraction(context, targeting) {
         writer.newLine();
       }
       if (parentStyle.whiteSpace === "pre-line") {
-        writer.writeCollapsed(line);
+        writer.writeCollapsed(line, node);
       } else {
-        writer.write(line);
+        writer.write(line, node);
       }
     });
   }
@@ -562,8 +777,8 @@ function createContentExtraction(context, targeting) {
     const style = getStyle(node);
     const tagName = node.nodeName.toUpperCase();
     const cell = options.asSelected && /^T[DH]$/.test(tagName) && style.display !== "none" ? writer.startCell() : null;
-    const isShown = options.asSelected ? style.display !== "none" : targeting.isElementShown(node, style);
-    if (!isShown || isFormulaTwin(node) || (options.skip && options.skip(node))) {
+    const isShown = options.asSelected ? style.display !== "none" : targeting.isElementShown(node, style, options.withSpoken);
+    if (!isShown || isFormulaTwin(node) || (options.seenOnly && /^(title|desc)$/.test(node.nodeName)) || (options.skip && options.skip(node))) {
       return;
     }
 
@@ -578,7 +793,7 @@ function createContentExtraction(context, targeting) {
         }
         writer.write(tex);
         if (isBlock) {
-          writeBoundary(node, style, writer, options);
+          writeBoundary(node, style, writer, options, true);
         }
       }
       return;
@@ -591,16 +806,21 @@ function createContentExtraction(context, targeting) {
     }
 
     if (tagName === "BR") {
-      if (!isLeftOut(style, options)) {
+      if (style.position === "absolute") {
+        // A PDF viewer ends each line of placed pieces with one, which adds no line of its own.
+        writer.startBlock(1);
+      } else if (!isLeftOut(style, options)) {
         writer.newLine();
       }
       return;
     }
     if (tagName === "IMG" || (tagName === "INPUT" && String(node.type || "").toLowerCase() === "image")) {
       const alternative = options.slices ? "" : String(node.getAttribute("alt") || "").trim();
-      if (alternative) {
-        // An emoji drawn as an image belongs to the word next to it; any other image is a word of its own.
-        writer.writeCollapsed(/^[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(alternative) ? alternative : " " + alternative + " ");
+      // An emoji drawn as an image belongs to the word next to it; any other image is a word of its own.
+      if (/^[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(alternative)) {
+        writer.writeCollapsed(alternative);
+      } else if (alternative && !options.seenOnly) {
+        writer.writeCollapsed(" " + alternative + " ");
       }
       return;
     }
@@ -618,7 +838,9 @@ function createContentExtraction(context, targeting) {
     const start = writer.mark();
     // Like other fields, a text area adds nothing to the text around it: it can hold a secret, or an old value.
     (tagName === "TEXTAREA" ? [] : getComposedChildren(node)).forEach(function (child) {
-      writeComposedText(child, style, writer, options);
+      if (options.asSelected || !targeting.isRepeat(child)) {
+        writeComposedText(child, style, writer, options);
+      }
     });
     if (options.keepEmptyLines && writer.isEmptySince(start) && getTextBoundary(node, style) === "block") {
       writer.newLine();
@@ -626,7 +848,7 @@ function createContentExtraction(context, targeting) {
     if (row) {
       writer.endRow(row);
     }
-    writeBoundary(node, style, writer, options);
+    writeBoundary(node, style, writer, options, true);
     if (aside && writer.getText().length === aside.length) {
       writer.endCell(aside, false);
     }
@@ -1011,7 +1233,12 @@ function createContentExtraction(context, targeting) {
         return assignedNodes;
       }
     }
-    return Array.from((node.shadowRoot || node).childNodes || []);
+    return getShownChildNodes(node.shadowRoot || node);
+  }
+
+  // The text directly inside a closed <details>; targeting.isElementShown covers its elements.
+  function getShownChildNodes(node) {
+    return Array.from((targeting.isClosed(node) ? node.children : node.childNodes) || []);
   }
 
   function extractTableAsTsv(table) {
@@ -1037,13 +1264,26 @@ function createContentExtraction(context, targeting) {
             grid[rowIndex + down][column + across] = "";
           }
         }
-        grid[rowIndex][column] = collectVisibleText(cell);
+        grid[rowIndex][column] = targeting.isElementShown(cell, getStyle(cell)) ? getCellText(cell) : "";
         column += cell.colSpan;
       });
     });
     return grid.map(function (cells) {
       return Array.from(cells, function (cell) { return cell || ""; }).join("\t").replace(/\t+$/, "");
     }).filter(Boolean).join("\n");
+  }
+
+  // On one line, with the indentation of code but not that of a page template, whose text starts on a line of its own.
+  function getCellText(cell) {
+    const lines = collectVisibleLines(cell, { isShown: true }).replace(/\t/g, "    ");
+    // The sign of a changed line stands in front of the line, whose indentation counts.
+    const isSigned = /^[+-]\n/.test(lines) && !!getCodeLine(cell.querySelector("code"));
+    const text = (isSigned ? lines.replace("\n", "") : lines).replace(/\s*\n\s*/g, " ").trimEnd();
+    if (!text) {
+      return collectVisibleText(cell, { isShown: true });
+    }
+    const firstNode = /^ {2}/.test(text) && targeting.getVisibleTextNodes(cell).find(function (node) { return node.textContent.trim(); });
+    return firstNode && !/^\s*\n/.test(firstNode.textContent) ? text : text.trimStart();
   }
 
   function extractCodeText(container, lineRows) {
@@ -1084,8 +1324,7 @@ function createContentExtraction(context, targeting) {
         return element !== container && (element.matches(CODE_EXTRAS_SELECTOR) || isExtra(element));
       },
     });
-    // Keep the indentation of the first line.
-    return cleanText(lines).replace(/^(\r?\n)+|\s+$/g, "");
+    return trimBlankLines(cleanText(lines));
   }
 
   function isCodeExtra(element) {
@@ -1099,23 +1338,30 @@ function createContentExtraction(context, targeting) {
 
   function extractListAsText(container) {
     const isOrdered = container.nodeName.toUpperCase() === "OL";
-    const items = Array.from(container.children).filter(function (child) {
-      return child.nodeName.toUpperCase() === "LI" && targeting.isNodeVisible(child);
-    });
+    const items = targeting.isNodeVisible(container) ? Array.from(container.children).filter(function (child) {
+      return child.nodeName.toUpperCase() === "LI" && targeting.isElementShown(child, getStyle(child));
+    }) : [];
     const step = container.reversed ? -1 : 1;
-    let number = container.reversed && !container.hasAttribute("start") ? items.length : container.start;
+    let number = !isOrdered ? 1 : container.reversed && !container.hasAttribute("start") ? items.length : container.start;
+    // Separators, unlike markers, start at the second item.
+    const drawnStyle = items.length ? window.getComputedStyle(items[0], "::before") : null;
+    const drawn = drawnStyle && drawnStyle.display !== "none" ? drawnStyle.content : "";
+    const drawnMarker = /counters?\(/.test(drawn) ? "number" : DRAWN_BULLET.test(drawn) ? "bullet" : "";
 
     return items.map(function (li) {
       if (isOrdered && li.hasAttribute("value")) {
         number = li.value;
       }
-      const prefix = isOrdered ? number + ". " : "- ";
+      const style = getStyle(li);
+      const hasMarker = /list-item/.test(style.display) && (style.listStyleType !== "none" || style.listStyleImage !== "none");
+      const marker = !hasMarker ? drawnMarker : isOrdered ? "number" : "bullet";
+      const prefix = !marker ? "" : marker === "number" ? number + ". " : "- ";
       number += step;
       const nestedLists = Array.from(li.querySelectorAll("ul, ol"));
       const nestedLines = nestedLists.filter(function (nested) {
         return nested.parentElement.closest("ul, ol") === container && targeting.isNodeVisible(nested);
       }).map(extractListAsText).filter(Boolean).join("\n");
-      const mainText = collectVisibleText(li, { skip: function (element) { return nestedLists.includes(element); } });
+      const mainText = collectVisibleText(li, { isShown: true, skip: function (element) { return nestedLists.includes(element); } });
       if (!mainText && !nestedLines) {
         return "";
       }
@@ -1128,8 +1374,20 @@ function createContentExtraction(context, targeting) {
     return String(text || "").replace(/[\u00AD\u200B\uFEFF]/g, "").replace(/\u00A0/g, " ");
   }
 
-  function finishLines(text) {
-    return cleanText(text).replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  // Marks and isolates that turn the text around them mean nothing at the ends of a copy; an isolate inside keeps its pair.
+  function trimDirectionMarks(text) {
+    const inner = text.replace(/^[\u200E\u200F\u2066-\u2069]+|[\u200E\u200F\u2066-\u2069]+$/g, "");
+    return /[\u2066-\u2069]/.test(inner) ? text.replace(/^[\u200E\u200F]+|[\u200E\u200F]+$/g, "") : inner;
+  }
+
+  function finishLines(text, isIndented) {
+    const lines = cleanText(text).replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n");
+    return isIndented ? trimBlankLines(lines) : lines.trim();
+  }
+
+  // Keeps the indentation of the first line.
+  function trimBlankLines(text) {
+    return text.replace(/^\s*\n|\s+$/g, "");
   }
 
   function sanitizeText(text) {
@@ -1140,10 +1398,7 @@ function createContentExtraction(context, targeting) {
   }
 
   function sanitizeTableText(text) {
-    return cleanText(text)
-      .replace(/[ ]+\t/g, "\t")
-      .replace(/\t[ ]+/g, "\t")
-      .replace(/^\n+|\s+$/g, "");
+    return cleanText(text).replace(/^\n+|\s+$/g, "");
   }
 
   function getPlainText(node) {
@@ -1189,7 +1444,8 @@ function createContentExtraction(context, targeting) {
       }
       if (extractionContext && extractionContext.kind === "code") {
         const code = "<code>" + escapeHtmlText(getText(target)) + "</code>";
-        return getClosestMatchingElement(extractionContext.container, "pre, " + EDITOR_LINE_SELECTOR) ? "<pre>" + code + "</pre>" : code;
+        const isBlock = getClosestMatchingElement(extractionContext.container, "pre, " + EDITOR_LINE_SELECTOR) || getCodeLine(extractionContext.container);
+        return isBlock ? "<pre>" + code + "</pre>" : code;
       }
       if (extractionContext && extractionContext.kind === "link") {
         return getLinkCopyPayload(extractionContext.anchor).html;
@@ -1222,7 +1478,10 @@ function createContentExtraction(context, targeting) {
       }
       if (element && element.outerHTML) {
         // An inert document neither loads the copied images nor runs custom element code.
-        return sanitizeHtml(cloneVisible(element, document.implementation.createHTMLDocument("")).outerHTML);
+        const html = sanitizeHtml(cloneVisible(element, document.implementation.createHTMLDocument("")).outerHTML);
+        // The name of a field that only screen readers get is not in the clone.
+        const isBlank = extractionContext && extractionContext.kind === "text" && !html.replace(/<[^>]*>/g, "").trim();
+        return isBlank ? textToHtml(getText(target)) : html;
       }
     } catch (error) {
       // Fall back to plain text when DOM serialization is unavailable.
@@ -1242,12 +1501,14 @@ function createContentExtraction(context, targeting) {
       // The sanitizer drops MathML and images.
       return writeFormula(/^(math|IMG)$/.test(element.nodeName) ? inertDocument.createElement("span") : clone, tex);
     }
-    Array.from(element.childNodes).forEach(function (child) {
+    getShownChildNodes(element).forEach(function (child) {
       if (child.nodeType !== Node.ELEMENT_NODE) {
-        clone.appendChild(inertDocument.importNode(child, false));
-      } else if (isFormulaTwin(child)) {
+        if (!isIconName(child)) {
+          clone.appendChild(inertDocument.importNode(child, false));
+        }
+      } else if (isFormulaTwin(child) || targeting.isRepeat(child)) {
         return;
-      } else if (targeting.isElementShown(child, getStyle(child))) {
+      } else if (targeting.isElementShown(child, getStyle(child)) || isOnlySpoken(child)) {
         clone.appendChild(cloneVisible(child, inertDocument));
       } else if (/^T[DH]$/.test(child.nodeName) && getStyle(child).display !== "none") {
         // An invisible cell still takes up its column.
@@ -1255,6 +1516,12 @@ function createContentExtraction(context, targeting) {
       }
     });
     return clone;
+  }
+
+  // collectVisibleText reads such text too.
+  function isOnlySpoken(element) {
+    const holder = targeting.isElementShown(element, getStyle(element), true) && element.closest("td, th, li");
+    return !!holder && !collectVisibleLines(holder).trim();
   }
 
   function writeFormula(holder, source) {
@@ -1386,12 +1653,14 @@ function createContentExtraction(context, targeting) {
     collectVisibleText,
     collectVisibleLines,
     hasVisibleText,
+    isIconName,
     getComposedChildren,
     extractTableAsTsv,
     extractCodeText,
     extractListAsText,
     sanitizeText,
     sanitizeTableText,
+    trimBlankLines,
     getPlainText,
     getHtmlContent,
     serializeNodeChildrenToHtml,

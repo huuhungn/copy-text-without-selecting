@@ -4,8 +4,18 @@ const { createContentExtraction } = require("../src/content/extraction.js");
 
 const NODE = { ELEMENT_NODE: 1, TEXT_NODE: 3 };
 
-function text(value) {
-  return { nodeType: NODE.TEXT_NODE, nodeName: "#text", textContent: value };
+// The box is where the page draws every character of the text.
+function text(value, box) {
+  return { nodeType: NODE.TEXT_NODE, nodeName: "#text", textContent: value, box: box };
+}
+
+function createRange() {
+  let node = null;
+  return {
+    setStart: function (start) { node = start; },
+    setEnd: function () {},
+    getBoundingClientRect: function () { return node.box || { width: 0, height: 0 }; },
+  };
 }
 
 function element(nodeName, style, children) {
@@ -19,6 +29,7 @@ function element(nodeName, style, children) {
     querySelector: function () { return null; },
     querySelectorAll: function () { return []; },
     cloneNode: function () { return node; },
+    getBoundingClientRect: function () { return { width: 0, height: 0 }; },
     get textContent() { return childNodes.map(function (child) { return child.textContent; }).join(""); },
   };
   let previous = null;
@@ -40,13 +51,17 @@ function isElement(node) {
 }
 
 function withExtraction(callback) {
-  const previous = { window: globalThis.window, Node: globalThis.Node };
+  const previous = { window: globalThis.window, document: globalThis.document, Node: globalThis.Node };
   globalThis.Node = NODE;
+  globalThis.document = Object.assign({ createRange: createRange }, previous.document);
   globalThis.window = { getComputedStyle: function (node) { return node.style; } };
   try {
     return callback(createContentExtraction({}, {
       isNodeVisible: function () { return true; },
       isElementShown: function (node) { return node.style.display !== "none"; },
+      isRepeat: function () { return false; },
+      isClosed: function () { return false; },
+      getTextRun: function (node) { return [node]; },
       getElementNode: function (node) { return isElement(node) ? node : node.parentElement; },
       getVisibleTextNodes: function (node) { return node.textContent.trim() ? [node] : []; },
     }));
@@ -296,6 +311,46 @@ test("positioned rows stay on their own lines and floated letters stay in their 
   assert.equal(visibleLines(element("DIV", {}, [row("Row 1"), row("Row 2")])), "Row 1\nRow 2");
   assert.equal(visibleLines(element("DIV", {}, [element("SPAN", { float: "left" }, [text("O")]), text("nce")])), "Once");
   assert.equal(visibleLines(element("DIV", {}, [text("Grade"), element("SPAN", { display: "inline-block" }, [text("A")])])), "Grade A");
+});
+
+test("elements without white space between them are parted only where the page shows a gap", function () {
+  const box = function (left, right, top) { return { left: left, right: right, top: top || 0, bottom: (top || 0) + 18, width: right - left, height: 18 }; };
+  const piece = function (style, value, place) { return element("SPAN", Object.assign({ display: "inline" }, style), [text(value, place)]); };
+  const block = { display: "inline-block" };
+  const padded = { paddingInlineStart: "5px", paddingInlineEnd: "5px" };
+  [
+    ["memory [13], [2]", [text("memory [", box(0, 60)), piece(block, "13", box(60, 76)), text("], [", box(76, 90)), piece(block, "2", box(90, 98)), text("]", box(98, 103))]],
+    ["foobar", [piece(block, "foo", box(0, 20)), piece(block, "bar", box(20, 40))]],
+    ["New Sale", [piece(block, "New", box(6, 40)), piece(block, "Sale", box(52, 90))]],
+    // Right to left, and on the next line.
+    ["New Sale", [piece(block, "New", box(52, 90)), piece(block, "Sale", box(6, 40))]],
+    ["Label Value", [piece(block, "Label", box(0, 40)), piece(block, "Value", box(0, 40, 22))]],
+    ["Hanoi Many", [piece({ marginInlineEnd: "12px" }, "Hanoi"), text("Many")]],
+    ["By Ana", [text("By"), piece({ marginInlineStart: "4px" }, "Ana")]],
+    ["Home About", [piece({ paddingInlineEnd: "8px" }, "Home"), piece({ paddingInlineStart: "8px" }, "About")]],
+    // A code pill, a highlight, a group of digits and a drop cap belong to the text they touch.
+    ["(foo), bars", [text("("), piece(padded, "foo"), text("), "), piece(padded, "bar"), text("s")]],
+    ["syllable", [text("syl"), piece({ marginInlineStart: "1px", paddingInlineStart: "2px", paddingInlineEnd: "2px" }, "la"), text("ble")]],
+    ["299792", [text("299"), piece({ marginInlineStart: "4px" }, "792")]],
+    ["Once", [piece({ fontSize: "40px", marginInlineEnd: "9px" }, "O"), text("nce")]],
+  ].forEach(function ([expected, children]) {
+    assert.equal(visibleLines(element("P", {}, children)), expected);
+  });
+});
+
+test("placed pieces of one line stay on that line, unlike rows and columns", function () {
+  const place = function (value, left, top, width, height, fontSize) {
+    const box = { left: left, top: top, right: left + width, bottom: top + height, width: width, height: height };
+    return Object.assign(element("SPAN", { position: "absolute", whiteSpace: "pre", fontSize: (fontSize || height) + "px" }, [text(value, box)]), {
+      getBoundingClientRect: function () { return box; },
+    });
+  };
+  const lineEnd = element("BR", { position: "absolute" });
+  assert.equal(visibleLines(element("DIV", {}, [
+    place("Andreas Gal", 0, 20, 84, 16), place("\u2217+", 84, 14, 12, 11), place(", Brendan Eich", 97, 20, 100, 16), place("Mike Shaver", 220, 20, 90, 16),
+    lineEnd, place("Mozilla", 0, 38, 60, 16),
+  ])), "Andreas Gal\u2217+, Brendan Eich Mike Shaver\nMozilla");
+  assert.equal(visibleLines(element("DIV", {}, [place("One\ntwo", 0, 0, 90, 40, 16), place("Three\nfour", 200, 0, 90, 40, 16)])), "One\ntwo\nThree\nfour");
 });
 
 test("preformatted lines keep blank lines without doubling the source line breaks", function () {

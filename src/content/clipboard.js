@@ -225,7 +225,9 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
   }
 
   async function writeClipboard(text, htmlContent) {
-    if (htmlContent && navigator.clipboard && typeof navigator.clipboard.write === "function" && typeof ClipboardItem !== "undefined") {
+    // Chrome logs an error for every call that the policy of the page blocks.
+    const isBlocked = !!document.featurePolicy && !document.featurePolicy.allowsFeature("clipboard-write");
+    if (!isBlocked && htmlContent && navigator.clipboard && typeof navigator.clipboard.write === "function" && typeof ClipboardItem !== "undefined") {
       try {
         const textBlob = new Blob([text], { type: "text/plain" });
         const htmlBlob = new Blob([htmlContent], { type: "text/html" });
@@ -241,7 +243,7 @@ function createContentClipboard(context, targeting, extraction, overlay, persist
       }
     }
 
-    if (navigator.clipboard && typeof navigator.clipboard.writeText == "function") {
+    if (!isBlocked && navigator.clipboard && typeof navigator.clipboard.writeText == "function") {
       try {
         await navigator.clipboard.writeText(text);
         return;

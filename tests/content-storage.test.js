@@ -4,6 +4,9 @@ const core = require("../src/shared/core.js");
 const { createContentClipboard } = require("../src/content/clipboard.js");
 const { createContentPersistence } = require("../src/content/persistence.js");
 
+// The clipboard asks the policy of the page first; Node has no page.
+globalThis.document = {};
+
 function replaceGlobal(name, value) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
   Object.defineProperty(globalThis, name, { configurable: true, value });

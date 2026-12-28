@@ -1375,7 +1375,7 @@ test("copies on a page that stops every click at window capture", async function
 });
 
 test("without the Clipboard API a copy keeps rich text and focus, also inside a modal dialog", async function () {
-  const { page } = await openPage("fixtures/frames-and-dialogs.html?no-clipboard-api");
+  const { page, consoleMessages } = await openPage("fixtures/frames-and-dialogs.html?no-clipboard-api");
   const reader = (await openPage("fixtures/basic-copy.html")).page;
   await page.bringToFront();
   await page.locator("#disabled-field").scrollIntoViewIfNeeded();
@@ -1393,6 +1393,7 @@ test("without the Clipboard API a copy keeps rich text and focus, also inside a 
   await expect.poll(async function () { return readLatestHistoryText(); }).toBe("Dialog words");
   await reader.bringToFront();
   expect(await readClipboard(reader)).toBe("Dialog words");
+  expect(consoleMessages.filter(function (message) { return /clipboard/i.test(message); })).toEqual([]);
   await reader.close();
   await page.close();
 });
@@ -2990,6 +2991,136 @@ test("copies tables with aligned columns and code blocks without their extras", 
   await page.close();
 });
 
+// Holds the copy key over the text, turns the wheel up that many steps, and clicks.
+async function altClickText(page, text, steps, options) {
+  const point = await getLocatorTextRangePoint(page.locator("body"), text);
+  await page.mouse.move(1, 1);
+  await page.keyboard.down("Alt");
+  await page.mouse.move(point.x, point.y);
+  for (let step = 0; step < (steps || 0); step += 1) {
+    await page.mouse.wheel(0, -100);
+  }
+  await page.mouse.click(point.x, point.y, options);
+  await page.keyboard.up("Alt");
+}
+
+async function expectCopies(page, cases) {
+  for (const [html, text, steps, expected] of cases) {
+    await page.evaluate(function (value) { document.body.innerHTML = value; }, html);
+    await clearClipboard(page);
+    await altClickText(page, text, steps);
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: html + " " + steps }).toBe(expected);
+  }
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
+}
+
+test("a table that only lays out the page is read as the text in it, and a table of data as a table", async function () {
+  const comment = '<div>BrandonM on April 5</div><br><div><div class="text">I have a few qualms:<p>First point.<p>Second point.</div></div>';
+  const inner = "<table><tr><td></td><td>^</td><td>" + comment + "</td></tr></table>";
+  const page = await openHtml("");
+  try {
+    await expectCopies(page, [
+      ["<table><tr><td><table><tr><td>" + inner + "</td></tr><tr><td>" + inner + "</td></tr></table></td></tr></table>", "First", 0, "First point."],
+      [inner, "First", 1, "First point."],
+      [inner, "First", 3, "I have a few qualms:\n\nFirst point.\n\nSecond point."],
+      ['<table role="presentation"><tr><td>Hello there. Bye now.</td><td>Side</td></tr></table>', "Hello", 0, "Hello there. Bye now."],
+      ['<table role="presentation"><tr><td>Hello there. Bye now.</td><td>Side</td></tr></table>', "Hello", 3, "Hello there. Bye now. Side"],
+      ["<table><tr><td>October<br><br>Collect lists.<br><br>The end.</td></tr></table>", "Collect", 0, "Collect lists."],
+      ["<table><tr><td>" + inner + '</td></tr><tr><td><table id="data"><tr><th>Name</th></tr><tr><td>Ana</td></tr></table></td></tr></table>', "Ana", 0, "Name\nAna"],
+      // Data without a header: rows of plain cells, one row, one column, and a grid of lines with a table in it.
+      ["<table><tr><td>Ana</td><td>31</td></tr><tr><td><p>Bo</p><p>B.</p></td><td>42</td></tr></table>", "Ana", 0, "Ana\t31\nBo B.\t42"],
+      ["<table><tr><td><p>Ana</p></td><td><p>31</p></td></tr></table>", "Ana", 0, "Ana\t31"],
+      ["<table><tr><td>Ana</td></tr><tr><td>Bo</td></tr></table>", "Ana", 0, "Ana\nBo"],
+      ["<table border><tr><td>Ana</td><td><table><tr><td>in</td></tr></table></td></tr><tr><td>Bo</td><td>x</td></tr></table>", "Ana", 0, "Ana\tin\nBo\tx"],
+      // An infobox, and a grid that hides the native roles.
+      ["<table><tr><th colspan=2>Hanoi</th></tr><tr><td colspan=2><table><tr><td>Map</td></tr></table></td></tr><tr><th>Area</th><td>3,359 km</td></tr></table>", "3,359", 0, "Hanoi\nMap\nArea\t3,359 km"],
+      ['<div role="grid"><table role="none"><tr role="row"><td role="gridcell">Ana</td><td role="gridcell">31</td></tr></table></div>', "Ana", 0, "Ana\t31"],
+    ]);
+
+    await page.evaluate(function (value) { document.body.innerHTML = value; }, inner);
+    await altClickText(page, "First", 0, { clickCount: 2 });
+    await expect.poll(function () { return readClipboard(page); }).toMatch(/#:~:text=First%20point\.$/);
+    await clearHistory();
+  } finally {
+    await page.close();
+  }
+});
+
+test("a line of a diff laid out as a table is copied alone, and its table keeps the indentation", async function () {
+  const line = function (number, code) {
+    return "<tr><td><code>" + number + '</code></td><td><code style="white-space: pre"><span>+</span><div>' + code + "</div></code></td></tr>";
+  };
+  const diff = "<table><thead><tr><th>Line</th><th>Change</th></tr></thead>" + line(10, "      fail-<b>fast</b>: false") + line(11, "\tmatrix:  1") + "</table>";
+  const page = await openHtml("");
+  try {
+    await expectCopies(page, [
+      [diff, "fast", 0, "      fail-fast: false"],
+      ['<table><tr><td>1</td><td style="white-space: pre">if a:</td></tr><tr><td>2</td><td style="white-space: pre">    b(1,  2)</td></tr></table>', "if a", 0, "1\tif a:\n2\t    b(1,  2)"],
+      ['<table style="white-space: pre-wrap"><tr><td>\n    42\n  </td><td> 43 </td></tr><tr><td>a</td><td>b</td></tr></table>', "42", 0, "42\t43\na\tb"],
+      // GitHub gives every piece of code in a README preformatted white space.
+      ['<table style="white-space: pre-wrap"><tr><th>Flag</th><th>Use</th></tr><tr><td><code>--flag</code></td><td>does x</td></tr></table>', "--flag", 0, "Flag\tUse\n--flag\tdoes x"],
+    ]);
+    await page.evaluate(function (value) { document.body.innerHTML = value; }, diff);
+    await altClickText(page, "fast");
+    await expect.poll(function () { return readClipboardHtml(page); }).toBe("<pre><code>      fail-fast: false</code></pre>");
+
+    // The wheel narrows the table to a cell, which follows the mouse to the code.
+    const number = await getLocatorTextRangePoint(page.locator("body"), "10");
+    const code = await getLocatorTextRangePoint(page.locator("body"), "matrix");
+    await page.keyboard.down("Alt");
+    await page.mouse.move(number.x, number.y);
+    await page.mouse.wheel(0, 100);
+    await page.mouse.move(code.x, code.y);
+    await page.mouse.click(code.x, code.y);
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }).toBe("+\n\tmatrix:  1");
+    await clearHistory();
+  } finally {
+    await page.close();
+  }
+});
+
+test("text is parted where the page shows a gap", async function () {
+  const page = await openHtml("");
+  try {
+    await expectCopies(page, [
+      ['<p>memory [<a href="#b" style="display: inline-block">13</a>, <a href="#c" style="display: inline-block">2</a>], and more.</p>', "memory", 2, "memory [13, 2], and more."],
+      ['<p>Sizes: <span style="display: inline-block; width: 60px">Small</span><span style="display: inline-block">Large</span><span style="display: inline-block">r</span></p>', "Sizes", 2, "Sizes: Small Larger"],
+      ['<p><span style="margin-right: 12px">Hanoi</span>Many schools, <span style="background: gold; padding: 0 2px">high</span>light</p>', "Many", 2, "Hanoi Many schools, highlight"],
+    ]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("the placed pieces of a line in a PDF viewer stay on that line", async function () {
+  const placed = function (left, top, size, text) {
+    return '<span style="position: absolute; white-space: pre; line-height: 1; left: ' + left + "ch; top: " + top + "px; font: " + size + 'px monospace">' + text + "</span>";
+  };
+  const page = await openHtml("");
+  try {
+    await expectCopies(page, [
+      ['<div style="position: relative; height: 90px">' + placed(0, 20, 16, "Gal") + placed(4.8, 16, 10, "*+") + placed(4.25, 20, 16, ", Eich") + '<br style="position: absolute">' + placed(0, 40, 16, "Mozilla") + "</div>",
+        "Mozilla", 3, "Gal*+, Eich\nMozilla"],
+    ]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a list is copied with the markers the page shows", async function () {
+  const page = await openHtml("");
+  try {
+    await expectCopies(page, [
+      ['<ol style="list-style: none"><li>Guides</li><li>Reference<ol style="list-style: decimal"><li>API</li></ol></li></ol>', "Guides", 0, "Guides\nReference\n  1. API"],
+      ['<ul><li style="list-style-type: none">Home</li><li>About</li></ul>', "Home", 0, "Home\n- About"],
+    ]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("the hover outline reads a big table once, not on every pointer move", async function () {
   const { page } = await openPage("fixtures/tables-and-code.html");
   const cell = page.locator("#big td").first();
@@ -3291,6 +3422,29 @@ test("holding the copy key over a big table does not freeze the page", async fun
     await page.locator("td").first().hover();
     await page.waitForTimeout(500);
     expect(await page.evaluate(function () { return window.longest; })).toBeLessThan(1000);
+  } finally {
+    await page.keyboard.up("Alt");
+    await page.close();
+  }
+});
+
+test("the outline reads the whole of a page laid out as a table once, not on every pointer move", async function () {
+  const page = await openHtml('<table width="100%"><tr><td id="page"></td></tr></table>');
+  try {
+    await page.evaluate(function () {
+      document.querySelector("#page").innerHTML = '<table><tr><td>^</td><td><p>First words.</p><p>Second words.</p></td></tr></table>'.repeat(4000);
+      window.longTasks = [];
+      new PerformanceObserver(function (list) {
+        list.getEntries().forEach(function (entry) { window.longTasks.push(entry.duration); });
+      }).observe({ entryTypes: ["longtask"] });
+    });
+    const box = await page.locator("#page").boundingBox();
+    await page.keyboard.down("Alt");
+    for (let step = 0; step < 12; step += 1) {
+      await page.mouse.move(box.x + box.width - 20 - step, box.y + 60);
+      await page.evaluate(function () { return new Promise(requestAnimationFrame); });
+    }
+    expect((await page.evaluate(function () { return window.longTasks; })).length).toBeLessThan(6);
   } finally {
     await page.keyboard.up("Alt");
     await page.close();
@@ -3883,4 +4037,329 @@ test("options lists and the duration slider have names and items for screen read
   } finally {
     await optionsPage.close();
   }
+});
+
+const SCREEN_READER_CSS = ".sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }";
+
+// Clicks #t in each piece of HTML and compares what is copied.
+async function expectHtmlCopies(cases, css) {
+  const page = await openHtml("", SCREEN_READER_CSS + " body { font: 16px sans-serif; } " + (css || ""));
+  try {
+    for (const [html, expected] of cases) {
+      await page.evaluate(function (value) { document.body.innerHTML = value; }, html);
+      await clearClipboard(page);
+      await altClickAt(page, "#t");
+      await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: html }).toBe(expected);
+    }
+  } finally {
+    await page.close();
+  }
+}
+
+test("text that is only hidden from screen readers is copied, but no sign or second copy of a text", async function () {
+  await expectHtmlCopies([
+    ["<div><p>Pivot Mode</p><p><span id='t' aria-hidden='true'>avg(Rating)</span></p></div>", "avg(Rating)"],
+    ["<div aria-hidden='true'><p>Behind a dialog</p><p id='t'>Second line</p></div>", "Second line"],
+    ["<ul><li><span id='t'>Sum</span> <span aria-hidden='true'>of Sales</span></li></ul>", "- Sum of Sales"],
+    ["<h2><span id='t'>Setup</span> <a aria-hidden='true' href='#setup'>#</a></h2><p>Text</p>", "Setup"],
+    ["<ul><li><span id='t'>Name</span><span aria-hidden='true'>*</span></li><li>Home <span aria-hidden='true'>/</span> Docs</li></ul>", "- Name\n- Home Docs"],
+    // A title split into words keeps its signs.
+    ["<ul><li><b id='t'>New:</b> <span aria-hidden='true'>Terms</span> <span aria-hidden='true'>&amp;</span> <span aria-hidden='true'>Rules</span></li></ul>", "- New: Terms & Rules"],
+    // Roll-over labels and endless rows.
+    ["<ul><li><span id='t'>Contact</span><span aria-hidden='true'>Contact</span><span aria-hidden='true'>Contact</span></li></ul>", "- Contact"],
+    ["<ul><li><span aria-hidden='true'>Contact</span><span id='t'>Contact</span></li></ul>", "- Contact"],
+    ["<div><span>Contact</span> <span id='t' aria-hidden='true'>Contact</span></div>", "Contact"],
+    // The drawing of a price or of an animated title, next to its text.
+    ["<div><span class='sr'>$19.99</span><span aria-hidden='true'>$<b id='t'>19</b><sup>99</sup></span></div>", "$19.99"],
+    ["<ul><li id='t'>Now <span class='sr'>Hello world</span><span aria-hidden='true'><i>Hel</i><u style='display: inline-block'>lo</u> world</span></li></ul>", "- Now Hello world"],
+    ["<ul><li id='t'><span class='sr'>September 5</span><span aria-hidden='true'>Sep 5</span></li></ul>", "- Sep 5"],
+    // MathJax 2 keeps the MathML after the drawing.
+    ["<ul><li id='t'>Let <span><nobr aria-hidden='true'>x1</nobr><span class='sr'><math><msub><mi>x</mi><mn>1</mn></msub></math></span></span></li></ul>", "- Let x_1"],
+    // Out of sight although it has a size.
+    ["<ul><li><b id='t'>Question</b><div style='height: 0; overflow: hidden'><p aria-hidden='true'>Closed answer</p></div></li></ul>", "- Question"],
+    ["<ul><li><b id='t'>Slides</b><div style='width: 100px; overflow: hidden'><div style='display: flex; width: 200px'><p style='width: 100px; margin: 0'>One</p><p aria-hidden='true' style='width: 100px; margin: 0'>Two</p></div></div></li></ul>", "- Slides One"],
+    ["<ul style='overflow: hidden'><li><b id='t'>Total</b> <span aria-hidden='true' style='display: contents'>of all</span></li></ul>", "- Total of all"],
+    ["<ul><li><b id='t'>Menu</b> <span aria-hidden='true' style='opacity: 0'>Faded</span></li></ul>", "- Menu"],
+    ["<pre id='t'><span aria-hidden='true'>1</span>let a;\n<span aria-hidden='true'>2</span>let b;</pre>", "let a;\nlet b;"],
+    ["<button id='t' aria-label='Close'><span aria-hidden='true'>\u00d7</span></button>", "Close"],
+  ]);
+});
+
+test("the content of a closed or skipped part of the page is not copied", async function () {
+  await expectHtmlCopies([
+    ["<ul><li><b id='t'>Valid file</b><details><summary>More</summary>Loose <p>Closed text</p><ul><li>Closed item</li></ul></details></li></ul>", "- Valid file More"],
+    ["<ul><li><b id='t'>Valid file</b><details open><summary>More</summary><p>Open text</p></details></li></ul>", "- Valid file More Open text"],
+    ["<ul><li><b id='t'>Shown</b><div style='content-visibility: hidden'>Skipped <p>text</p></div></li></ul>", "- Shown"],
+    ["<ul><li><b id='t'>Shown</b><div hidden='until-found'>Found text</div></li></ul>", "- Shown"],
+    ["<ul><li><b id='t'>Shown</b><div style='content-visibility: auto'>Later</div></li></ul>", "- Shown Later"],
+    // A style sheet can show the content without opening it.
+    ["<ul><li><b id='t'>Valid file</b><details class='wide'><summary>More</summary>Loose <p>text</p></details></li></ul>", "- Valid file More Loose text"],
+  ], ".wide::details-content { content-visibility: visible; }");
+  const page = await openHtml("<ul><li><b>Shown</b><details><summary>More</summary>Loose <p>Closed text</p></details></li></ul>");
+  try {
+    await altClick(page.locator("b"));
+    await expect.poll(function () { return readClipboard(page); }).toBe("- Shown More");
+    expect(await readClipboardHtml(page)).not.toMatch(/Loose|Closed/);
+  } finally {
+    await page.close();
+  }
+});
+
+test("text for screen readers is left out unless a cell, a link or a button has no other", async function () {
+  const hidden = function (style) { return "<ul><li><b id='t'>Calories</b><span style='position: absolute; " + style + "'>sorted ascending</span></li></ul>"; };
+  await expectHtmlCopies([
+    [hidden("width: 1px; height: 1px; overflow: hidden"), "- Calories"],
+    [hidden("clip: rect(1px, 1px, 1px, 1px)"), "- Calories"],
+    [hidden("clip: rect(0, 200px, auto, 0)"), "- Calories sorted ascending"],
+    [hidden("clip-path: inset(50%)"), "- Calories"],
+    [hidden("left: -9999px"), "- Calories"],
+    [hidden("top: -999em"), "- Calories"],
+    // A small or empty box shows what sticks out of it.
+    [hidden("width: 1px; height: 1px; white-space: nowrap"), "- Calories sorted ascending"],
+    [hidden("width: 0; height: 0"), "- Calories sorted ascending"],
+    ["<ul><li><b id='t'>Total</b><div style='height: 0'><span style='float: left'>of all</span></div></li></ul>", "- Total of all"],
+    ["<ul><li><b id='t'>Total</b> <div style='display: contents'>of all</div></li></ul>", "- Total of all"],
+    ["<table><thead class='sr'><tr><th>Line</th><th>Text</th></tr></thead><tr><th>Name<span class='sr'>sorted</span></th><th><span class='sr'>Actions</span></th></tr><tr><td id='t'>Tea</td><td><svg width='9' height='9'></svg><span class='sr'>In stock</span></td></tr></table>",
+      "Name\tActions\nTea\tIn stock"],
+    ["<a id='t' href='https://example.com/a'><span class='sr'>Jump up to:</span> a</a>", "[a](https://example.com/a)"],
+    ["<a id='t' href='https://example.com/a'><svg width='20' height='20'></svg><span class='sr'>Share</span></a>", "[Share](https://example.com/a)"],
+    ["<button id='t'><svg width='20' height='20' aria-hidden='true'></svg><span class='sr'>Search</span></button>", "Search"],
+  ]);
+  const page = await openHtml("<table><tr><td>Tea<i class='sr'>note</i></td><td><i class='sr'>In stock</i></td></tr></table>", SCREEN_READER_CSS);
+  try {
+    await altClick(page.locator("td").first());
+    await expect.poll(function () { return readClipboard(page); }).toBe("Tea\tIn stock");
+    expect(await readClipboardHtml(page)).toBe("<table><tbody><tr><td>Tea</td><td><i>In stock</i></td></tr></tbody></table>");
+  } finally {
+    await page.close();
+  }
+});
+
+test("a link or button is named by the text it shows, then by its label or the description of its image", async function () {
+  const link = function (attributes, content) { return "<a id='t' href='https://example.com/a' " + attributes + ">" + content + "</a>"; };
+  const image = "<img width='20' height='20' src='/icons/icon-48.png' alt='Watches'>";
+  await expectHtmlCopies([
+    [link("aria-label='.editorconfig, (File)'", ".editorconfig"), "[.editorconfig](https://example.com/a)"],
+    [link("", image + "<span>Watches</span>"), "[Watches](https://example.com/a)"],
+    [link("", image), "[Watches](https://example.com/a)"],
+    [link("aria-label='Shop'", image), "[Shop](https://example.com/a)"],
+    [link("", "<svg width='20' height='20'><title>Shop icon</title></svg>Shop"), "[Shop](https://example.com/a)"],
+    [link("", "Hi <img width='20' height='20' src='/icons/icon-48.png' alt='\u{1F44B}'>"), "[Hi \u{1F44B}](https://example.com/a)"],
+    ["<button id='t' aria-label='Select size 10'>10</button>", "10"],
+    ["<b hidden id='name'>Named elsewhere</b><button id='t' aria-labelledby='name'>Save</button>", "Save"],
+    ["<button id='t' title='Settings'>\ue8b8</button>", "Settings"],
+    ["<button id='t' title='Next page'>\u203a</button>", "Next page"],
+    ["<button id='t'>\u203a</button>", "\u203a"],
+    // Outside a name the description of an image is part of the text, as before.
+    ["<ul><li id='t'>" + image + " and straps</li></ul>", "- Watches and straps"],
+  ]);
+});
+
+test("the name of an icon in an icon font is not copied", async function () {
+  await expectHtmlCopies([
+    ["<ul><li><i class='icons'>folder</i> <span id='t'>Title</span></li></ul>", "- Title"],
+    ["<ul><li><i id='t' class='icons'>folder</i> <span>Title</span></li></ul>", "- Title"],
+    ["<button id='t' aria-label='Search'><i class='icons'>search</i></button>", "Search"],
+    ["<button id='t'><i class='icons'>arrow_back</i> Back</button>", "Back"],
+    ["<ul><li><i style='font-family: system-ui, &quot;Segoe UI Symbol&quot;' id='t'>folder</i></li></ul>", "- folder"],
+    ["<ul><li><i style='font-family: MaterialIcons-Regular'>folder</i> <span id='t'>Title</span></li></ul>", "- Title"],
+    ["<pre id='t' style='font-family: &quot;Symbols Nerd Font&quot;'><span>const</span> <span>foo</span> = 1;</pre>", "const foo = 1;"],
+  ], ".icons { font: 24px 'Material Symbols Outlined'; }");
+  const page = await openHtml("<ul><li><i style='font-family: &quot;Material Icons&quot;'>folder</i><!-- icon --><b>Title</b></li></ul>");
+  try {
+    await altClick(page.locator("b"));
+    await expect.poll(function () { return readClipboard(page); }).toBe("- Title");
+    expect(await readClipboardHtml(page)).toBe("<ul><li><i></i><b>Title</b></li></ul>");
+  } finally {
+    await page.close();
+  }
+});
+
+test("a click on an empty transparent field copies the text it covers", async function () {
+  const select = function (style, value) {
+    return "<div style='position: relative; width: 120px; height: 24px'>Lucy<input id='t' role='combobox' value='" + value + "' style='position: absolute; inset: 0; width: 100%; border: 0; " + style + "'></div>";
+  };
+  await expectHtmlCopies([
+    [select("opacity: 0", ""), "Lucy"],
+    [select("opacity: 0", "typed"), "typed"],
+    [select("", ""), ""],
+    // Ant Design hides neither the field nor its caret, only its box.
+    [select("background: transparent", ""), "Lucy"],
+    [select("background: transparent; border: 1px solid", ""), ""],
+    ["<div>Lucy <input id='t' style='border: 0; background: transparent'></div>", ""],
+    ["<div style='position: relative; height: 90px'>Around<input id='t' style='position: absolute; top: 60px; left: 0; height: 20px; border: 0; background: transparent'></div>", ""],
+    // Two of them on top of each other.
+    [select("opacity: 0", "").replace("Lucy", "Lucy<input style='position: absolute; inset: 0; width: 100%; opacity: 0'>"), "Lucy"],
+  ]);
+});
+
+test("direction marks at the ends of a copied text are left out", async function () {
+  await expectHtmlCopies([
+    ["<a id='t' href='https://example.com/a'><code>\u200e.github/main.yml\u200e</code></a>", "[.github/main.yml](https://example.com/a)"],
+    ["<p id='t'>\u2068Lucy\u2069</p>", "Lucy"],
+    ["<p id='t'>\u200eBy \u2068Lucy\u2069</p>", "By \u2068Lucy\u2069"],
+    ["<p id='t'>C\u200e and D</p>", "C\u200e and D"],
+  ]);
+});
+
+test("a box that starts far outside the window is copied when its content reaches into view", async function () {
+  const slides = function (width) {
+    return "<div style='position: relative; width: 400px; overflow: hidden; height: 60px'><ul style='position: absolute; left: -1200px; margin: 0; padding: 0; display: flex; width: " + width + "'>"
+      + ["One", "Two", "Three", "Four"].map(function (name, index) { return "<li style='flex: 0 0 400px; list-style: none'" + (index === 3 ? " id='t'" : "") + ">" + name + "</li>"; }).join("") + "</ul></div>";
+  };
+  await expectHtmlCopies([
+    [slides("2000px"), "One\nTwo\nThree\nFour"],
+    // The slides stick out of a track as wide as one of them.
+    [slides("400px"), "One\nTwo\nThree\nFour"],
+    ["<div style='position: relative; width: 600px; height: 60px; overflow: hidden'><div style='position: absolute; left: -1500px; width: 1900px; text-align: right'><span id='t'>Build phase</span></div></div>", "Build phase"],
+    // Below the window it still lies in its own box.
+    ["<ul><li><b id='t'>Head</b><div style='padding-top: 3000px'>" + slides("2000px").replace("id='t'", "") + "</div></li></ul>", "- Head\n  One\n  Two\n  Three\n  Four"],
+    ["<ul><li><b id='t'>Now</b><div style='position: absolute; left: -2000px; width: 300px'>Parked</div></li></ul>", "- Now"],
+  ]);
+});
+
+test("aria-hidden text that nobody can see or read is not copied", async function () {
+  const item = function (content) { return "<ul><li><b id='t'>Menu</b> " + content + "</li></ul>"; };
+  const hidden = function (style) { return item("<div aria-hidden='true' style='" + style + "'><p>Secret</p></div>"); };
+  const styles = [
+    "position: absolute; transform: scale(0)",
+    "position: absolute; transform: scaleY(0)",
+    "position: absolute; transform: rotateX(90deg)",
+    "position: fixed; top: 0; right: 0; width: 300px; transform: translateX(100%)",
+    "position: fixed; top: 0; left: -300px; width: 300px",
+    "position: fixed; left: 0; bottom: 0; transform: translateY(100%)",
+    "opacity: 0.01",
+    "clip-path: circle(0)",
+    "clip-path: inset(0 0 100% 0)",
+    "color: transparent",
+    "filter: blur(5px)",
+  ];
+  await expectHtmlCopies(styles.map(function (style) { return [hidden(style), "- Menu"]; }).concat([
+    [item("<div style='opacity: 0'><div aria-hidden='true'>Secret</div></div>"), "- Menu"],
+    [item("<div style='position: fixed; top: 0; right: 0; width: 300px; transform: translateX(100%)'><p aria-hidden='true'>Secret</p></div>"), "- Menu"],
+    [item("<div aria-hidden='true' style='display: grid; grid-template-rows: 0fr'><div style='overflow: hidden'><p>Secret</p></div></div>"), "- Menu"],
+    // A masked key cannot be read without the attribute either.
+    [item("<span style='filter: blur(4px)'>Secret</span>"), "- Menu"],
+    [hidden("opacity: 0.5"), "- Menu Secret"],
+    [hidden("filter: blur(0px)"), "- Menu Secret"],
+    [hidden("clip-path: inset(0 round 100%)"), "- Menu Secret"],
+    [hidden("color: transparent; -webkit-text-stroke: 1px black"), "- Menu Secret"],
+    [item("<span style='background: linear-gradient(red, blue); -webkit-background-clip: text; color: transparent'><span aria-hidden='true'>Gradient</span></span>"), "- Menu Gradient"],
+    [item("<div style='height: 3000px'></div><p aria-hidden='true'>Below the window</p>"), "- Menu Below the window"],
+    // A box that scrolls down is only cut off at its sides.
+    ["<ul style='height: 40px; overflow: hidden auto'><li id='t'>One <i aria-hidden='true'>1</i></li><li>Two <i aria-hidden='true'>2</i></li><li>Three <i aria-hidden='true'>3</i></li><li>Four <i aria-hidden='true'>4</i></li></ul>",
+      "- One 1\n- Two 2\n- Three 3\n- Four 4"],
+    // Scrolled above the start of the page, but only in its own box.
+    ["<ul style='height: 20px; overflow: hidden auto; scroll-snap-type: y mandatory'><li>One <i aria-hidden='true'>1</i></li><li>Two</li><li>Three</li><li>Four</li><li id='t' style='scroll-snap-align: start'>Five</li></ul>", "- One 1\n- Two\n- Three\n- Four\n- Five"],
+  ]));
+});
+
+test("a preformatted cell keeps the indentation of its code and may hold only an image", async function () {
+  await expectHtmlCopies([
+    ["<table><tr><th>City</th><th>Flag</th></tr><tr><td id='t'>Hue</td><td style='white-space: pre'>  <img alt='Red' width='20' height='20'></td></tr></table>", "City\tFlag\nHue\tRed"],
+    // GitHub puts the sign of a changed line beside the line itself.
+    ["<table><tr><td><code id='t'>7</code></td><td><code style='white-space: pre'><span>-</span><div>    old</div></code></td></tr><tr><td><code>7</code></td><td><code style='white-space: pre'><span>+</span><div>    new</div></code></td></tr></table>",
+      "7\t-    old\n7\t+    new"],
+  ]);
+});
+
+test("a list keeps the markers that its style sheet draws", async function () {
+  await expectHtmlCopies([
+    ["<ol class='steps'><li id='t'>Install</li><li>Run</li></ol>", "1. Install\n2. Run"],
+    ["<ul class='checks'><li id='t'>Fast</li><li>Small</li></ul>", "- Fast\n- Small"],
+    ["<ul class='icons'><li id='t'>Fast</li></ul>", "- Fast"],
+    ["<ul class='path'><li id='t'>Home</li><li>Shop</li></ul>", "Home\nShop"],
+    ["<ul class='plain'><li id='t'>Fast</li></ul>", "Fast"],
+  ], "ol, ul { list-style: none; counter-reset: s; } .steps li { counter-increment: s; } .steps li::before { content: counter(s) '. '; } .checks li::before { content: '\\2713  '; }"
+    + " .icons li::before { content: '\\f00c'; } .path li + li::before { content: '/'; } .plain li::before { content: ''; }");
+});
+
+test("a table with a table in one column, or with header cells, holds data whatever its role says", async function () {
+  const row = function (first, total) { return "<tr><td>" + first + "</td><td>" + total + "</td><td><table><tr><td>Edit</td><td>Delete</td></tr></table></td></tr>"; };
+  const story = function (first, text) { return "<tr><td>" + first + "</td><td><table><tr><td>" + text + "</td></tr></table></td></tr>"; };
+  await expectHtmlCopies([
+    ["<table>" + row("<span id='t'>1001</span>", "$5") + row("1002", "$9") + "</table>", "1001\t$5\tEdit Delete\n1002\t$9\tEdit Delete"],
+    ["<table role='presentation'><tr><th>Mo</th><th>Tu</th></tr><tr><td id='t'>1</td><td>2</td></tr></table>", "Mo\tTu\n1\t2"],
+    ["<table>" + story("<img width='9' height='9'>", "<b id='t'>Story one</b>") + story("<img width='9' height='9'>", "Story two") + "</table>", "Story one"],
+    ["<table>" + story("Logo", "<b id='t'>News</b>") + story("<p>Home</p><p>About</p>", "Story") + "</table>", "News"],
+  ]);
+});
+
+test("the style sheet and the definitions inside an SVG are never copied", async function () {
+  const logo = "<svg width='90' height='30'><style>.a { fill: red }</style><defs><text>Unused</text></defs><metadata>Editor</metadata><title>Acme</title><path class='a' d='M0 0h90v30H0z'/></svg>";
+  await expectHtmlCopies([
+    ["<a id='t' href='https://example.com/a' aria-label='Home'>" + logo + "</a>", "[Home](https://example.com/a)"],
+    ["<a id='t' href='https://example.com/a'>" + logo + "</a>", "[Acme](https://example.com/a)"],
+    ["<b hidden id='name'>Named<style>.a { fill: red }</style></b><button id='t' aria-labelledby='name'></button>", "Named"],
+    ["<ul><li id='t'>Tea<style style='display: block'>.a { fill: red }</style></li></ul>", "- Tea"],
+  ]);
+});
+
+test("a number beside a picture and a drawn cross are named by their label or image", async function () {
+  const link = function (attributes, content) { return "<a id='t' href='https://example.com/a' " + attributes + ">" + content + "</a>"; };
+  const image = "<img width='20' height='20' src='/icons/icon-48.png' alt='Launch film'>";
+  const icon = "<svg width='20' height='20'></svg>";
+  await expectHtmlCopies([
+    [link("", image + "<span>10:14</span>"), "[Launch film 10:14](https://example.com/a)"],
+    [link("aria-label='1 comment'", icon + "1"), "[1 comment](https://example.com/a)"],
+    [link("aria-label='Comments'", icon + "12"), "[Comments 12](https://example.com/a)"],
+    [link("aria-label='Rated 4.5 out of 5, 1,024 reviews'", "<span aria-hidden='true'>\u2605\u2605</span> 1,024"), "[Rated 4.5 out of 5, 1,024 reviews](https://example.com/a)"],
+    [link("aria-label='Page 1'", "1"), "[1](https://example.com/a)"],
+    ["<button id='t' aria-label='Go to page 2'>2<span></span></button>", "2"],
+    ["<button id='t' aria-label='Close dialog'>x</button>", "Close dialog"],
+    ["<button id='t' title='Close'> X </button>", "Close"],
+    ["<button id='t'>X</button>", "X"],
+  ]);
+});
+
+test("no space is put beside full-width punctuation or after the padding of a Chinese or Japanese word", async function () {
+  const cell = function (content) { return "<table><tr><th>Text</th></tr><tr><td id='t'>" + content + "</td></tr></table>"; };
+  const padded = function (text) { return "<a style='padding-right: 13px'>" + text + "</a>"; };
+  await expectHtmlCopies([
+    [cell("\u300C" + padded("\u6771\u4EAC") + "\u300D"), "Text\n\u300C\u6771\u4EAC\u300D"],
+    [cell(padded("Tokyo") + "\u3001" + padded("110") + "\u3002\u6B21"), "Text\nTokyo\u3001110\u3002\u6B21"],
+    [cell(padded("\u6771\u4EAC") + "\u306B\u884C\u304F"), "Text\n\u6771\u4EAC\u306B\u884C\u304F"],
+    [cell("\u6982\u8AAC<a style='margin-left: 1em'>\u7DE8\u96C6</a>"), "Text\n\u6982\u8AAC \u7DE8\u96C6"],
+    [cell(padded("\u6771\u4EAC") + "Tokyo"), "Text\n\u6771\u4EAC Tokyo"],
+    [cell(padded("\uC11C\uC6B8") + "\uBD80\uC0B0"), "Text\n\uC11C\uC6B8 \uBD80\uC0B0"],
+    [cell("<b style='display: inline-block; padding: 4px'>02</b><span>:</span><b style='display: inline-block; padding: 4px'>15</b>"), "Text\n02 : 15"],
+  ]);
+});
+
+test("a text that a framework split with comments is copied as one", async function () {
+  await expectHtmlCopies([
+    ["<div><span id='t'>+<!-- -->259</span> <span>-<!-- -->254</span></div>", "+259"],
+    ["<p><span id='t'>Hello <!-- -->Ann<!-- -->, you have</span> <b>3</b> new</p>", "Hello Ann, you have"],
+    ["<p id='t' style='padding-bottom: 20px'>One<br>Two<!-- -->three</p>", "Twothree"],
+  ]);
+});
+
+test("a click beside a field that only screen readers can name copies that name, not the box around it", async function () {
+  const page = await openHtml("<aside><div style='padding: 30px'><label class='sr' for='q'>Filter sidebar</label><i id='t' style='display: block; height: 10px'></i><input id='q'></div><ul><li>Guides</li><li>Reference</li></ul></aside>", SCREEN_READER_CSS);
+  try {
+    await altClickAt(page, "#t");
+    await expect.poll(function () { return readClipboard(page); }).toBe("Filter sidebar");
+    expect(await readClipboardHtml(page)).toBe("Filter sidebar");
+  } finally {
+    await page.close();
+  }
+});
+
+test("text in a trimmed box, a scrolling drawer or a table of records is not lost", async function () {
+  const records = ["Ana", "Ben"].map(function (name, index) {
+    return "<tr><td" + (index ? "" : " id='t'") + ">" + name + "</td><td><div>" + name + "@x</div><div>+84</div></td><td><table><tr><td>Edit</td></tr></table></td></tr>";
+  }).join("");
+  const rows = Array.from({ length: 40 }, function (_, index) {
+    return "<li" + (index ? "" : " id='t'") + ">Tea <span class='sr'>costs " + index + " dollars</span><b aria-hidden='true'>$" + index + "</b></li>";
+  }).join("");
+  await expectHtmlCopies([
+    ["<header style='position: fixed; top: 0; clip-path: inset(0 0 -100% 0)'><p id='t'>Site headline</p></header>", "Site headline"],
+    ["<div style='position: absolute; clip-path: inset(0 -100% -100% -100%)'><p id='t'>Account settings</p></div>", "Account settings"],
+    ["<p id='t'>Shown <span style='position: absolute; clip-path: inset(0 0 100% 0)'>not shown</span></p>", "Shown"],
+    ["<div style='position: absolute; height: 0; overflow-x: clip'><p id='t'>Sticks out</p></div>", "Sticks out"],
+    ["<table>" + records + "</table>", "Ana\tAna@x +84\tEdit\nBen\tBen@x +84\tEdit"],
+    ["<button id='t' aria-label='Thumbs up, 3 people'><span>\u{1F44D}</span><span>3</span></button>", "Thumbs up, 3 people"],
+    ["<ul style='position: fixed; inset: 0 0 0 auto; width: 200px; overflow-y: auto'>" + rows + "</ul>",
+      Array.from({ length: 40 }, function (_, index) { return "- Tea $" + index; }).join("\n")],
+  ]);
 });

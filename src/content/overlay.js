@@ -84,11 +84,12 @@ function createContentOverlay(context, targeting, extraction) {
     }
   }
 
-  // Laying out a big table or list as text takes seconds, so the badge counts its raw text, and only once while the
+  // Laying out a big table, list or container as text takes seconds, so the badge counts its raw text, and only once while the
   // pointer stays on it.
   function getTextLength(target) {
     // A selection has no single node; its text tells whether it changed.
-    const key = target.kind === "selection" ? target.text : ["table", "code", "list"].includes(target.kind) ? target.node : null;
+    const isBig = ["table", "code", "list"].includes(target.kind) || (target.kind === "text" && target.node.nodeType === Node.ELEMENT_NODE);
+    const key = target.kind === "selection" ? target.text : isBig ? target.node : null;
     if (!key || !measuredText || measuredText.key !== key) {
       const text = key && key === target.node
         ? (target.rows || [key]).map(function (node) { return node.textContent; }).join("").replace(/\s+/g, " ")
