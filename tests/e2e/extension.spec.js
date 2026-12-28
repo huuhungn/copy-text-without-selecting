@@ -1109,6 +1109,97 @@ test("the hover outline is raised above modal dialogs, popovers and fullscreen e
   await page.close();
 });
 
+// The text of the live regions that a screen reader can reach: inert ones are left out.
+async function readLiveRegions(page) {
+  const session = await page.context().newCDPSession(page);
+  try {
+    const { nodes } = await session.send("Accessibility.getFullAXTree");
+    const byId = new Map(nodes.map(function (node) { return [node.nodeId, node]; }));
+    const getText = function (node) {
+      return node.role && node.role.value === "StaticText" ? node.name.value : (node.childIds || []).map(function (id) {
+        return byId.has(id) ? getText(byId.get(id)) : "";
+      }).join("");
+    };
+    return nodes.filter(function (node) { return !node.ignored && node.role && node.role.value === "status"; }).map(getText);
+  } finally {
+    await session.detach();
+  }
+}
+
+test("a copy inside a modal dialog is announced and leaves nothing behind in the dialog", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  const dialog = page.locator("#dialog");
+  const readDialog = function () {
+    return dialog.evaluate(function (element) {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height, scrollHeight: element.scrollHeight, text: element.textContent, children: element.children.length };
+    });
+  };
+  try {
+    await dialog.evaluate(function (element) {
+      element.style.cssText = "display: grid; gap: 20px;";
+      element.showModal();
+    });
+    const before = await readDialog();
+    for (let copy = 0; copy < 2; copy += 1) {
+      await altClick(page.locator("#dialog-text"));
+      await expect.poll(function () { return readLiveRegions(page); }).toEqual(["Copied! 2 words"]);
+      expect(await readOverlayBox(page, "cursor-toast")).not.toBeNull();
+      expect(await readDialog()).toEqual(Object.assign({}, before, { children: before.children + 1 }));
+      await expect.poll(readDialog).toEqual(before);
+    }
+
+    await dialog.evaluate(function (element) { element.close(); });
+    await altClick(page.locator("#plain"));
+    await expect.poll(function () { return readLiveRegions(page); }).toEqual(["Copied! 2 words"]);
+    expect(await readDialog()).toMatchObject({ children: before.children });
+  } finally {
+    await page.close();
+  }
+});
+
+test("the first copy without a preview changes a live region that was there before, empty", async function () {
+  const { page } = await openPage("fixtures/basic-copy.html");
+  const session = await page.context().newCDPSession(page);
+  try {
+    const contexts = [];
+    session.on("Runtime.executionContextCreated", function (event) { contexts.push(event.context); });
+    await session.send("Runtime.enable");
+    const { frameTree } = await session.send("Page.getFrameTree");
+    const contextId = contexts.find(function (item) {
+      return item.origin === `chrome-extension://${extensionId}` && item.auxData.frameId === frameTree.frame.id;
+    }).id;
+    const evaluate = async function (expression) {
+      return (await session.send("Runtime.evaluate", { contextId, expression, returnByValue: true })).result.value;
+    };
+    // The shadow roots are closed, so note them where the content script creates them, and read them on every frame.
+    await evaluate(`{
+      const attachShadow = Element.prototype.attachShadow;
+      globalThis.announced = [];
+      Element.prototype.attachShadow = function (options) {
+        const root = attachShadow.call(this, options);
+        const read = function () {
+          const region = root.querySelector("[role=status]");
+          if (region && this.isConnected && announced.at(-1) !== region.textContent) announced.push(region.textContent);
+          requestAnimationFrame(read);
+        }.bind(this);
+        requestAnimationFrame(read);
+        return root;
+      };
+    }`);
+    await expect(page.locator("[data-copy-text-overlay-root]")).toHaveCount(0);
+    await page.locator("#plain-text").hover();
+    await pressShortcut("/fixtures/basic-copy.html");
+    await expect.poll(async function () { return (await evaluate("announced")).length; }).toBeGreaterThan(1);
+    const announced = await evaluate("announced");
+    expect(announced[0]).toBe("");
+    expect(announced[1]).toMatch(/^Copied! \d+ words$/);
+  } finally {
+    await session.detach();
+    await page.close();
+  }
+});
+
 test("copies rich targets from the basic fixture", async function () {
   await updateSyncSettings({ avoidEditable: false });
   const { page } = await openPage("fixtures/basic-copy.html");

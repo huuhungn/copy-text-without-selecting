@@ -3,6 +3,7 @@ function createContentOverlay(context, targeting, extraction) {
 
   let measuredText = null;
   let raisedOver = null;
+  let announceTimer = 0;
 
   function settings() {
     return context.state.settings;
@@ -239,10 +240,39 @@ function createContentOverlay(context, targeting, extraction) {
     placeAt(toast, adjustedClientX, adjustedClientY, origin);
     toast.style.animationDuration = settings().toastDurationMs + "ms";
     toast.style.visibility = "";
-    toast.addEventListener("animationend", function () {
-      toast.remove();
-      lowerOverlay();
-    }, { once: true });
+    toast.addEventListener("animationend", removeToast, { once: true });
+    announce(detail ? label + " " + detail : label);
+  }
+
+  function removeToast() {
+    const { toasts, layer, liveHost, liveRegion } = context.state.overlayState;
+    toasts.replaceChildren();
+    clearTimeout(announceTimer);
+    liveRegion.textContent = "";
+    if (liveHost.parentNode !== layer) {
+      layer.appendChild(liveHost);
+    }
+    lowerOverlay();
+  }
+
+  // Screen readers report only a change of a region they already know, and none outside an open modal dialog.
+  function announce(text) {
+    const { layer, liveHost, liveRegion } = context.state.overlayState;
+    const parent = getOpenModal() || layer;
+    if (liveHost.parentNode !== parent) {
+      parent.appendChild(liveHost);
+    }
+    liveRegion.textContent = "";
+    clearTimeout(announceTimer);
+    announceTimer = setTimeout(function () { liveRegion.textContent = text; }, 150);
+  }
+
+  // The focus is always inside the topmost modal dialog, unless a click on plain text left it on the body.
+  function getOpenModal() {
+    return getAncestor(targeting.getDeepActiveElement(document), ":modal")
+      || getAncestor(hoverState.hoveredElement, ":modal")
+      || Array.from(document.querySelectorAll(":modal")).pop()
+      || null;
   }
 
   function showStatusToast(label) {
@@ -256,10 +286,8 @@ function createContentOverlay(context, targeting, extraction) {
     toast.style.translate = "-50%";
     toast.style.animationDuration = settings().toastDurationMs + "ms";
     overlayState.toasts.replaceChildren(toast);
-    toast.addEventListener("animationend", function () {
-      toast.remove();
-      lowerOverlay();
-    }, { once: true });
+    toast.addEventListener("animationend", removeToast, { once: true });
+    announce(label);
   }
 
   function positionOverlayBox(element, rect, expansion) {
@@ -361,7 +389,7 @@ function createContentOverlay(context, targeting, extraction) {
   // Modal dialogs, popovers and fullscreen elements sit in the browser's top layer, above any z-index.
   // Showing the overlay as a popover puts it on top of them.
   function raiseOverlay(host, target) {
-    const topElement = getTopLayerElement(targeting.getElementNode(target && target.node));
+    const topElement = getAncestor(targeting.getElementNode(target && target.node), ":modal, :popover-open, :fullscreen");
     if (!topElement || topElement === raisedOver || typeof host.showPopover !== "function") {
       return;
     }
@@ -382,10 +410,10 @@ function createContentOverlay(context, targeting, extraction) {
     }
   }
 
-  function getTopLayerElement(element) {
+  function getAncestor(element, selector) {
     let current = element;
     while (current) {
-      if (typeof current.matches === "function" && current.matches(":modal, :popover-open, :fullscreen")) {
+      if (typeof current.matches === "function" && current.matches(selector)) {
         return current;
       }
       current = extraction.getComposedParentElement(current);
@@ -456,10 +484,29 @@ function createContentOverlay(context, targeting, extraction) {
     layer.appendChild(targetBadge);
     layer.appendChild(warnBadge);
 
-    // One toast at a time; the region outlives them so that screen readers announce each one.
+    // One toast at a time; the live region says the same to screen readers.
     const toasts = document.createElement("div");
-    toasts.setAttribute("role", "status");
+    toasts.setAttribute("aria-hidden", "true");
     layer.appendChild(toasts);
+
+    // On its own, because it moves into the page while a modal dialog is open.
+    const liveHost = document.createElement("div");
+    liveHost.setAttribute("data-copy-text-live-region", "");
+    Object.assign(liveHost.style, {
+      all: "initial",
+      position: "absolute",
+      top: "0",
+      left: "0",
+      width: "1px",
+      height: "1px",
+      overflow: "hidden",
+      clipPath: "inset(50%)",
+      pointerEvents: "none",
+    });
+    const liveRegion = document.createElement("div");
+    liveRegion.setAttribute("role", "status");
+    liveHost.attachShadow({ mode: "closed" }).appendChild(liveRegion);
+    layer.appendChild(liveHost);
     shadowRoot.appendChild(style);
     shadowRoot.appendChild(layer);
 
@@ -467,7 +514,10 @@ function createContentOverlay(context, targeting, extraction) {
 
     context.state.overlayState = {
       host: host,
+      layer: layer,
       toasts: toasts,
+      liveHost: liveHost,
+      liveRegion: liveRegion,
       preview: preview,
       feedback: feedback,
       targetBadge: targetBadge,
