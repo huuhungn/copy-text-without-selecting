@@ -604,7 +604,8 @@ function createContentTargeting(context, dependencies) {
     }
     const line = findLineAt(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line"), clientY);
     if (line) {
-      return getWrappedRows(editor, line);
+      // The deleted lines of an inline diff lie in a view zone, which has places of its own and no numbers.
+      return extraction().getClosestMatchingElement(line, VIEW_ZONE_SELECTOR) ? [line] : getWrappedRows(editor, line);
     }
     return hasMeaningfulText(extraction().getClosestMatchingElement(element, VIEW_ZONE_SELECTOR)) ? undefined : null;
   }

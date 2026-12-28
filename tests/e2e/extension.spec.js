@@ -565,6 +565,7 @@ test("a wrapped line of a Monaco viewer is outlined and copied whole", async fun
     await expectLine(row, "#wrapped-start", 60, EDITOR_LINE);
   }
   await expectLine("#unwrapped", "#unwrapped", 20, "function greet(name) {");
+  await expectLine("#deleted-third", "#deleted-third", 20, "old three");
 
   // Without line numbers nothing tells a row from a line.
   await page.evaluate(function () {
