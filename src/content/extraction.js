@@ -13,11 +13,13 @@ function createContentExtraction(context, targeting) {
     ".linenumber", ".react-syntax-highlighter-line-number", ".hljs-ln-numbers", ".gutter", ".rouge-gutter", ".blob-num",
   ].join(", ");
   // The combining mark for each accent MathML draws over a letter; a brace adds nothing to the text.
+  // Of the accents that share a mark, the first is the one written after a longer part.
   const MATH_ACCENTS = {
-    "\u2192": "\u20D7", "^": "\u0302", "\u02C6": "\u0302", "\u00AF": "\u0304", "\u2015": "\u0305", "\u203E": "\u0305",
-    "~": "\u0303", "\u02DC": "\u0303", "\u02D9": "\u0307", "\u00A8": "\u0308", "\u23DE": "",
+    "\u2192": "\u20D7", "\u02C6": "\u0302", "^": "\u0302", "\u00AF": "\u0304", "\u02C9": "\u0304", "\u203E": "\u0305", "\u2015": "\u0305",
+    "~": "\u0303", "\u02DC": "\u0303", "\u02D9": "\u0307", "\u00A8": "\u0308", "\u02C7": "\u030C", "\u02D8": "\u0306", "\u02DA": "\u030A",
+    "\u00B4": "\u0301", "\u02CA": "\u0301", "\u0060": "\u0300", "\u02CB": "\u0300", "\u23DE": "",
   };
-  const MATH_UNDER_ACCENTS = { "\u00AF": "\u0332", "\u2015": "\u0332", "\u203E": "\u0332", "_": "\u0332", "\u23DF": "" };
+  const MATH_UNDER_ACCENTS = { "\u203E": "\u0332", "\u00AF": "\u0332", "\u2015": "\u0332", "_": "\u0332", "\u23DF": "" };
   // Private characters that mark where a part of a formula ends, and where a fraction or a name begins or ends.
   const PART_END = "\uE000";
   const PART_EDGE = "\uE001";
@@ -747,10 +749,20 @@ function createContentExtraction(context, targeting) {
       }
       case "munder":
       case "mover": {
-        const mark = name === "mover" ? MATH_ACCENTS[parts[1]] : MATH_UNDER_ACCENTS[parts[1]];
-        return mark === undefined
-          ? script(group(0) + (name === "mover" ? "^" : "_") + group(1))
-          : Array.from(spaceMath(parts[0]), function (character) { return character + mark; }).join("");
+        const accents = name === "mover" ? MATH_ACCENTS : MATH_UNDER_ACCENTS;
+        const mark = /^\p{M}$/u.test(parts[1]) ? parts[1] : accents[parts[1]];
+        const base = spaceMath(parts[0]).trim();
+        if (mark === undefined) {
+          return script(group(0) + (name === "mover" ? "^" : "_") + group(1));
+        }
+        if (!mark || !base) {
+          return parts[0];
+        }
+        // A line over AB is not a line over A and another over B.
+        return Array.from(base.replace(/\p{M}/gu, "")).length === 1
+          ? base + mark
+          : script((isFencedMath(base) ? parts[0] : "(" + parts[0] + ")") + (name === "mover" ? "^" : "_")
+            + (Object.keys(accents).find(function (accent) { return accents[accent] === mark; }) || parts[1]));
       }
       case "mfenced": {
         const attribute = function (key, fallback) { return node.hasAttribute(key) ? node.getAttribute(key) : fallback; };

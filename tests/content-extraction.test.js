@@ -120,6 +120,7 @@ test("MathML without TeX is written out on one line", function () {
   const space = function (width) { return mathml("mspace", { width: width }, ""); };
   const row = function () { return mathml("mrow", {}, Array.from(arguments)); };
   const of = function (name) { return mathml(name, {}, Array.from(arguments).slice(1)); };
+  const over = function (base, accent) { return of("mover", base, mo(accent)); };
   const table = function (attributes, rows) {
     return mathml("mtable", attributes, rows.map(function (cells) {
       return mathml("mtr", {}, cells.map(function (cell) { return mathml("mtd", {}, [cell]); }));
@@ -159,7 +160,7 @@ test("MathML without TeX is written out on one line", function () {
     [of("msup", row(mi("a"), mo("+"), mi("b")), mn("2")), "(a+b)^2"],
     [of("msup", mi("f"), mo("\u2032")), "f\u2032"],
     [row(of("msub", mi("a"), mn("1")), of("msqrt", mi("x")), of("mroot", mi("y"), mn("3"))), "a_1\u221A(x)\u221A[3](y)"],
-    [row(of("mover", mi("x"), mo("\u2192")), of("mover", mi("y"), mo("^")), of("mover", row(mi("A"), mi("B")), mo("\u2015"))), "x\u20D7y\u0302A\u0305B\u0305"],
+    [row(of("mover", mi("x"), mo("\u2192")), of("mover", mi("y"), mo("^")), of("mover", row(mi("A"), mi("B")), mo("\u2015"))), "x\u20D7y\u0302(AB)^\u203E"],
     [of("munder", mi("a"), mo("\u2015")), "a\u0332"],
     [of("munder", mi("a"), mo("~")), "a_~"],
     [row(of("munderover", mo("\u2211"), row(mi("i"), mo("="), mn("1")), mi("n")), mi("i")), "\u2211_(i=1)^n i"],
@@ -171,6 +172,14 @@ test("MathML without TeX is written out on one line", function () {
     [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), mi("b")), mi("c"), row(mo("="), mi("d"))]]), "a=b, c=d"],
     [table({ columnalign: "right left" }, [[mn("1"), mn("2")]]), "1 2"],
     [table({ columnalign: "right center left" }, [[mi("a"), mo("="), mi("b")], [mi("c"), mo("="), mi("d")]]), "a=b\nc=d"],
+    // An accent over a group is not an accent over each letter.
+    [row(over(row(mi("A"), mo("+"), mi("B")), "\u2015"), mo("="), over(mi("A"), "\u2015"), over(mi("B"), "\u2015")), "(A+B)^\u203E=A\u0305B\u0305"],
+    [over(row(mi("f"), mi("g")), "^"), "(fg)^\u02C6"],
+    [row(mn("0."), over(mn("12"), "\u203E")), "0.(12)^\u203E"],
+    [over(row(mo("("), mi("a"), mi("b"), mo(")")), "\u20D7"), "(ab)^\u2192"],
+    [of("munder", row(mi("a"), mi("b")), mo("_")), "(ab)_\u203E"],
+    [over(over(over(mi("x"), "\u00AF"), "\u00AF"), "^"), "x\u0304\u0304\u0302"],
+    [row(over(mi("x"), "\u02C7"), over(mi("x"), "\u0302"), over(mi("x"), "\u02C9")), "x\u030Cx\u0302x\u0304"],
     [of("semantics", row(mi("z")), mathml("annotation", {}, "TeX")), "z"],
     [of("munknown", mi("p"), mi("q")), "pq"],
   ].forEach(function ([formula, expected]) {
