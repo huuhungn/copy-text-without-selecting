@@ -571,7 +571,8 @@ function createContentTargeting(context, dependencies) {
     }
 
     const node = range.startContainer;
-    if (node && node.nodeType == Node.TEXT_NODE && String(node.textContent || "").trim() && isNodeVisible(node)) {
+    if (node && node.nodeType == Node.TEXT_NODE && String(node.textContent || "").trim() && isNodeVisible(node)
+      && !extraction().isIconName(node)) {
       const textRange = document.createRange();
       textRange.selectNodeContents(node);
       return {

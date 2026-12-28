@@ -3903,6 +3903,24 @@ async function expectCopies(cases, css) {
   }
 }
 
+test("the name of an icon in an icon font is not copied", async function () {
+  await expectCopies([
+    ["<ul><li><i class='icons'>folder</i> <span id='t'>Title</span></li></ul>", "- Title"],
+    ["<ul><li><i id='t' class='icons'>folder</i> <span>Title</span></li></ul>", "- Title"],
+    ["<button id='t' aria-label='Search'><i class='icons'>search</i></button>", "Search"],
+    ["<button id='t'><i class='icons'>arrow_back</i> Back</button>", "Back"],
+    ["<ul><li><i style='font-family: system-ui, &quot;Segoe UI Symbol&quot;' id='t'>folder</i></li></ul>", "- folder"],
+  ], ".icons { font: 24px 'Material Symbols Outlined'; }");
+  const page = await openHtml("<ul><li><i style='font-family: &quot;Material Icons&quot;'>folder</i><!-- icon --><b>Title</b></li></ul>");
+  try {
+    await altClick(page.locator("b"));
+    await expect.poll(function () { return readClipboard(page); }).toBe("- Title");
+    expect(await readClipboardHtml(page)).toBe("<ul><li><i></i><b>Title</b></li></ul>");
+  } finally {
+    await page.close();
+  }
+});
+
 test("a click on an empty transparent field copies the text it covers", async function () {
   const select = function (style, value) {
     return "<div style='position: relative; width: 120px; height: 24px'>Lucy<input id='t' role='combobox' value='" + value + "' style='position: absolute; inset: 0; width: 100%; border: 0; " + style + "'></div>";

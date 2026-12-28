@@ -54,6 +54,9 @@ function createContentExtraction(context, targeting) {
     TH: new Set(["colspan", "rowspan"]),
   };
 
+  // Such a font draws the name of an icon as the icon. Only the first family counts: "Segoe UI Symbol" is a common fallback.
+  const ICON_FONT = /^[^,]*\b(icons?|symbols)\b/i;
+
   function getText(target) {
     return trimDirectionMarks(readTarget(target));
   }
@@ -397,7 +400,7 @@ function createContentExtraction(context, targeting) {
 
   function hasComposedText(node) {
     if (node.nodeType == Node.TEXT_NODE) {
-      return !!cleanText(node.textContent).trim();
+      return !!cleanText(node.textContent).trim() && !isIconName(node);
     }
     if (node.nodeType != Node.ELEMENT_NODE || !targeting.isElementShown(node, getStyle(node))) {
       return false;
@@ -406,6 +409,11 @@ function createContentExtraction(context, targeting) {
       return !!String(node.getAttribute("alt") || "").trim();
     }
     return getComposedChildren(node).some(hasComposedText);
+  }
+
+  function isIconName(textNode) {
+    const style = /^\s*[a-z][a-z0-9_]*\s*$/.test(textNode.textContent) && getStyle(targeting.getElementNode(textNode));
+    return !!style && ICON_FONT.test(style.fontFamily);
   }
 
   function getStyle(element) {
@@ -514,7 +522,7 @@ function createContentExtraction(context, targeting) {
 
   function writeTextNode(node, parentStyle, writer, options) {
     let value = String(node.textContent || "");
-    if (isLeftOut(parentStyle, options)) {
+    if (isLeftOut(parentStyle, options) || (!options.asSelected && isIconName(node))) {
       return;
     }
     if (options.slices) {
@@ -1254,7 +1262,9 @@ function createContentExtraction(context, targeting) {
     }
     Array.from(element.childNodes).forEach(function (child) {
       if (child.nodeType !== Node.ELEMENT_NODE) {
-        clone.appendChild(inertDocument.importNode(child, false));
+        if (!isIconName(child)) {
+          clone.appendChild(inertDocument.importNode(child, false));
+        }
       } else if (isFormulaTwin(child)) {
         return;
       } else if (targeting.isElementShown(child, getStyle(child))) {
@@ -1396,6 +1406,7 @@ function createContentExtraction(context, targeting) {
     collectVisibleText,
     collectVisibleLines,
     hasVisibleText,
+    isIconName,
     getComposedChildren,
     extractTableAsTsv,
     extractCodeText,
