@@ -82,18 +82,22 @@ test("code blocks drop surrounding blank lines and invisible characters only", f
   assert.equal(extractCodeText("pre", "x = '\u{1F468}\u200D\u{1F469}'"), "x = '\u{1F468}\u200D\u{1F469}'");
 });
 
-test("an editor line is read as it stands, and a wrapped Ace line as one", function () {
-  const read = function (className, children) {
+test("an editor line is read as it stands, and a wrapped Ace or Monaco line as one", function () {
+  const read = function (className, children, rows) {
     const line = element("DIV", {}, children);
     line.matches = function (selector) { return selector.includes(className); };
     line.children = children;
-    return withExtraction(function (extraction) { return extraction.extractCodeText(line); });
+    return withExtraction(function (extraction) { return extraction.extractCodeText(line, rows); });
   };
   assert.equal(read(".view-line", [text("\u00a0\u00a0a\u00a0\u00a0b\u00a0")]), "  a  b");
   const row = function (indent, code) {
     return Object.assign(element("DIV", {}, [text(indent), text(code)]), { firstChild: text(indent) });
   };
   assert.equal(read(".ace_line_group", [row("  ", "const a = "), row("\u00a0\u00a0", "1;")]), "  const a = 1;");
+  assert.equal(read(".view-line", [text("one")], [
+    element("DIV", {}, [text("\u00a0\u00a0const\u00a0a\u00a0=\u00a0")]),
+    Object.assign(element("DIV", {}, [text("\u00a0\u00a01;")]), { querySelector: function () { return text("\u00a0\u00a0"); } }),
+  ]), "  const a = 1;");
 });
 
 // A MathML element: its local name, then its attributes and its children, a string standing for a token's text.
@@ -116,6 +120,12 @@ test("MathML without TeX is written out on one line", function () {
   const space = function (width) { return mathml("mspace", { width: width }, ""); };
   const row = function () { return mathml("mrow", {}, Array.from(arguments)); };
   const of = function (name) { return mathml(name, {}, Array.from(arguments).slice(1)); };
+  const over = function (base, accent) { return of("mover", base, mo(accent)); };
+  const cell = function (attributes) { return mathml("mtd", attributes, Array.from(arguments).slice(1)); };
+  const mtext = function () {
+    const childNodes = Array.from(arguments);
+    return Object.assign(mathml("mtext", {}, childNodes), { children: childNodes.filter(isElement) });
+  };
   const table = function (attributes, rows) {
     return mathml("mtable", attributes, rows.map(function (cells) {
       return mathml("mtr", {}, cells.map(function (cell) { return mathml("mtd", {}, [cell]); }));
@@ -142,11 +152,20 @@ test("MathML without TeX is written out on one line", function () {
     [row(mi("a"), mo("mod"), space("0.222em"), mi("b")), "a mod b"],
     [row(mi("a"), space("2em"), mi("b"), space("-0.167em"), mi("c")), "a bc"],
     [row(of("msubsup", mi("x"), mi("i"), mn("2")), mi("y")), "x_i^2 y"],
+    [of("mmultiscripts", mi("C"), of("mprescripts"), mn("6"), mn("14")), "{}_6^14 C"],
+    [row(mi("x"), of("mmultiscripts", mi("He"), of("none"), row(mn("2"), mo("+")), of("mprescripts"), mn("2"), mn("4")), mi("y")), "x{}_2^4 He^(2+) y"],
+    [row(mn("2"), of("mmultiscripts", mi("H"), mn("2"), of("none"), of("mprescripts"), of("none"), mn("1")), mi("O")), "2{}^1 H_2 O"],
+    [of("mmultiscripts", mi("R"), mi("a"), mi("b")), "R_a^b"],
+    [of("mmultiscripts", mi("R"), mi("a"), of("none"), of("none"), mi("b"), mi("c"), of("mrow")), "R_a{}^b{}_c"],
+    [of("mmultiscripts", mi("X"), of("mprescripts"), mi("a"), mi("b"), row(mi("c"), mi("d")), of("none")), "{}_a^b{}_(cd) X"],
+    [of("mmultiscripts", mi("f"), of("none"), mo("\u2032")), "f\u2032"],
+    [of("mmultiscripts", mi("X"), mi("a"), of("mprescripts"), mi("b")), "{}_b X_a"],
+    [of("msup", of("mmultiscripts", mi("C"), of("mprescripts"), of("none"), mn("14")), mn("2")), "({}^14 C)^2"],
     [of("msup", row(mo("("), mi("a"), mo(")")), mn("2")), "(a)^2"],
     [of("msup", row(mi("a"), mo("+"), mi("b")), mn("2")), "(a+b)^2"],
     [of("msup", mi("f"), mo("\u2032")), "f\u2032"],
     [row(of("msub", mi("a"), mn("1")), of("msqrt", mi("x")), of("mroot", mi("y"), mn("3"))), "a_1\u221A(x)\u221A[3](y)"],
-    [row(of("mover", mi("x"), mo("\u2192")), of("mover", mi("y"), mo("^")), of("mover", row(mi("A"), mi("B")), mo("\u2015"))), "x\u20D7y\u0302A\u0305B\u0305"],
+    [row(of("mover", mi("x"), mo("\u2192")), of("mover", mi("y"), mo("^")), of("mover", row(mi("A"), mi("B")), mo("\u2015"))), "x\u20D7y\u0302(AB)^\u203E"],
     [of("munder", mi("a"), mo("\u2015")), "a\u0332"],
     [of("munder", mi("a"), mo("~")), "a_~"],
     [row(of("munderover", mo("\u2211"), row(mi("i"), mo("="), mn("1")), mi("n")), mi("i")), "\u2211_(i=1)^n i"],
@@ -158,7 +177,76 @@ test("MathML without TeX is written out on one line", function () {
     [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), mi("b")), mi("c"), row(mo("="), mi("d"))]]), "a=b, c=d"],
     [table({ columnalign: "right left" }, [[mn("1"), mn("2")]]), "1 2"],
     [table({ columnalign: "right center left" }, [[mi("a"), mo("="), mi("b")], [mi("c"), mo("="), mi("d")]]), "a=b\nc=d"],
+    // An accent over a group is not an accent over each letter.
+    [row(over(row(mi("A"), mo("+"), mi("B")), "\u2015"), mo("="), over(mi("A"), "\u2015"), over(mi("B"), "\u2015")), "(A+B)^\u203E=A\u0305B\u0305"],
+    [over(row(mi("f"), mi("g")), "^"), "(fg)^\u02C6"],
+    [row(mn("0."), over(mn("12"), "\u203E")), "0.1\u03052\u0305"],
+    [row(mn("0."), over(row(mn("1"), mn("2")), "\u2015")), "0.1\u03052\u0305"],
+    [row(over(mn("12"), "\u00AF"), over(mn("12"), "^"), over(mn("1.2"), "\u203E")), "(12)^\u00AF(12)^\u02C6(1.2)^\u203E"],
+    [of("munder", mn("12"), mo("\u203E")), "(12)_\u203E"],
+    [of("msup", over(mn("12"), "\u203E"), mn("2")), "(1\u03052\u0305)^2"],
+    [over(row(mo("("), mi("a"), mi("b"), mo(")")), "\u20D7"), "(ab)^\u2192"],
+    [of("munder", row(mi("a"), mi("b")), mo("_")), "(ab)_\u203E"],
+    [over(over(over(mi("x"), "\u00AF"), "\u00AF"), "^"), "x\u0304\u0304\u0302"],
+    [row(over(mi("x"), "\u02C7"), over(mi("x"), "\u0302"), over(mi("x"), "\u02C9")), "x\u030Cx\u0302x\u0304"],
+    // A brace or a box keeps its part together.
+    [row(mn("2"), over(row(mi("a"), mo("+"), mi("b")), "\u23DE")), "2(a+b)"],
+    [row(over(row(mi("a"), mo("+"), mi("b")), "\u23DE"), mi("c")), "(a+b)c"],
+    [over(row(mi("a"), mo("+"), mi("b")), "\u23DE"), "a+b"],
+    [row(mn("2"), of("menclose", mi("x"), mo("+"), mn("1"))), "2(x+1)"],
+    [row(mi("y"), mo("="), of("menclose", mi("x"), mo("+"), mn("1"))), "y=x+1"],
+    [row(mn("2"), of("menclose", mn("3"))), "2 3"],
+    [row(mn("2"), mathml("mrow", { style: "padding:3pt;border:1px solid;" }, [row(mi("x"), mo("+"), mn("1"))])), "2(x+1)"],
+    // A function and a ratio take the whole fraction.
+    [row(mi("ln"), mo("\u2061"), of("mfrac", mi("a"), mi("b")), mo("="), mi("c")), "ln(a/b)=c"],
+    [row(mi("sin"), mo("\u2061"), space("0.1667em"), of("mfrac", mi("x"), mn("2"))), "sin(x/2)"],
+    [row(mi("a"), mo(":"), of("mfrac", mi("b"), mi("c"))), "a:(b/c)"],
+    [row(mathml("mtext", {}, "So: "), of("mfrac", mi("b"), mi("c"))), "So: b/c"],
+    // Equations split into aligned columns.
+    [table({ columnalign: "right left right left" }, [[row(mn("10"), mi("x")), mo("+"), row(mn("3"), mi("y")), row(mo("="), mn("2"))]]), "10x+3y=2"],
+    [table({ columnalign: "right left right left" }, [[mi("x"), row(mo("+"), mi("y")), row(mo("+"), mi("z")), row(mo("="), mn("2"))]]), "x+y+z=2"],
+    [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), mi("b")), of("mrow"), mathml("mtext", {}, "so")]]), "a=b, so"],
+    [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), mi("b")), of("mrow"), row(mo("="), mi("c"))]]), "a=b=c"],
+    [table({ columnalign: "right center right center right" }, [[mi("x"), mo("+"), row(mn("2"), mi("y")), mo("="), mn("5")]]), "x+2y=5"],
+    [table({ columnalign: "right center right" }, [[mn("1"), mn("-1"), mn("2")]]), "1, -1, 2"],
+    [table({ columnalign: "right center left" }, [[mi("A"), over(mo("\u2192"), "f"), mi("B")]]), "A\u2192^f B"],
+    [table({ columnalign: "right right" }, [[mn("1"), mn("2")], [mn("3"), mn("4")]]), "1, 2; 3, 4"],
+    [of("mtable", of("mtr", cell({ columnalign: "right" }, mi("a")), cell({ columnalign: "left" }, mo("="), mi("b")))), "a=b"],
+    [of("mtable", of("mtr", cell({ class: "tml-right", style: "padding:0;width:50%;" }), cell({ class: "tml-right" }, mi("a")),
+      cell({ class: "tml-left" }, mo("="), mi("b")))), "a=b"],
+    [of("mtable", of("mtr", cell({ class: "mwe-math-columnalign-r" }, mi("a")), cell({ class: "mwe-math-columnalign-l" }, mo("="), mi("b")))), "a=b"],
+    [of("mtable", of("mlabeledtr", cell({}, mathml("mtext", {}, "(1)")), cell({}, mi("a")))), "a (1)"],
+    [table({}, [[row(mi("x"), mo(",")), row(mi("x"), mo(">"), mn("0"))], [of("mrow"), mn("1")]]), "x, x>0; , 1"],
+    // What follows a lone brace is not part of its last row.
+    [row(row(mo("{"), table({}, [[mi("x")], [mi("y")]]), mo("")), mo("+"), mn("1")), "{x; y}+1"],
+    [row(mo("{"), table({}, [[mi("x")], [mi("y")]])), "{x; y"],
+    [row(mo("{"), table({}, [[mi("x")], [mi("y")]]), mo("}"), mi("z")), "{x; y}z"],
+    // A fraction stays apart from what opens after it.
+    [row(of("mfrac", mn("1"), mi("n")), mo("\u2225"), mi("x"), mo("\u2225")), "1/n \u2225x\u2225"],
+    [row(mo("|"), of("mfrac", mn("1"), mi("n")), mo("|")), "|1/n|"],
+    [row(mi("P"), mo("("), of("mfrac", mn("1"), mi("n")), mo("|"), mi("x"), mo(")")), "P(1/n|x)"],
+    [row(of("mfrac", mn("1"), mi("n")), mo("\u27E8"), mi("x"), mo("\u27E9")), "1/n \u27E8x\u27E9"],
+    [row(of("mfrac", mn("1"), mi("n")), mo("\u2207"), mi("f")), "1/n \u2207f"],
+    // Empty scripts, and scripts without a base.
+    [of("msubsup", mi("x"), of("mrow"), mn("2")), "x^2"],
+    [row(of("msubsup", mi("x"), of("mrow"), of("mrow")), mi("y")), "xy"],
+    [row(mn("2"), of("msubsup", of("mrow"), mn("90"), row(of("mphantom", mn("2")), mn("227"))), mi("Th"), of("msup", of("mrow"), mo("+"))), "2{}_90^227 Th^+"],
+    [row(mi("H"), of("msub", of("mrow"), mn("2")), mi("O")), "H_2 O"],
+    [of("msubsup", mi("f"), mn("1"), mo("\u2032")), "f_1\u2032"],
+    // Only the part of an action that is shown.
+    [mathml("maction", { actiontype: "tooltip" }, [mi("x"), mathml("mtext", {}, "a tip")]), "x"],
+    [mathml("maction", { actiontype: "toggle", selection: "2" }, [mi("a"), mi("b")]), "b"],
+    [mtext(text("if "), mathml("b", {}, "x"), text(" is "), mathml("math", {}, [of("msup", mi("y"), mn("2"))])), "if x is y^2"],
+    // A token with an operator in it is not one block.
+    [of("mfrac", mathml("mtext", {}, "a+b"), mi("c")), "(a+b)/c"],
+    [of("mfrac", mi("speed"), mathml("mtext", {}, "km/h")), "speed/(km/h)"],
+    [row(mathml("mi", { mathvariant: "double-struck" }, "R"), mo("\u2192"), mi("R"), mathml("mi", { mathvariant: "double-struck" }, "k")), "\u211D\u2192R\u{1D55C}"],
     [of("semantics", row(mi("z")), mathml("annotation", {}, "TeX")), "z"],
+    [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), mi("b")), row(mo("\u2212"), mi("c")), row(mo("="), mi("d"))]]), "a=b, \u2212c=d"],
+    [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), of("msup", mi("b"), mo("+"))), mi("c"), row(mo("="), mi("d"))]]), "a=b^+, c=d"],
+    [row(mn("2"), of("mfrac", mathml("mtext", {}, "a\u00A0b"), mi("c"))), "2 (a\u00A0b)/c"],
+    [row(of("msub", mi("H"), mn("2")), of("msup", of("mrow"), mo("+"))), "H_2^+"],
+    [of("msup", mi("x"), row(of("mfrac", mn("1"), mn("2")))), "x^(1/2)"],
     [of("munknown", mi("p"), mi("q")), "pq"],
   ].forEach(function ([formula, expected]) {
     assert.equal(visibleLines(element("P", {}, [mathml("math", {}, [formula])])), expected);

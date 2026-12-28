@@ -44,9 +44,9 @@ function createOptionsUi(context) {
 
   async function renderHowTo() {
     const commands = await chrome.commands.getAll();
-    const getShortcut = function (name) {
+    const withShortcut = function (name, text, unsetText) {
       const command = commands.find(function (item) { return item.name === name; });
-      return (command && command.shortcut) || t("shortcut_not_set", "The shortcut you set at chrome://extensions/shortcuts");
+      return command && command.shortcut ? text.replace("{shortcut}", command.shortcut) : unsetText;
     };
     const settings = context.getSettings();
     const key = context.utils.formatModifier(settings.metaKey);
@@ -54,8 +54,12 @@ function createOptionsUi(context) {
       t("how_to_click", "{key} + click copies what the outline shows.").replace("{key}", key),
       settings.previewEnabled && t("how_to_scroll", "Scroll while the outline is visible to take more or less, such as a whole paragraph or a single table cell."),
       t("how_to_double_click", "{key} + double-click copies a link that opens the page at that text.").replace("{key}", key),
-      settings.keyboardShortcutEnabled && t("how_to_shortcut", "{shortcut} copies the selection, the focused element, or the element under the mouse.").replace("{shortcut}", getShortcut("copy-focused-target")),
-      t("how_to_collect", "{shortcut} turns collect mode on or off: copies are joined together.").replace("{shortcut}", getShortcut("toggle-collect-mode")),
+      settings.keyboardShortcutEnabled && withShortcut("copy-focused-target",
+        t("how_to_shortcut", "{shortcut} copies the selection, the focused element, or the element under the mouse."),
+        t("how_to_shortcut_unset", "No shortcut is set to copy the selection, the focused element, or the element under the mouse. Set one at chrome://extensions/shortcuts.")),
+      withShortcut("toggle-collect-mode",
+        t("how_to_collect", "{shortcut} turns collect mode on or off: copies are joined together."),
+        t("how_to_collect_unset", "No shortcut is set for collect mode, which joins copies together. Set one at chrome://extensions/shortcuts.")),
     ].filter(Boolean).map(function (text) {
       const item = document.createElement("li");
       item.textContent = text;

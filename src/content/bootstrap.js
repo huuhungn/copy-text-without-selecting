@@ -240,8 +240,9 @@
   function attachDomListeners() {
     // On window, ahead of pages that stop clicks at window capture.
     window.addEventListener("click", events.handleClick, true);
-    window.addEventListener("pointerdown", events.handleDisabledControlPress, true);
-    window.addEventListener("pointerup", events.handleDisabledControlPress, true);
+    window.addEventListener("pointerdown", events.handlePressWithoutClick, true);
+    window.addEventListener("pointerup", events.handlePressWithoutClick, true);
+    window.addEventListener("mouseup", events.handlePressWithoutClick, true);
     window.addEventListener("mousedown", events.handleDoubleClickGesture, true);
     window.addEventListener("dblclick", events.handleDoubleClickGesture, true);
     // After the handlers above, because it stops the event.
@@ -265,8 +266,9 @@
 
   function removeDomListeners() {
     window.removeEventListener("click", events.handleClick, true);
-    window.removeEventListener("pointerdown", events.handleDisabledControlPress, true);
-    window.removeEventListener("pointerup", events.handleDisabledControlPress, true);
+    window.removeEventListener("pointerdown", events.handlePressWithoutClick, true);
+    window.removeEventListener("pointerup", events.handlePressWithoutClick, true);
+    window.removeEventListener("mouseup", events.handlePressWithoutClick, true);
     window.removeEventListener("mousedown", events.handleDoubleClickGesture, true);
     window.removeEventListener("dblclick", events.handleDoubleClickGesture, true);
     ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach(function (type) {

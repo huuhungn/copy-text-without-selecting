@@ -107,7 +107,7 @@ test("mouseover without modifier flags does not clear an active scoped gesture",
 test("wheel at the maximum scope does not consume page scrolling", function () {
   let prevented = 0;
   const events = createContentEvents({
-    utils: {},
+    utils: { isPrimaryModifierPressed: function () { return true; } },
     state: {
       settings: { metaKey: "Alt" },
       hoverState: {
@@ -149,7 +149,7 @@ test("wheel skips scope levels that would shrink the exact target", function () 
     scopeLevel: 0,
   };
   const events = createContentEvents({
-    utils: {},
+    utils: { isPrimaryModifierPressed: function () { return true; } },
     state: { settings: {}, hoverState },
     helpers: {
       SCOPE_PART: -1,
@@ -178,4 +178,27 @@ test("wheel skips scope levels that would shrink the exact target", function () 
   assert.equal(hoverState.scopeLevel, 2);
   assert.equal(hoverState.scopeBaseTarget, baseTarget);
   assert.deepEqual(receivedBaseTargets, [baseTarget, baseTarget]);
+});
+
+test("a mouse move or wheel without the modifier ends the preview when the key release went to another frame", function () {
+  for (const send of ["handleMouseMove", "handleWheel"]) {
+    const calls = [];
+    const hoverState = { hoveredElement: {}, previewModifierActive: true, scopeLevel: 0 };
+    const events = createContentEvents({
+      utils: { isPrimaryModifierPressed: function (_metaKey, event) { return event.altKey; } },
+      state: { settings: { metaKey: "Alt" }, hoverState },
+      helpers: {
+        syncPointerState: function () {},
+        resetScopeState: function () { calls.push("reset"); },
+        hidePreview: function () { calls.push("hide"); },
+        shouldShowPreview: function () { return hoverState.previewModifierActive; },
+      },
+      isExtensionUsable: function () { return true; },
+    });
+
+    events[send]({ altKey: false, deltaY: -100, preventDefault: function () { calls.push("prevent"); } });
+
+    assert.equal(hoverState.previewModifierActive, false, send);
+    assert.deepEqual(calls, ["reset", "hide"], send);
+  }
 });

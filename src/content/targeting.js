@@ -9,6 +9,8 @@ function createContentTargeting(context, dependencies) {
   const SCOPE_PARAGRAPH = 2;
   const SCOPE_CONTAINER = 3;
   const BLANK_SPACE_TOLERANCE = 48;
+  const VIEW_ZONE_SELECTOR = ".monaco-editor .view-zones > *";
+  const EDITOR_INPUT_SELECTOR = "textarea.ace_text-input, .monaco-editor textarea.inputarea, .monaco-editor .native-edit-context";
   const TEXT_ENTRY_SELECTOR = "input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image']), textarea, [contenteditable], [role='textbox']";
 
   function settings() {
@@ -32,6 +34,13 @@ function createContentTargeting(context, dependencies) {
       return element;
     }
     return pierceShadowDOM(deeper, x, y);
+  }
+
+  function getElementAtPoint(clientX, clientY) {
+    const element = pierceShadowDOM(document.elementFromPoint(clientX, clientY), clientX, clientY);
+    // Monaco's lines lie over its view zones, the blocks it opens between two lines, and take the mouse from them.
+    const covered = element && element.matches(".monaco-editor .view-lines") && element.getRootNode().elementsFromPoint(clientX, clientY);
+    return covered && covered.find(function (candidate) { return candidate.matches(VIEW_ZONE_SELECTOR + ", " + VIEW_ZONE_SELECTOR + " *"); }) || element;
   }
 
   function syncPointerState(event) {
@@ -352,6 +361,16 @@ function createContentTargeting(context, dependencies) {
   function resolvePrecisionTarget(sourceNode, options) {
     const localContext = options || {};
     const sourceElement = getElementNode(sourceNode);
+    if (localContext.ignoreSelectionPointer && isEditorInput(sourceElement)) {
+      const text = readEditorSelection(sourceElement).text;
+      if (text.trim()) {
+        return { kind: "selection", rect: sourceElement.getBoundingClientRect(), text: text, node: sourceElement };
+      }
+      // Without a selection the field of Ace holds the line of the caret, but that of Monaco lines that nobody chose.
+      if (!sourceElement.matches("textarea.ace_text-input") || sourceElement.selectionEnd > sourceElement.selectionStart) {
+        return null;
+      }
+    }
     // The shortcut may mean the focused button, link or field; then the place of the mouse says nothing.
     const isFocusTarget = localContext.ignoreSelectionPointer && sourceElement !== hoverState.hoveredElement && isFocusStop(sourceElement);
     const pointerClientX = isFocusTarget ? null : hoverState.pointerClientX;
@@ -381,11 +400,12 @@ function createContentTargeting(context, dependencies) {
       }
     }
 
-    const editorLine = getEditorLine(clientX, clientY);
-    if (editorLine) {
-      return { kind: "code", container: editorLine, rect: editorLine.getBoundingClientRect(), node: editorLine };
+    const editorRows = getEditorLine(clientX, clientY);
+    if (editorRows) {
+      const rect = editorRows.map(function (row) { return row.getBoundingClientRect(); }).reduce(unionRects);
+      return { kind: "code", container: editorRows[0], rows: editorRows, rect: rect, node: editorRows[0] };
     }
-    if (editorLine === null) {
+    if (editorRows === null) {
       return null;
     }
 
@@ -482,7 +502,7 @@ function createContentTargeting(context, dependencies) {
     }
 
     const activeElement = getDeepActiveElement(document);
-    if (activeElement && (activeElement.nodeName == "INPUT" || activeElement.nodeName == "TEXTAREA")) {
+    if (activeElement && (activeElement.nodeName == "INPUT" || activeElement.nodeName == "TEXTAREA") && !isEditorInput(activeElement)) {
       const start = typeof activeElement.selectionStart == "number" ? activeElement.selectionStart : 0;
       const end = typeof activeElement.selectionEnd == "number" ? activeElement.selectionEnd : 0;
       if (end > start) {
@@ -501,6 +521,24 @@ function createContentTargeting(context, dependencies) {
     return null;
   }
 
+  function isEditorInput(element) {
+    return !!element && !!element.matches && element.matches(EDITOR_INPUT_SELECTOR);
+  }
+
+  // The hidden field of an editor holds only a part of a long selection, or none of it; the editor itself answers a copy
+  // with all of it. An event of our own asks for it, so nothing the page does to the event can reach the clipboard.
+  function readEditorSelection(input) {
+    const event = new ClipboardEvent("copy", { clipboardData: new DataTransfer(), cancelable: true });
+    context.state.suppressNativeCopyTracking = true;
+    input.dispatchEvent(event);
+    context.state.suppressNativeCopyTracking = false;
+    return {
+      text: event.defaultPrevented ? event.clipboardData.getData("text/plain") : "",
+      // Without a selection Monaco gives the line of the caret, and says so.
+      isCaretLine: event.clipboardData.getData("vscode-editor-data").includes('"isFromEmptySelection":true'),
+    };
+  }
+
   function isPageRoot(element) {
     return element === document.body || element === document.documentElement;
   }
@@ -511,7 +549,8 @@ function createContentTargeting(context, dependencies) {
   }
 
   function getDeepTextTarget(clientX, clientY, sourceNode) {
-    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+    // The caret would land in the lines that lie over a view zone.
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY) || extraction().getClosestMatchingElement(sourceNode, VIEW_ZONE_SELECTOR)) {
       return null;
     }
 
@@ -535,14 +574,19 @@ function createContentTargeting(context, dependencies) {
     return null;
   }
 
-  // The line of a code editor at the height of the mouse. The element under the mouse is not enough: Ace's text takes no
+  // The line of a code editor at the height of the mouse, as the elements it is drawn in. The element under the mouse is not enough: Ace's text takes no
   // pointer events, Monaco's cursor can cover a line, and a blank line holds no text to stop at.
   // Null stands for a part of an editor without a line, such as its minimap; undefined leaves the point to the page.
   function getEditorLine(clientX, clientY) {
     if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
       return undefined;
     }
-    const element = pierceShadowDOM(document.elementFromPoint(clientX, clientY), clientX, clientY);
+    const element = getElementAtPoint(clientX, clientY);
+    const pinnedLines = extraction().getClosestMatchingElement(element, ".monaco-editor .sticky-widget");
+    if (pinnedLines) {
+      const pinnedLine = findLineAt(pinnedLines.querySelectorAll(".sticky-line-content"), clientY);
+      return pinnedLine ? [pinnedLine] : null;
+    }
     const editor = extraction().getClosestMatchingElement(element, ".CodeMirror, .ace_editor, .monaco-editor");
     // Highlighted code without an editor can use the same class. A widget has a text of its own.
     if (!editor || !editor.querySelector(".CodeMirror-lines, .ace_text-layer, .view-lines")
@@ -554,15 +598,52 @@ function createContentTargeting(context, dependencies) {
       + ".monaco-editor .lines-content, .monaco-editor .margin")) {
       return null;
     }
-    return Array.from(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line")).find(function (line) {
+    const line = findLineAt(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line"), clientY);
+    if (line) {
+      // The deleted lines of an inline diff lie in a view zone, which has places of its own and no numbers.
+      return extraction().getClosestMatchingElement(line, VIEW_ZONE_SELECTOR) ? [line] : getWrappedRows(editor, line);
+    }
+    return hasMeaningfulText(extraction().getClosestMatchingElement(element, VIEW_ZONE_SELECTOR)) ? undefined : null;
+  }
+
+  function findLineAt(lines, clientY) {
+    return Array.from(lines).find(function (line) {
       const rect = line.getBoundingClientRect();
       return clientY >= rect.top && clientY < rect.bottom;
-    }) || null;
+    });
+  }
+
+  // Monaco draws each row of a wrapped line as a line of its own, in no order; only the first has a number in the margin.
+  function getWrappedRows(editor, line) {
+    const numbers = new Map(Array.from(editor.querySelectorAll(".margin-view-overlays .line-numbers"), function (number) {
+      return [number.parentElement.offsetTop, number];
+    }));
+    const lines = [];
+    Array.from(numbers.size ? line.parentElement.children : []).sort(function (left, right) {
+      return left.offsetTop - right.offsetTop;
+    }).forEach(function (row) {
+      const number = numbers.get(row.offsetTop);
+      if (number || !lines.length) {
+        lines.push({ number: number, rows: [] });
+      }
+      lines[lines.length - 1].rows.push(row);
+    });
+    // An editor can also number only some of its lines, such as every tenth. Then a single number proves nothing, not even
+    // the first, and several jump without folded code or a relative count to explain it.
+    const isEveryLineNumbered = lines.every(function (current, index) {
+      const previous = lines[index - 1];
+      return previous && previous.number
+        ? current.number.textContent - previous.number.textContent <= 1
+          || !!current.number.querySelector(".relative-current-line-number")
+          || previous.rows.some(function (row) { return !!row.querySelector(".inline-folded"); })
+        : lines.length > index + 1;
+    });
+    return isEveryLineNumbered && lines.length ? lines.find(function (candidate) { return candidate.rows.includes(line); }).rows : [line];
   }
 
   function getDeepElementTarget(sourceElement, clientX, clientY) {
     const element = Number.isFinite(clientX) && Number.isFinite(clientY)
-      ? pierceShadowDOM(document.elementFromPoint(clientX, clientY), clientX, clientY)
+      ? getElementAtPoint(clientX, clientY)
       : sourceElement;
     return getClosestMeaningfulElement(element || sourceElement);
   }
@@ -705,7 +786,9 @@ function createContentTargeting(context, dependencies) {
 
   // Looks at the element alone; isNodeVisible also checks its ancestors.
   function isElementShown(element, style) {
-    if (element.hidden || element.getAttribute("aria-hidden") == "true") {
+    // Monaco hides its view zones from screen readers only, and older wikis the image of a formula.
+    if (element.hidden || (element.getAttribute("aria-hidden") == "true" && !element.matches(".monaco-editor .view-zones")
+      && !(element.nodeName == "IMG" && extraction().getTexSource(element)))) {
       return false;
     }
     return !style || (style.display != "none" && style.visibility != "hidden");
@@ -931,6 +1014,13 @@ function createContentTargeting(context, dependencies) {
         return { rank: 5, target: activeElement };
       }
     }
+    // Monaco with EditContext shows its selection nowhere on the page, so only the editor can tell.
+    if (ownsFocus && activeElement && activeElement.nodeName != "TEXTAREA" && isEditorInput(activeElement)) {
+      const selected = readEditorSelection(activeElement);
+      if (selected.text.trim() && !selected.isCaretLine) {
+        return { rank: 5, target: activeElement };
+      }
+    }
     const focusedElement = ownsFocus && activeElement && activeElement !== document.body && activeElement !== document.documentElement
       ? activeElement
       : null;
@@ -1034,6 +1124,7 @@ function createContentTargeting(context, dependencies) {
     createScopeElementTarget,
     resolvePrecisionTarget,
     getSelectionTarget,
+    getWrappedRows,
     getDeepTextTarget,
     getDeepElementTarget,
     getCaretRangeAtPoint,
@@ -1056,6 +1147,7 @@ function createContentTargeting(context, dependencies) {
     isFrameElement,
     getDeepActiveElement,
     getNativeCopiedText,
+    isEditorInput,
     isSecretField,
     getElementNode,
   };

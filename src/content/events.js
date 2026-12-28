@@ -4,7 +4,11 @@ function createContentEvents(context) {
   const utils = context.utils;
   const hoverState = context.state.hoverState;
   const helpers = context.helpers;
+  // How far the mouse may move between press and release and still click, in CSS pixels.
+  const CLICK_DISTANCE = 4;
   let pressedControl = null;
+  let press = null;
+  let copiedOnRelease = false;
   let menuPressStopped = false;
 
   function handleClick(event) {
@@ -38,9 +42,15 @@ function createContentEvents(context) {
       return;
     }
 
-    if (event.type !== "pointerup") {
+    // The page must see the release, or it goes on dragging.
+    const isRelease = event.type === "pointerup" || event.type === "mouseup";
+    if (!isRelease) {
       claimCopyGesture(event);
     }
+    if (copiedOnRelease) {
+      return;
+    }
+    copiedOnRelease = isRelease;
     helpers.syncPointerState(event);
     hoverState.hoveredElement = deepTarget;
     const targetOptions = {
@@ -61,14 +71,33 @@ function createContentEvents(context) {
     });
   }
 
-  // Chrome sends no click for a disabled button or field, only pointer events.
-  function handleDisabledControlPress(event) {
+  // Chrome sends no click for a disabled button or field, only pointer events. After a mouse press on a node that
+  // the page then redraws (Monaco does) it sends the release but no click; after a tap it still sends the click.
+  function handlePressWithoutClick(event) {
     const control = getDisabledControl(event);
     if (event.type === "pointerdown") {
       pressedControl = control;
-    } else if (control && control === pressedControl) {
+      press = event.button === 0 ? { node: event.composedPath()[0], clientX: event.clientX, clientY: event.clientY, text: getTargetText(event) } : null;
+      copiedOnRelease = false;
+    } else if (event.type === "pointerup") {
+      if (control && control === pressedControl) {
+        handleClick(event);
+      }
+    } else if (event.button === 0 && press && !press.node.isConnected
+      && Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < CLICK_DISTANCE
+      && press.text === getTargetText(event)) {
       handleClick(event);
     }
+  }
+
+  // Null without the modifier. The page may have closed what was pressed, and what lies under it was not meant.
+  function getTargetText(event) {
+    if (!context.isExtensionUsable() || !utils.getCopyMode(context.state.settings.metaKey, event)) {
+      return null;
+    }
+    const element = helpers.getElementNode(helpers.pierceShadowDOM(event.composedPath()[0], event.clientX, event.clientY));
+    const target = helpers.resolvePrecisionTarget(element, { clientX: event.clientX, clientY: event.clientY, preferSelection: true });
+    return target && target.node ? target.node.textContent : null;
   }
 
   function getDisabledControl(event) {
@@ -104,11 +133,17 @@ function createContentEvents(context) {
       && !helpers.shouldIgnoreElement(target);
   }
 
-  // Alt+Tab never delivers the keyup, so the outline would stay on the page behind.
-  function handleWindowBlur() {
+  function endPreview() {
     hoverState.previewModifierActive = false;
     helpers.resetScopeState();
     helpers.hidePreview();
+  }
+
+  // The key release goes only to the frame with the focus, so the mouse events have to tell the others.
+  function endPreviewAfterMissedRelease(event) {
+    if (hoverState.previewModifierActive && !utils.isPrimaryModifierPressed(context.state.settings.metaKey, event)) {
+      endPreview();
+    }
   }
 
   // A double-click with the copy modifier is the "link to text" gesture: keep the browser from selecting
@@ -146,14 +181,12 @@ function createContentEvents(context) {
       return;
     }
 
+    helpers.syncPointerState(event);
+    endPreviewAfterMissedRelease(event);
     if (!utils.isPrimaryModifierPressed(context.state.settings.metaKey, event)) {
-      helpers.syncPointerState(event);
-      hoverState.previewModifierActive = false;
-      helpers.resetScopeState();
       return;
     }
 
-    helpers.syncPointerState(event);
     const composedTarget = event.composedPath ? event.composedPath()[0] : event.target;
     const nextHoveredElement = helpers.getElementNode(helpers.pierceShadowDOM(composedTarget, event.clientX, event.clientY));
     if (hoverState.scopeLevel !== helpers.SCOPE_EXACT && hoverState.scopeBaseTarget) {
@@ -219,7 +252,9 @@ function createContentEvents(context) {
     }
   }
 
-  function handleNativeCopy() {
+  const onNativeCopy = fromUserOnly(handleNativeCopy);
+
+  function handleNativeCopy(event) {
     if (!context.isExtensionUsable()) {
       return;
     }
@@ -228,8 +263,19 @@ function createContentEvents(context) {
       return;
     }
 
-    const copiedText = helpers.getNativeCopiedText();
-    if (!copiedText || helpers.isSecretField(helpers.getDeepActiveElement(document)) || isSecretFieldValue(copiedText)) {
+    // An editor's hidden field holds only a part of a long selection. Its own listener sets the whole text, so read
+    // that from a listener added after it.
+    const input = event.composedPath()[0];
+    const isEditor = helpers.isEditorInput(input);
+    if (isEditor && event.currentTarget !== input) {
+      input.addEventListener("copy", onNativeCopy, { once: true });
+      return;
+    }
+
+    const copiedText = isEditor && event.defaultPrevented
+      ? event.clipboardData.getData("text/plain")
+      : helpers.getNativeCopiedText();
+    if (!copiedText.trim() || helpers.isSecretField(helpers.getDeepActiveElement(document)) || isSecretFieldValue(copiedText)) {
       return;
     }
 
@@ -314,6 +360,7 @@ function createContentEvents(context) {
       return;
     }
 
+    endPreviewAfterMissedRelease(event);
     if (!hoverState.previewModifierActive || !helpers.shouldShowPreview()) {
       return;
     }
@@ -397,14 +444,15 @@ function createContentEvents(context) {
 
   return {
     handleClick: fromUserOnly(handleClick),
-    handleDisabledControlPress: fromUserOnly(handleDisabledControlPress),
+    handlePressWithoutClick: fromUserOnly(handlePressWithoutClick),
     handleMenuPress: fromUserOnly(handleMenuPress),
-    handleWindowBlur,
+    // Alt+Tab never delivers the keyup, so the outline would stay on the page behind.
+    handleWindowBlur: endPreview,
     handleDoubleClickGesture: fromUserOnly(handleDoubleClickGesture),
     handleMouseMove: fromUserOnly(handleMouseMove),
     handleMouseOver: fromUserOnly(handleMouseOver),
     handleMouseOut: fromUserOnly(handleMouseOut),
-    handleNativeCopy: fromUserOnly(handleNativeCopy),
+    handleNativeCopy: onNativeCopy,
     handleModifierChange: fromUserOnly(handleModifierChange),
     handleViewportChange,
     handleVisibilityChange,

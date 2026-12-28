@@ -10,7 +10,7 @@ function isCopyKeystroke(event) {
 function isInsideEditor(event) {
   const path = typeof event.composedPath === "function" ? event.composedPath() : [event.target];
   return path.some(function (node) {
-    return !!node && (node.isContentEditable || node.nodeName === "INPUT" || node.nodeName === "TEXTAREA");
+    return !!node && (node.isContentEditable || node.editContext || node.nodeName === "INPUT" || node.nodeName === "TEXTAREA");
   });
 }
 

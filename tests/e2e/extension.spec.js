@@ -362,6 +362,21 @@ test.afterAll(async function () {
   await stopFixtureServer();
 });
 
+test("a fresh install gives every command a key", async function () {
+  const page = await openExtensionPage("options.html");
+  try {
+    const shortcuts = await page.evaluate(async function () {
+      const names = Object.keys(chrome.runtime.getManifest().commands);
+      const commands = await chrome.commands.getAll();
+      return names.map(function (name) { return [name, commands.find(function (command) { return command.name === name; }).shortcut]; });
+    });
+    expect(shortcuts).toHaveLength(2);
+    expect(shortcuts.filter(function (entry) { return !entry[1]; })).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("copies basic paragraph text", async function () {
   const { page } = await openPage("fixtures/basic-copy.html");
   await altClick(page.locator("#plain-text"));
@@ -528,6 +543,223 @@ test("safe mode copies the line of a read-only CodeMirror 5, Ace or Monaco viewe
   await page.close();
 });
 
+test("a wrapped line of a Monaco viewer is outlined and copied whole", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  const expectLine = async function (selector, firstSelector, height, expected) {
+    const target = await page.locator(selector).boundingBox();
+    const first = await page.locator(firstSelector).boundingBox();
+    await clearClipboard(page);
+    await page.mouse.move(target.x + 40, target.y + 9);
+    await page.keyboard.down("Alt");
+    await page.mouse.move(target.x + 41, target.y + 10);
+    await expect.poll(async function () {
+      const box = await readOverlayBox(page, "preview");
+      return !!box && box.visible && Math.abs(box.y + 2 - first.y) < 2 && Math.abs(box.height - 4 - height) < 2;
+    }, { message: selector }).toBe(true);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  };
+  for (const row of ["#wrapped-start", "#wrapped-middle", "#wrapped-end"]) {
+    await expectLine(row, "#wrapped-start", 60, EDITOR_LINE);
+  }
+  await expectLine("#unwrapped", "#unwrapped", 20, "function greet(name) {");
+  await expectLine("#deleted-third", "#deleted-third", 20, "old three");
+
+  // Without line numbers nothing tells a row from a line.
+  await page.evaluate(function () {
+    document.querySelectorAll("#monaco-wrapped .line-numbers").forEach(function (number) { number.remove(); });
+  });
+  await expectLine("#wrapped-start", "#wrapped-start", 20, "    const");
+  await page.close();
+});
+
+test("the text of a block between two lines of a Monaco viewer is outlined and copied", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  for (const [selector, expected] of [["#zone-message", "Zone message"], ["#zone-link", "[Zone link](https://example.com/zone)"]]) {
+    const target = await page.locator(selector).boundingBox();
+    await clearClipboard(page);
+    await page.mouse.move(target.x + 9, target.y + 9);
+    await page.keyboard.down("Alt");
+    await page.mouse.move(target.x + 10, target.y + 10);
+    await expect.poll(async function () {
+      const box = await readOverlayBox(page, "preview");
+      return !!box && box.visible && Math.abs(box.y + 2 - target.y) < 2 && Math.abs(box.width - 4 - target.width) < 2;
+    }, { message: selector }).toBe(true);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+  await clearClipboard(page);
+  await altClickAt(page, "#zone-blank");
+  await page.waitForTimeout(200);
+  expect(await readClipboard(page)).toBe("");
+  await page.close();
+});
+
+test("the shortcut copies the whole selection of an Ace or Monaco viewer, not the part in its hidden field", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  async function pressWithSelection(selector, part, whole, metadata) {
+    await clearHistory();
+    await clearClipboard(page);
+    await page.locator(selector).evaluate(function (field, input) {
+      field.tabIndex = 0;
+      field.focus();
+      if (field.nodeName === "TEXTAREA") {
+        field.value = input.part;
+        field.setSelectionRange(0, input.metadata ? 0 : input.part.length);
+      }
+      // The editors answer a copy themselves.
+      field.oncopy = function (event) {
+        if (input.whole) {
+          event.clipboardData.setData("text/plain", input.whole);
+          event.clipboardData.setData("vscode-editor-data", input.metadata || "");
+          event.preventDefault();
+        }
+      };
+    }, { part, whole, metadata });
+    await pressShortcut("/fixtures/code-editors.html");
+  }
+  async function expectCopy(expected, message) {
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message }).toBe(expected);
+    await expect.poll(readHistoryTexts, { message }).toEqual([expected]);
+  }
+  async function expectNoCopy(message) {
+    await page.waitForTimeout(300);
+    expect(await readClipboard(page), message).toBe("");
+    expect(await readHistoryTexts(), message).toEqual([]);
+  }
+  await page.evaluate(function () {
+    window.pageCopies = 0;
+    document.addEventListener("copy", function () { window.pageCopies += 1; });
+  });
+  const whole = Array.from({ length: 60 }, function (_, index) { return "row" + (index + 1); }).join("\n");
+  for (const selector of ["#ace textarea", "#monaco textarea"]) {
+    for (const [part, expected] of [["row1\n\u2026row60", whole], ["row", "row"]]) {
+      await pressWithSelection(selector, part, expected);
+      await expectCopy(expected, selector);
+    }
+    await pressWithSelection(selector, "row1\n\u2026row60", "");
+    await expectNoCopy(selector);
+  }
+  // The selection goes before the line under the mouse.
+  const line = await page.locator("#monaco-edit-context .view-line").boundingBox();
+  await page.mouse.move(line.x + 20, line.y + 10);
+  await pressWithSelection("#monaco-edit-context .native-edit-context", "", whole);
+  await expectCopy(whole, "EditContext");
+  expect(await page.evaluate(function () { return window.pageCopies; })).toBe(0);
+
+  // The page keeps the copy from the editor.
+  await page.evaluate(function () {
+    window.addEventListener("copy", window.stopCopy = function (event) { event.stopImmediatePropagation(); }, true);
+  });
+  for (const selector of ["#ace textarea", "#monaco textarea"]) {
+    await pressWithSelection(selector, "row1\n\u2026row60", whole);
+    await expectNoCopy(selector);
+  }
+  await page.evaluate(function () { window.removeEventListener("copy", window.stopCopy, true); });
+
+  await page.locator("#ace textarea").evaluate(function (textarea) { textarea.readOnly = false; });
+  await pressWithSelection("#ace textarea", "row1", whole);
+  await expectNoCopy("editable");
+
+  // Without a selection the line under the mouse is meant, and on the empty page the line of the caret.
+  await page.locator("#ace textarea").evaluate(function (textarea) { textarea.readOnly = true; });
+  const caret = '{"version":1,"isFromEmptySelection":true}';
+  await pressWithSelection("#monaco-edit-context .native-edit-context", "", "caret line\n", caret);
+  await expectCopy("  return text;", "line under the mouse");
+  await page.mouse.move(1000, 600);
+  await pressWithSelection("#monaco-edit-context .native-edit-context", "", "caret line\n", caret);
+  await expectCopy("caret line", "EditContext");
+  await pressWithSelection("#ace textarea", "caret line", "", caret);
+  await expectCopy("caret line", "Ace");
+  await pressWithSelection("#monaco textarea", "row1\nrow2", "", caret);
+  await expectNoCopy("Monaco");
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
+  await page.close();
+});
+
+test("a line pinned to the top of a Monaco viewer is copied whole", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  await page.locator("#monaco .overflow-guard").evaluate(function (editor) {
+    editor.insertAdjacentHTML("beforeend", '<div class="overlayWidgets"><div class="sticky-widget" style="position: absolute; top: 0; width: 400px; height: 40px; background: #fff">'
+      + '<div style="position: absolute"><span class="sticky-line-number" style="display: block; height: 20px">7</span><span class="sticky-line-number" style="display: block; height: 20px">8</span></div>'
+      + '<div style="margin-left: 30px"><span class="sticky-line-content" style="display: block; height: 20px"><span><span>function</span><span>&nbsp;outer()&nbsp;{</span></span></span>'
+      + '<span class="sticky-line-content" style="display: block; height: 20px"><span><span>&nbsp;&nbsp;if</span><span>&nbsp;(a)&nbsp;{</span></span></span></div></div></div>');
+  });
+  for (const [selector, expected] of [
+    [".sticky-line-content:nth-child(1) span span", "function outer() {"],
+    [".sticky-line-content:nth-child(2) span span:nth-child(2)", "  if (a) {"],
+    [".sticky-line-number:nth-child(2)", "  if (a) {"],
+  ]) {
+    await clearClipboard(page);
+    await altClickAt(page, selector);
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+  await page.close();
+});
+
+test("the marks of invisible characters in Ace and the drawn tabs of CodeMirror 5 are copied as the characters", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  await page.evaluate(function () {
+    document.querySelector("#ace .ace_line").innerHTML = '<span class="ace_indent-guide ace_invisible ace_invisible_tab">\u2014\u2014\u2014\u2014</span>let'
+      + '<span class="ace_invisible ace_invisible_space">\u00B7\u00B7</span>a<span class="ace_invisible ace_invisible_space">\u30FB</span>= "\u00B7";<span class="ace_invisible ace_invisible_eol">\u00AC</span>';
+    document.querySelector("#cm5 pre").innerHTML = '<span><span class="cm-tab" role="presentation" cm-text="\t">    </span><span>let</span> b;</span>';
+    document.querySelector("#highlighted").innerHTML = 'Open the <span class="cm-tab">Settings</span> tab';
+  });
+  for (const [selector, expected] of [["#ace .ace_line", "\tlet  a\u3000= \"\u00B7\";"], ["#cm5 pre", "\tlet b;"], ["#highlighted", "Open the Settings tab"]]) {
+    await clearClipboard(page);
+    await altClickAt(page, selector);
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+  await page.close();
+});
+
+test("a native copy in an Ace or Monaco editor is stored whole, as the editor copies it", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  async function pressCopy(selector, whole) {
+    await clearHistory();
+    await page.locator(selector).evaluate(function (input, text) {
+      if (input.nodeName === "TEXTAREA") {
+        input.value = "row1";
+        input.select();
+      }
+      input.tabIndex = 0;
+      input.focus();
+      input.oncopy = function (event) {
+        if (text) {
+          event.clipboardData.setData("text/plain", text);
+          event.preventDefault();
+        }
+      };
+    }, whole);
+    await page.keyboard.press("Control+c");
+  }
+  const whole = Array.from({ length: 60 }, function (_, index) { return "row" + (index + 1); }).join("\n");
+  for (const selector of ["#ace textarea", "#monaco textarea", "#monaco-edit-context .native-edit-context"]) {
+    await pressCopy(selector, whole);
+    await expect.poll(readHistoryTexts, { message: selector }).toEqual([whole]);
+    expect((await readClipboard(page)).replace(/\r\n/g, "\n"), selector).toBe(whole);
+  }
+  // The editor leaves this copy to the browser.
+  await pressCopy("#ace textarea", "");
+  await expect.poll(readHistoryTexts).toEqual(["row1"]);
+
+  await page.evaluate(function () {
+    const field = document.body.appendChild(document.createElement("input"));
+    field.type = "password";
+    field.value = "s3cret value";
+  });
+  await pressCopy("#ace textarea", "s3cret value");
+  await page.waitForTimeout(300);
+  expect(await readClipboard(page)).toBe("s3cret value");
+  expect(await readHistoryTexts()).toEqual([]);
+  await page.close();
+});
+
 test("with safe mode off, one line of an editable Ace editor is copied", async function () {
   await updateSyncSettings({ avoidEditable: false });
   const { page } = await openPage("fixtures/code-editors.html");
@@ -584,10 +816,19 @@ test("a MathJax 3 or native MathML formula without TeX is written out on one lin
   await expectCopy("(a^2)/2", function () { return altClick(page.locator("#native mfrac")); });
   expect(await readClipboardHtml(page)).toContain("(a^2)/2");
   await expectCopy("$\\frac{p}{q}$", function () { return altClick(page.locator("#native-tex mfrac")); });
+  await expectCopy("{}_6^14 C", function () { return altClick(page.locator("#isotope mi").first()); });
+  await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#isotope")); });
+  await expectCopy("Carbon {}_6^14 C and {}_2^4 He^(2+) decay.", function () { return altClick(page.locator("#isotope")); });
+  await page.evaluate(function () { getSelection().removeAllRanges(); });
   await expectCopy("[Lemma\\_1 a\\_b](https://example.com/lemma)", function () { return altClick(page.locator("#link a")); });
   await expectCopy("a=b\nc=d", function () { return altClick(page.locator("#aligned mtr").first()); });
   expect(await readClipboardHtml(page)).toMatch(/a=b<br>c=d/);
+  await expectCopy("(A+B)^\u203E=ln(a/b)", function () { return altClick(page.locator("#grouped mfrac")); });
+  await expectCopy("x+if y is prime", function () { return altClick(page.locator("#action mi")); });
+  await expectCopy("x+y=2\nx-y=0", function () { return altClick(page.locator("#system mtr").first()); });
+  await expectCopy("$\\sqrt[3]{x}$", function () { return altClick(page.locator("#wikipedia-mathml mroot")); });
   // The TeX of the hidden copy stands for the image.
+  await expectCopy("$u+v$", function () { return altClick(page.locator("#old-wikipedia img")); });
   await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#old-wikipedia")); });
   await expectCopy("Then $u+v$ ends.", function () { return altClick(page.locator("#old-wikipedia")); });
   expect(await readClipboardHtml(page)).toMatch(/Then <span>.*<span>\$u\+v\$<\/span><\/span> ends\./);
@@ -624,6 +865,32 @@ test("a MathJax 3 or native MathML formula without TeX is written out on one lin
   await expectCopy("n k", function () { return altClick(page.locator("#twin math").first()); });
   await page.evaluate(function () { getSelection().removeAllRanges(); });
 
+  await page.close();
+});
+
+test("the image of a formula that is hidden from screen readers is copied once in a list, a table and a link", async function () {
+  const { page } = await openPage("fixtures/mathml-formulas.html");
+  await page.evaluate(function () {
+    const formula = document.querySelector("#old-wikipedia > span").outerHTML;
+    const withoutTex = formula.replace(/<annotation.*<\/annotation>/, "");
+    document.body.innerHTML = `<ul><li>Item ${formula} here</li></ul><table><tr><td>Cell ${formula} here</td></tr></table>`
+      + `<a href="https://example.com/">Link ${formula} here</a><ol><li>Bare ${withoutTex} here</li></ol>`;
+  });
+  for (const [selector, expected] of [
+    ["ul li", "- Item $u+v$ here"],
+    ["td", "Cell $u+v$ here"],
+    ["a", "[Link $u+v$ here](https://example.com/)"],
+    ["ol li", "1. Bare u here"],
+  ]) {
+    await clearClipboard(page);
+    await page.locator(selector).click({ modifiers: ["Alt"], position: { x: 5, y: 8 } });
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+    if (selector !== "ol li") {
+      expect((await readClipboardHtml(page)).split("$u+v$").length, selector).toBe(2);
+    }
+  }
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
   await page.close();
 });
 
@@ -741,7 +1008,7 @@ test("the wheel widens a drawn MathJax formula to its own sentence", async funct
     await page.mouse.wheel(0, -100);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await page.keyboard.up("Alt");
-    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: selector }).toBe(expected);
     await page.mouse.move(1, 1);
   }
   await clearHistory();
@@ -1015,6 +1282,80 @@ test("copies disabled controls and the label of a checkbox", async function () {
   await page.close();
 });
 
+test("copies once when the page redraws the pressed text before the release", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  await page.bringToFront();
+  await page.evaluate(function () {
+    window.releases = 0;
+    window.addEventListener("mouseup", function () { window.releases += 1; });
+    window.addEventListener("pointerdown", function () {
+      const plain = document.querySelector("#plain");
+      plain.replaceWith(plain.cloneNode(true));
+    });
+  });
+  const box = await page.locator("#plain").boundingBox();
+  const [x, y] = [box.x + 10, box.y + box.height / 2];
+  async function press(options) {
+    await page.mouse.move(x, y);
+    if (options.alt) await page.keyboard.down("Alt");
+    await page.mouse.down({ button: options.button });
+    await page.mouse.move(x + (options.drag || 0), y);
+    await page.mouse.up({ button: options.button });
+    await page.keyboard.up("Alt");
+  }
+
+  for (const options of [{ alt: true, drag: 30 }, { alt: true, button: "middle" }, { alt: false }]) {
+    await clearClipboard(page);
+    await press(options);
+    await page.waitForTimeout(300);
+    expect(await readClipboard(page), JSON.stringify(options)).toBe("");
+  }
+
+  // Collecting would show a second copy of the same text.
+  await toggleCollect("/fixtures/frames-and-dialogs.html");
+  await page.evaluate(function () { window.releases = 0; });
+  await press({ alt: true });
+  await expect.poll(async function () { return readClipboard(page); }).toBe("Plain words");
+  expect(await page.evaluate(function () { return window.releases; })).toBe(1);
+  await toggleCollect("/fixtures/frames-and-dialogs.html");
+
+  // After a tap Chrome still sends the click.
+  await toggleCollect("/fixtures/frames-and-dialogs.html");
+  await clearClipboard(page);
+  const session = await page.context().newCDPSession(page);
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", modifiers: 1, touchPoints: [{ x, y }] });
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", modifiers: 1, touchPoints: [] });
+  await expect.poll(async function () { return readClipboard(page); }).toBe("Plain words");
+  await page.waitForTimeout(400);
+  expect(await readClipboard(page)).toBe("Plain words");
+  await toggleCollect("/fixtures/frames-and-dialogs.html");
+  await page.close();
+});
+
+test("a menu that closes on the press does not copy the text behind it", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  await page.bringToFront();
+  const box = await page.locator("#plain").boundingBox();
+  for (const type of ["pointerdown", "mousedown", "pointerup"]) {
+    await page.evaluate(function (options) {
+      const menu = document.createElement("div");
+      menu.textContent = "Banana";
+      Object.assign(menu.style, { position: "fixed", background: "white", left: options.box.x + "px", top: options.box.y + "px", width: "200px", height: options.box.height + "px" });
+      menu.addEventListener(options.type, function () { menu.remove(); });
+      document.body.append(menu);
+    }, { type, box });
+    await clearClipboard(page);
+    await page.keyboard.down("Alt");
+    await page.mouse.move(box.x + 10, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await page.waitForTimeout(300);
+    expect(await readClipboard(page), type).toBe("");
+  }
+  await page.close();
+});
+
 test("one click inside a disabled fieldset copies once", async function () {
   const { page } = await openPage("fixtures/frames-and-dialogs.html");
   await page.bringToFront();
@@ -1092,6 +1433,142 @@ test("the hover outline is raised above modal dialogs, popovers and fullscreen e
   await expect.poll(function () { return page.evaluate(function () { return window.overlayToggles; }); }).toBe(1);
   await page.keyboard.up("Alt");
   await page.close();
+});
+
+// The text of the live regions that a screen reader can reach: inert ones are left out.
+async function readLiveRegions(page) {
+  const session = await page.context().newCDPSession(page);
+  try {
+    const { nodes } = await session.send("Accessibility.getFullAXTree");
+    const byId = new Map(nodes.map(function (node) { return [node.nodeId, node]; }));
+    const getText = function (node) {
+      return node.role && node.role.value === "StaticText" ? node.name.value : (node.childIds || []).map(function (id) {
+        return byId.has(id) ? getText(byId.get(id)) : "";
+      }).join("");
+    };
+    return nodes.filter(function (node) { return !node.ignored && node.role && node.role.value === "status"; }).map(getText);
+  } finally {
+    await session.detach();
+  }
+}
+
+// Runs code beside the content script, whose changes to the built-in objects the page does not see.
+async function openContentWorld(page) {
+  const session = await page.context().newCDPSession(page);
+  const contexts = [];
+  session.on("Runtime.executionContextCreated", function (event) { contexts.push(event.context); });
+  await session.send("Runtime.enable");
+  const { frameTree } = await session.send("Page.getFrameTree");
+  const contextId = contexts.find(function (item) {
+    return item.origin === `chrome-extension://${extensionId}` && item.auxData.frameId === frameTree.frame.id;
+  }).id;
+  return {
+    evaluate: async function (expression) {
+      return (await session.send("Runtime.evaluate", { contextId, expression, returnByValue: true })).result.value;
+    },
+    close: function () { return session.detach(); },
+  };
+}
+
+test("a copy inside a modal dialog is announced through ariaNotify without touching the dialog", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  const world = await openContentWorld(page);
+  try {
+    await world.evaluate(`globalThis.announced = [];
+      Element.prototype.ariaNotify = function (text) { announced.push(this.id + ": " + text); };`);
+    await page.evaluate(function () {
+      const dialog = document.getElementById("dialog");
+      dialog.showModal();
+      window.dialogChanges = 0;
+      new MutationObserver(function () { window.dialogChanges += 1; }).observe(dialog, { childList: true, subtree: true, attributes: true });
+    });
+    await altClick(page.locator("#dialog-text"));
+    await expect.poll(function () { return world.evaluate("announced"); }).toEqual(["dialog: Copied! 2 words"]);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(function () { return window.dialogChanges; })).toBe(0);
+  } finally {
+    await world.close();
+    await page.close();
+  }
+});
+
+test("without ariaNotify a copy inside a modal dialog is announced and leaves nothing behind in the dialog", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  const world = await openContentWorld(page);
+  await world.evaluate("delete Element.prototype.ariaNotify");
+  await world.close();
+  const dialog = page.locator("#dialog");
+  const readDialog = function () {
+    return dialog.evaluate(function (element) {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height, scrollHeight: element.scrollHeight, text: element.textContent, children: element.children.length };
+    });
+  };
+  try {
+    await dialog.evaluate(function (element) {
+      element.style.cssText = "display: grid; gap: 20px;";
+      element.showModal();
+    });
+    const before = await readDialog();
+    for (let copy = 0; copy < 2; copy += 1) {
+      await altClick(page.locator("#dialog-text"));
+      await expect.poll(function () { return readLiveRegions(page); }).toEqual(["Copied! 2 words"]);
+      expect(await readOverlayBox(page, "cursor-toast")).not.toBeNull();
+      expect(await readDialog()).toEqual(Object.assign({}, before, { children: before.children + 1 }));
+      await expect.poll(readDialog).toEqual(before);
+    }
+
+    // The page removes the overlay while its live region is in the dialog.
+    const overlay = page.locator("[data-copy-text-overlay-root]");
+    await pressShortcut("/fixtures/frames-and-dialogs.html");
+    await expect.poll(readDialog).toMatchObject({ children: before.children + 1 });
+    await overlay.evaluate(function (element) { element.remove(); });
+    await pressShortcut("/fixtures/frames-and-dialogs.html");
+    await expect(overlay).toHaveCount(1);
+    expect(await overlay.evaluate(function (element) { return element.matches(":popover-open"); })).toBe(true);
+    expect(await readDialog()).toMatchObject({ children: before.children + 1 });
+    await expect.poll(readDialog).toEqual(before);
+
+    await dialog.evaluate(function (element) { element.close(); });
+    await altClick(page.locator("#plain"));
+    await expect.poll(function () { return readLiveRegions(page); }).toEqual(["Copied! 2 words"]);
+    expect(await readDialog()).toMatchObject({ children: before.children });
+  } finally {
+    await page.close();
+  }
+});
+
+test("the first copy without a preview changes a live region that was there before, empty", async function () {
+  const { page } = await openPage("fixtures/basic-copy.html");
+  const world = await openContentWorld(page);
+  const evaluate = world.evaluate;
+  try {
+    // The shadow roots are closed, so note them where the content script creates them, and read them on every frame.
+    await evaluate(`{
+      const attachShadow = Element.prototype.attachShadow;
+      globalThis.announced = [];
+      Element.prototype.attachShadow = function (options) {
+        const root = attachShadow.call(this, options);
+        const read = function () {
+          const region = root.querySelector("[role=status]");
+          if (region && this.isConnected && announced.at(-1) !== region.textContent) announced.push(region.textContent);
+          requestAnimationFrame(read);
+        }.bind(this);
+        requestAnimationFrame(read);
+        return root;
+      };
+    }`);
+    await expect(page.locator("[data-copy-text-overlay-root]")).toHaveCount(0);
+    await page.locator("#plain-text").hover();
+    await pressShortcut("/fixtures/basic-copy.html");
+    await expect.poll(async function () { return (await evaluate("announced")).length; }).toBeGreaterThan(1);
+    const announced = await evaluate("announced");
+    expect(announced[0]).toBe("");
+    expect(announced[1]).toMatch(/^Copied! \d+ words$/);
+  } finally {
+    await world.close();
+    await page.close();
+  }
 });
 
 test("copies rich targets from the basic fixture", async function () {
@@ -1728,6 +2205,38 @@ test("moving into a frame removes the outline of the outer page", async function
   }
 });
 
+test("releasing the modifier while another frame has the focus ends the outline and gives the wheel back", async function () {
+  const page = await openHtml("<button id='focus'>Focus</button><iframe style='display: block' width='600' height='300'"
+    + " srcdoc='<div style=height:400px>Above</div><p id=text>One sentence here. Another sentence here.</p><p>Next</p><div style=height:2000px>Below</div>'></iframe>");
+  const text = page.frameLocator("iframe").locator("#text");
+  const readScroll = function () { return text.evaluate(function () { return window.scrollY; }); };
+  const isOutlined = async function () { return ((await readOverlayBox(page, "preview")) || {}).visible; };
+  const holdAndRelease = async function () {
+    const box = await text.boundingBox();
+    await page.keyboard.down("Alt");
+    await page.mouse.move(box.x + 40, box.y + 8);
+    await page.mouse.move(box.x + 50, box.y + 8);
+    await expect.poll(isOutlined).toBe(true);
+    await page.keyboard.up("Alt");
+    return box;
+  };
+  try {
+    await page.locator("#focus").focus();
+    await text.evaluate(function () { window.scrollTo(0, 300); });
+
+    const box = await holdAndRelease();
+    await page.mouse.move(box.x + 60, box.y + 8);
+    await expect.poll(isOutlined).toBe(false);
+
+    await holdAndRelease();
+    await page.mouse.wheel(0, -100);
+    await expect.poll(readScroll).toBe(200);
+    expect(await isOutlined()).toBe(false);
+  } finally {
+    await page.close();
+  }
+});
+
 test("the shortcut copies the focused button while the pointer rests on the empty page", async function () {
   const page = await openHtml("<button id='go'>Focused button</button><main id='main' tabindex='-1'>Other text</main>");
   try {
@@ -1892,6 +2401,19 @@ test("unlocking a site lets the page be selected, right-clicked and copied", asy
     await page.locator("#locked").click({ button: "right" });
     await page.locator("#locked").dblclick();
     expect(await page.evaluate(function () { return window.blockedEvents; })).toEqual([]);
+
+    // The newest Monaco takes its keys through an EditContext instead of a text area.
+    expect(await page.evaluate(function () {
+      const input = document.createElement("div");
+      input.editContext = new EditContext();
+      input.tabIndex = 0;
+      document.body.append(input);
+      let seen = false;
+      input.addEventListener("keydown", function () { seen = true; });
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }));
+      input.remove();
+      return seen;
+    })).toBe(true);
 
     await updateSyncSettings({ unlockCopyDomains: [] });
     await expect.poll(function () {
@@ -2382,7 +2904,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.mouse.click(trailingPoint.x, trailingPoint.y);
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
-    return readClipboard(page);
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   }).toBe("First bold target words ending here.");
 
   await page.keyboard.down("Alt");
@@ -2392,7 +2914,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.mouse.click(inlinePoint.x, inlinePoint.y);
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
-    return readClipboard(page);
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   }).toBe("First bold target words ending here. Next sentence.");
 
   await page.keyboard.down("Alt");
@@ -2403,7 +2925,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.mouse.click(inlinePoint.x, inlinePoint.y);
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
-    return readClipboard(page);
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   }).toBe("First bold target words ending here. Next sentence.\n\nContainer sibling.");
 
   await page.keyboard.down("Alt");
@@ -2414,7 +2936,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.mouse.click(inlinePoint.x, inlinePoint.y);
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
-    return readClipboard(page);
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   }).toBe("bold target words");
 
   await page.close();
@@ -2797,7 +3319,7 @@ test("copies with a combined Alt+Ctrl modifier but not with Alt alone", async fu
   }
 });
 
-test("popup shows five recent copies, links to the full history and keeps transforms open", async function () {
+test("popup shows three recent copies, links to the full history and keeps transforms open", async function () {
   const seedPage = await openExtensionPage("popup.html");
   await seedPage.evaluate(async function () {
     const now = Date.now();
@@ -2818,8 +3340,8 @@ test("popup shows five recent copies, links to the full history and keeps transf
 
   const popupPage = await openExtensionPage("popup.html");
   try {
-    await expect(popupPage.locator("#history_list .history-item")).toHaveCount(5);
-    await expect(popupPage.getByRole("main").getByRole("list", { name: "Recent copies" }).getByRole("listitem")).toHaveCount(5);
+    await expect(popupPage.locator("#history_list .history-item")).toHaveCount(3);
+    await expect(popupPage.getByRole("main").getByRole("list", { name: "Recent copies" }).getByRole("listitem")).toHaveCount(3);
     await expect(popupPage.locator("#view_all_history")).toBeVisible();
     await expect(popupPage.locator("#view_all_history")).toContainText("(7)");
 
@@ -2851,6 +3373,163 @@ test("popup shows five recent copies, links to the full history and keeps transf
     });
     await cleanupPage.close();
   }
+});
+
+async function seedHistory(texts) {
+  const page = await openExtensionPage("popup.html");
+  await page.evaluate(function (items) {
+    return chrome.storage.local.set({
+      copyHistory: items.map(function (text, index) { return { id: "seed-" + index, text, source: "click", createdAt: Date.now() - index * 1000 }; }),
+    });
+  }, texts);
+  await page.close();
+}
+
+test("the popup has one scroller, shows history on open and ends a long address with an ellipsis", async function () {
+  await seedHistory(["https://example.com/" + "a".repeat(200), "Second", "Third", "Fourth"]);
+  const popupPage = await openExtensionPage("popup.html");
+  try {
+    await popupPage.setViewportSize({ width: 370, height: 600 });
+    const items = popupPage.locator(".history-item");
+    await expect(items).toHaveCount(3);
+    await expect(items.first()).toBeInViewport({ ratio: 1 });
+    expect(await popupPage.evaluate(function () {
+      return Array.from(document.body.querySelectorAll("*")).filter(function (element) {
+        return /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight;
+      }).length;
+    })).toBe(0);
+    await popupPage.setViewportSize({ width: 420, height: 600 });
+    for (const path of ["popup.html", "options.html#history"]) {
+      await popupPage.goto(`chrome-extension://${extensionId}/${path}`);
+      const snippet = popupPage.locator(".history-snippet").first();
+      await expect(snippet).toHaveText(/\.\.\.$/);
+      expect(await snippet.evaluate(function (element) {
+        return element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight;
+      })).toBe(true);
+    }
+  } finally {
+    await popupPage.close();
+    await clearHistory();
+  }
+});
+
+test("the keyboard focus stays in the history list after copying again and deleting", async function () {
+  for (const path of ["popup.html", "options.html#history"]) {
+    await seedHistory(["Entry one", "Entry two", "Entry three"]);
+    const page = await openExtensionPage(path);
+    const button = function (name) { return page.getByRole("button", { name, exact: true }); };
+    const items = page.locator(".history-item");
+    try {
+      await page.evaluate(function () { navigator.clipboard.writeText = async function () {}; });
+      await expect(items).toHaveCount(3);
+
+      await button("Copy again: Entry two").focus();
+      await page.keyboard.press("Enter");
+      await expect(items.first()).toContainText("Entry two");
+      await expect(button("Copy again: Entry two")).toBeFocused();
+
+      // The order is now two, one, three. A held key must not go on deleting.
+      await button("Delete: Entry one").focus();
+      await page.keyboard.down("Enter");
+      await expect(items).toHaveCount(2);
+      await expect(button("Delete: Entry three")).toBeFocused();
+      await page.keyboard.down("Enter");
+      await page.waitForTimeout(300);
+      await page.keyboard.up("Enter");
+      await expect(items).toHaveCount(2);
+
+      await page.keyboard.press("Enter");
+      await expect(items).toHaveCount(1);
+      await expect(button("Delete: Entry two")).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(items).toHaveCount(0);
+      await expect(page.locator(".history-list")).toBeFocused();
+    } finally {
+      await page.close();
+      await clearHistory();
+    }
+  }
+});
+
+test("Space after deleting an entry with the mouse does not delete the next one", async function () {
+  for (const path of ["popup.html", "options.html#history"]) {
+    await seedHistory(["Entry one", "Entry two", "Entry three"]);
+    const page = await openExtensionPage(path);
+    try {
+      const items = page.locator(".history-item");
+      await expect(items).toHaveCount(3);
+      await page.getByRole("button", { name: "Delete: Entry two", exact: true }).click();
+      await expect(items).toHaveCount(2);
+      await page.keyboard.press("Space");
+      await page.waitForTimeout(300);
+      await expect(items).toHaveCount(2);
+    } finally {
+      await page.close();
+      await clearHistory();
+    }
+  }
+});
+
+test("the keyboard focus stays on its history entry when another copy arrives", async function () {
+  const addCopy = async function (text) {
+    const serviceWorker = await getServiceWorker();
+    await serviceWorker.evaluate(async function (newText) {
+      const { copyHistory } = await chrome.storage.local.get("copyHistory");
+      await chrome.storage.local.set({ copyHistory: [{ id: "new-" + newText, text: newText, source: "click", createdAt: Date.now() }].concat(copyHistory) });
+    }, text);
+  };
+  await seedHistory(["Entry one", "Entry two", "Entry three"]);
+  let page = await openExtensionPage("options.html#history");
+  const button = function (name) { return page.getByRole("button", { name, exact: true }); };
+  const items = page.locator(".history-item");
+  try {
+    await page.evaluate(function () { navigator.clipboard.writeText = async function () {}; });
+    await page.locator("#history_bulk_toggle_button").click();
+    const checkbox = page.getByRole("checkbox", { name: "Entry two" });
+    await checkbox.focus();
+    await addCopy("Entry four");
+    await expect(items).toHaveCount(4);
+    await expect(checkbox).toBeFocused();
+
+    await button("Transform: Entry two").focus();
+    await page.keyboard.press("Enter");
+    await button("UPPER: Entry two").focus();
+    // The result is a new entry at the top.
+    await page.keyboard.press("Enter");
+    await expect(items).toHaveCount(5);
+    await expect(button("UPPER: Entry two")).toBeFocused();
+    await page.close();
+
+    // The popup shows three entries, so a new copy pushes out the last one.
+    await seedHistory(["Entry one", "Entry two", "Entry three"]);
+    page = await openExtensionPage("popup.html");
+    await button("Delete: Entry three").focus();
+    await addCopy("Entry four");
+    await expect(button("Delete: Entry three")).toHaveCount(0);
+    await expect(button("Copy again: Entry two")).toBeFocused();
+  } finally {
+    await page.close();
+    await clearHistory();
+  }
+});
+
+test("every button of a history entry names its entry, briefly", async function () {
+  await seedHistory(["First entry " + "with many words ".repeat(20), "Second entry"]);
+  for (const path of ["popup.html", "options.html#history"]) {
+    const page = await openExtensionPage(path);
+    try {
+      await expect(page.locator(".history-item")).toHaveCount(2);
+      const names = await page.locator(".history-item button").evaluateAll(function (buttons) {
+        return buttons.map(function (button) { return button.getAttribute("aria-label"); });
+      });
+      expect(new Set(names).size).toBe(names.length);
+      expect(names).toContain("Delete: Second entry");
+      expect(names).toContain("Copy again: First entry with many words with many...");
+    } finally {
+      await page.close();
+    }
+  }
+  await clearHistory();
 });
 
 test("saves popup and link format settings with excluded domains roundtrip", async function () {
@@ -2942,14 +3621,25 @@ test("the options page explains the gestures with the current keys and links to 
     const items = page.locator("#how_to_list li");
     await expect(items).toHaveCount(5);
     await expect(items.nth(0)).toContainText("Ctrl + Shift + click");
-    // Chromium gives an extension loaded from the command line no keys, so show both cases.
-    await expect(items.nth(3)).toContainText("chrome://extensions/shortcuts");
+    await expect(items.nth(3)).toHaveText(/^Alt\+Shift\+Y copies /);
+    await expect(items.nth(4)).toHaveText(/^Alt\+Shift\+G turns /);
+
+    // Another extension or the user can take the keys away.
     await page.evaluate(function () {
-      chrome.commands.getAll = async function () { return [{ name: "toggle-collect-mode", shortcut: "Alt+Shift+A" }]; };
+      chrome.commands.getAll = async function () { return [{ name: "copy-focused-target", shortcut: "" }, { name: "toggle-collect-mode", shortcut: "" }]; };
+    });
+    for (const [uiLanguage, unset] of [["vi", /^Chưa đặt phím tắt .*chrome:\/\/extensions\/shortcuts\.$/], ["en", /^No shortcut is set .*chrome:\/\/extensions\/shortcuts\.$/]]) {
+      await page.evaluate(function (language) { return chrome.storage.sync.set({ uiLanguage: language }); }, uiLanguage);
+      await expect(items.nth(3)).toHaveText(unset);
+      await expect(items.nth(4)).toHaveText(unset);
+    }
+
+    await page.evaluate(function () {
+      chrome.commands.getAll = async function () { return [{ name: "toggle-collect-mode", shortcut: "Alt+Shift+G" }]; };
       return chrome.storage.sync.set({ keyboardShortcutEnabled: false });
     });
     await expect(items).toHaveCount(4);
-    await expect(items.nth(3)).toContainText("Alt+Shift+A");
+    await expect(items.nth(3)).toContainText("Alt+Shift+G");
     const { version } = JSON.parse(fs.readFileSync(path.join(EXTENSION_ROOT, "manifest.json"), "utf8"));
     for (const target of [page, popupPage]) {
       await expect(target.locator("#version_link")).toContainText(version);

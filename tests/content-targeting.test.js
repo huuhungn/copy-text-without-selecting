@@ -63,6 +63,38 @@ test("cross-root containment compares explicit text slice offsets before synthet
   assert.equal(targeting.doesTargetContain(fullParagraph, partialSentence), true);
 });
 
+test("the rows of a wrapped Monaco line are found by the numbers beside them", function () {
+  // Each row is its top, its number and whether folded code follows it; the DOM holds them in another order.
+  const getRows = function (rows, top) {
+    const numbers = rows.filter(function (row) { return row[1]; }).map(function (row) {
+      return {
+        textContent: row[1].replace("*", ""),
+        parentElement: { offsetTop: row[0] },
+        querySelector: function () { return row[1].endsWith("*") ? {} : null; },
+      };
+    });
+    const parent = {};
+    parent.children = rows.slice().reverse().map(function (row) {
+      return { offsetTop: row[0], parentElement: parent, querySelector: function () { return row[2] ? {} : null; } };
+    });
+    const line = parent.children.find(function (row) { return row.offsetTop === top; });
+    return createTargeting().getWrappedRows({ querySelectorAll: function () { return numbers; } }, line)
+      .map(function (row) { return row.offsetTop; });
+  };
+  assert.deepEqual(getRows([[0, "1"], [20, "2"], [40], [60], [80, "3"]], 40), [20, 40, 60]);
+  assert.deepEqual(getRows([[0, "1"], [20, "2"], [40], [60], [80, "3"]], 0), [0]);
+  assert.deepEqual(getRows([[0], [20], [40, "8"], [60, "9"], [80]], 20), [0, 20]);
+  assert.deepEqual(getRows([[0], [20], [40, "8"], [60, "9"], [80]], 80), [60, 80]);
+  // Folded code, and numbers that count from the line of the cursor (marked with *).
+  assert.deepEqual(getRows([[0, "1", true], [20, "7"], [40]], 40), [20, 40]);
+  assert.deepEqual(getRows([[0, "2"], [20], [40, "1"], [60, "57*"], [80], [100, "1"]], 80), [60, 80]);
+  // No numbers, or numbers on some lines only, do not tell a row from a line.
+  assert.deepEqual(getRows([[0], [20]], 20), [20]);
+  assert.deepEqual(getRows([[0, "1"], [20], [40, "10"], [60]], 20), [20]);
+  assert.deepEqual(getRows([[0], [20, "10"], [40]], 40), [40]);
+  assert.deepEqual(getRows([[0, "1"], [20], [40]], 20), [20]);
+});
+
 test("getElementNode maps a text node under a shadow root to its host", function () {
   const hadNode = "Node" in globalThis;
   const previousNode = globalThis.Node;

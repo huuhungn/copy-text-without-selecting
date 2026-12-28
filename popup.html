@@ -38,6 +38,15 @@
         </section>
 
         <section class="card">
+            <div class="row">
+                <h2 class="label" id="popup_history_title">Recent copies</h2>
+                <button class="button ghost small" id="clear_history" type="button">Clear history</button>
+            </div>
+            <div class="history-list" id="history_list" role="list" aria-labelledby="popup_history_title" tabindex="-1"></div>
+            <button class="button ghost small view-all" id="view_all_history" type="button" hidden>View all history</button>
+        </section>
+
+        <section class="card">
             <div class="stack">
                 <label class="label" id="popup_modifier_label" for="popup_meta_key">Copy modifier</label>
                 <select class="control" id="popup_meta_key">
@@ -81,15 +90,6 @@
                     </div>
                 </div>
             </details>
-        </section>
-
-        <section class="card">
-            <div class="row">
-                <h2 class="label" id="popup_history_title">Recent copies</h2>
-                <button class="button ghost small" id="clear_history" type="button">Clear history</button>
-            </div>
-            <div class="history-list" id="history_list" role="list" aria-labelledby="popup_history_title"></div>
-            <button class="button ghost small view-all" id="view_all_history" type="button" hidden>View all history</button>
         </section>
 
         <a class="version-link" id="version_link" href="https://github.com/huuhungn/copy-text-without-selecting/releases/latest" target="_blank" rel="noopener"></a>

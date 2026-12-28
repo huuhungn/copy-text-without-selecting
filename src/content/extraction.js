@@ -5,7 +5,7 @@ function createContentExtraction(context, targeting) {
   const FORMULA_SELECTOR = ".katex, mjx-container, math, img[class*='mwe-math']";
   const TEX_SELECTOR = 'annotation[encoding="application/x-tex"]';
   // A line of a Monaco or Ace viewer; a wrapped Ace line is a group of them. CodeMirror 5 draws each line as a <pre>.
-  const EDITOR_LINE_SELECTOR = ".monaco-editor .view-line, .ace_line_group, .ace_text-layer > .ace_line";
+  const EDITOR_LINE_SELECTOR = ".monaco-editor .view-line, .monaco-editor .sticky-line-content, .ace_line_group, .ace_text-layer > .ace_line";
   const MAX_ACCESSIBLE_LABEL_LENGTH = 500;
   // Line numbers and copy buttons that highlighters put inside a code block.
   const CODE_EXTRAS_SELECTOR = [
@@ -13,14 +13,29 @@ function createContentExtraction(context, targeting) {
     ".linenumber", ".react-syntax-highlighter-line-number", ".hljs-ln-numbers", ".gutter", ".rouge-gutter", ".blob-num",
   ].join(", ");
   // The combining mark for each accent MathML draws over a letter; a brace adds nothing to the text.
+  // Of the accents that share a mark, the first is the one written after a longer part.
   const MATH_ACCENTS = {
-    "\u2192": "\u20D7", "^": "\u0302", "\u02C6": "\u0302", "\u00AF": "\u0304", "\u2015": "\u0305", "\u203E": "\u0305",
-    "~": "\u0303", "\u02DC": "\u0303", "\u02D9": "\u0307", "\u00A8": "\u0308", "\u23DE": "",
+    "\u2192": "\u20D7", "\u02C6": "\u0302", "^": "\u0302", "\u00AF": "\u0304", "\u02C9": "\u0304", "\u203E": "\u0305", "\u2015": "\u0305",
+    "~": "\u0303", "\u02DC": "\u0303", "\u02D9": "\u0307", "\u00A8": "\u0308", "\u02C7": "\u030C", "\u02D8": "\u0306", "\u02DA": "\u030A",
+    "\u00B4": "\u0301", "\u02CA": "\u0301", "\u0060": "\u0300", "\u02CB": "\u0300", "\u23DE": "",
   };
-  const MATH_UNDER_ACCENTS = { "\u00AF": "\u0332", "\u2015": "\u0332", "\u203E": "\u0332", "_": "\u0332", "\u23DF": "" };
+  const MATH_UNDER_ACCENTS = { "\u203E": "\u0332", "\u00AF": "\u0332", "\u2015": "\u0332", "_": "\u0332", "\u23DF": "" };
+  // The signs that make an equation: comparisons, set relations and arrows.
+  const MATH_RELATION = "<=>\u2190-\u21FF\u2208-\u220D\u221D\u2225\u2226\u223C-\u228B\u228F-\u2292\u22A2-\u22AF\u22D6-\u22ED\u27F5-\u27FF\u2A7D-\u2ACC";
+  const MATH_OPERATOR = MATH_RELATION + "+\u2212\u00B1\u2213\u00D7\u00B7\u22C5\u2217*\u00F7/\u2215\\-";
+  const HAS_RELATION = new RegExp("[" + MATH_RELATION + "]");
+  const HAS_OPERATOR = new RegExp("[" + MATH_OPERATOR + "]");
+  const STARTS_WITH_RELATION = new RegExp("^[" + MATH_RELATION + "]");
+  // Not a sign that is itself a script, as in 0^+.
+  const ENDS_WITH_OPERATOR = new RegExp("(^|[^_^])[" + MATH_OPERATOR + "]$");
+  // The text on either side of a box that makes it a factor or a term, so that it needs brackets.
+  const TOUCHES_NEXT = new RegExp("[^\\s([{,;" + MATH_RELATION + "]$");
+  const TOUCHES_PREVIOUS = new RegExp("^[^\\s)\\]},;." + MATH_RELATION + "]");
   // Private characters that mark where a part of a formula ends, and where a fraction or a name begins or ends.
   const PART_END = "\uE000";
   const PART_EDGE = "\uE001";
+  // Ends the rows behind a lone brace, which needs a closing one only when something follows.
+  const ROWS_END = "\uE002";
   const SAFE_HTML_TAGS = new Set([
     "A", "B", "BLOCKQUOTE", "BR", "CODE", "DEL", "EM", "H1", "H2", "H3", "H4", "H5", "H6",
     "I", "LI", "OL", "P", "PRE", "S", "SPAN", "STRONG", "SUB", "SUP", "TABLE", "TBODY", "TD",
@@ -56,7 +71,7 @@ function createContentExtraction(context, targeting) {
       case "table":
         return sanitizeTableText(extractTableAsTsv(extractionContext.table));
       case "code":
-        return extractCodeText(extractionContext.container);
+        return extractCodeText(extractionContext.container, extractionContext.rows);
       case "list":
         return cleanText(extractListAsText(extractionContext.container) || collectVisibleLines(extractionContext.container)).trim();
       case "image":
@@ -123,7 +138,7 @@ function createContentExtraction(context, targeting) {
     }
 
     if (codeContainer) {
-      return { kind: "code", container: codeContainer };
+      return { kind: "code", container: codeContainer, rows: target.rows };
     }
 
     const listContainer = getClosestMatchingElement(element, "ul, ol");
@@ -342,6 +357,10 @@ function createContentExtraction(context, targeting) {
   }
 
   function getImageText(node) {
+    const tex = getTexSource(node);
+    if (tex) {
+      return tex;
+    }
     const source = node.currentSrc || node.src || "";
     const alternative = node.getAttribute("alt") || "";
     // An inline data: image is usually a lazy-loading placeholder; its description says more.
@@ -565,6 +584,12 @@ function createContentExtraction(context, targeting) {
       return;
     }
 
+    if (!options.slices && node.classList && node.classList.contains("cm-tab") && node.getAttribute("cm-text") === "\t") {
+      // CodeMirror 5 draws a tab as spaces.
+      writer.write("\t");
+      return;
+    }
+
     if (tagName === "BR") {
       if (!isLeftOut(style, options)) {
         writer.newLine();
@@ -647,7 +672,7 @@ function createContentExtraction(context, targeting) {
       return "";
     }
     const annotation = element.querySelector(TEX_SELECTOR);
-    const tex = annotation ? annotation.textContent.trim() : isMathJax ? getMathJaxSource(element) : "";
+    const tex = annotation ? annotation.textContent.trim() : getMathJaxSource(element);
     if (!tex) {
       // MathJax 3 keeps no TeX in the page, only the MathML it keeps for screen readers.
       const math = isMath ? element : isMathJax && element.querySelector("mjx-assistive-mml > math");
@@ -668,13 +693,18 @@ function createContentExtraction(context, targeting) {
   // Turns the marks, and MathML's own invisible operators (U+2061 to U+2064), into the spaces that keep two parts apart:
   // x^n y and 2 1/2, not x^ny and 21/2.
   function spaceMath(text) {
-    return text.replace(/([^\uE000\uE001\u2061-\u2064]?)([\uE000\uE001\u2061-\u2064]+)(?=(.?))/gsu, function (match, before, marks, after) {
+    const closed = text.replace(/\uE002(?=[\uE000-\uE002\u2061-\u2064\s]*[^\uE000-\uE002\u2061-\u2064\s])/g, "}").replace(/\uE002/g, "");
+    return closed.replace(/([^\uE000\uE001\u2061-\u2064]?)([\uE000\uE001\u2061-\u2064]+)(?=(.?))/gsu, function (match, before, marks, after, offset) {
+      // A bar opens when those in front of it are paired and another one follows.
+      const isOpening = /[([{\u27E8\u230A\u2308]/.test(after) || (/[|\u2016\u2223\u2225]/.test(after)
+        && closed.slice(0, offset).split(after).length % 2 === 1 && closed.slice(offset + match.length + 1).includes(after));
       const isSpaced = (marks.includes(PART_END) && /[\p{L}\p{N}]/u.test(after))
-        || (marks.includes(PART_EDGE) && /[\p{L}\p{N}\p{M})\]]/u.test(before) && /[\p{L}\p{N}([\u221A\u222B\u2211\u220F]/u.test(after))
+        || (marks.includes(PART_EDGE) && /[\p{L}\p{N}\p{M})\]]/u.test(before)
+          && (isOpening || /[\p{L}\p{N}\u221A\u2202\u2207\u220F-\u2211\u221E\u222B-\u2233]/u.test(after)))
         // U+2061 stands between a function and what it is applied to.
         || (marks.includes("\u2061") && /[^\s()\]},;]/.test(after))
         || (/\p{N}/u.test(before) && /\p{N}/u.test(after));
-      return before + (isSpaced && /[^\s([{]/.test(before) ? " " : "");
+      return before + (isSpaced && /[^\s([{_^]/.test(before) ? " " : "");
     }).replace(/ {2,}/g, " ");
   }
 
@@ -690,28 +720,72 @@ function createContentExtraction(context, targeting) {
       return /^(-|negative)/.test(width) || parseFloat(width) === 0 ? "" : parseFloat(width) >= 1 ? " " : PART_END;
     }
     const children = Array.from(node.children);
+    if (name === "mtext" && children.length) {
+      return Array.from(node.childNodes, function (child) { return child.localName === "math" ? linearMath(child) : child.textContent; }).join("");
+    }
     if (!children.length) {
-      const token = name === "mtext" ? node.textContent : node.textContent.trim();
+      let token = name === "mtext" ? node.textContent : node.textContent.trim();
+      if (node.getAttribute("mathvariant") === "double-struck") {
+        token = token.replace(/[A-Za-z0-9]/g, getDoubleStruck);
+      }
       // A name such as sin or mod is a word of its own.
       return name !== "mtext" && /^\p{L}[\p{L}\s]*\p{L}$/u.test(token) ? PART_EDGE + token + PART_END : token;
+    }
+    if (name === "mtable") {
+      const isEquation = isEquationTable(node);
+      return children.map(function (row) { return joinCells(row, isEquation); }).join(isEquation ? "\n" : "; ");
     }
     const parts = children.map(linearMath);
     // A part of several characters is bracketed, unless it is a single token or already stands between brackets.
     const group = function (index) {
       const part = parts[index] || "";
       const text = spaceMath(part).trim();
-      const isToken = !text.includes(" ") && children[index] && !unwrapMath(children[index]).children.length;
-      return isToken || isFencedMath(text) || Array.from(text.replace(/\p{M}/gu, "")).length < 2 ? part : "(" + part + ")";
+      const isToken = !/[ \u00A0]/.test(text) && children[index] && !unwrapMath(children[index]).children.length
+        && !(/[\p{L}\p{N}]/u.test(text) && HAS_OPERATOR.test(text));
+      return isToken || /^\p{N}+$/u.test(text) || isFencedMath(text) || Array.from(text.replace(/\p{M}/gu, "")).length < 2 ? part : "(" + part + ")";
     };
     const join = function () {
       return parts.reduce(function (text, part, index) {
-        // Dividing by a/b is not dividing by a.
-        const isDivisor = /[\u00F7/\u2215][\uE000\uE001\s]*$/.test(text) && unwrapMath(children[index]).localName === "mfrac";
-        return text + (isDivisor ? "(" + part + ")" : part);
+        const child = unwrapMath(children[index]);
+        const before = text.replace(/[\uE000-\uE002\u2061-\u2064]+$/, "");
+        // Dividing by a/b is not dividing by a, and sin(x/2) is not sin(x)/2.
+        if (child.localName === "mfrac" && /([\u00F7/\u2215\u2061][\uE000\uE001\s]*|[:\u2236][\uE000\uE001]*)$/.test(text)) {
+          return text + "(" + part + ")";
+        }
+        if (isBoxedMath(child)) {
+          const after = parts.slice(index + 1).join("").replace(/^[\uE000-\uE002\u2061-\u2064]+/, "");
+          // The invisible times sign keeps two numbers apart.
+          return text + "\u2062" + (TOUCHES_NEXT.test(before) || TOUCHES_PREVIOUS.test(after) ? group(index) : part) + "\u2062";
+        }
+        // Scripts without a base belong to the text in front of them, as in a chemical formula, or else to what follows.
+        if (/^msu[bp]/.test(child.localName) && /^[_^]/.test(part) && !/([\p{L}\p{M})\]}\u2032-\u2034]|[_^]\p{N}+)$/u.test(before)) {
+          return text + "{}" + part;
+        }
+        if (child.localName === "mtable" && before.endsWith("{") && !parts.slice(index + 1).join("").includes("}")) {
+          return text + part + ROWS_END;
+        }
+        return text + part;
       }, "");
     };
     const script = function (text) {
       return (parts[0].startsWith(PART_EDGE) ? PART_EDGE : "") + text + PART_END;
+    };
+    // A prime is written without the caret.
+    const superscript = function (index) {
+      return /^[\u2032-\u2034\u2057']+$/.test(parts[index]) ? parts[index] : "^" + group(index);
+    };
+    // Either script can be empty.
+    const scriptPair = function (lower, upper) {
+      return (spaceMath(parts[lower] || "").trim() && "_" + group(lower)) + (spaceMath(parts[upper] || "").trim() && superscript(upper));
+    };
+    const withScripts = function (scripts) { return scripts ? script(group(0) + scripts) : parts[0]; };
+    // As in TeX, {} stands between two pairs.
+    const scriptPairs = function (start, end) {
+      const pairs = [];
+      for (let index = start; index < end; index += 2) {
+        pairs.push(scriptPair(index, index + 1));
+      }
+      return pairs.filter(Boolean).join("{}");
     };
 
     switch (name) {
@@ -722,32 +796,48 @@ function createContentExtraction(context, targeting) {
           : PART_EDGE + group(0) + "/" + group(1) + PART_END + PART_EDGE;
       case "msqrt": return "\u221A(" + join() + ")";
       case "mroot": return "\u221A[" + parts[1] + "](" + parts[0] + ")";
-      case "msub": return script(group(0) + "_" + group(1));
-      // A prime is written without the caret.
-      case "msup": return script(group(0) + (/^[\u2032-\u2034\u2057']+$/.test(parts[1]) ? parts[1] : "^" + group(1)));
+      case "msub":
       case "msubsup":
-      case "munderover": return script(group(0) + "_" + group(1) + "^" + group(2));
+      case "munderover": return withScripts(scriptPair(1, 2));
+      case "msup": return withScripts(scriptPair(-1, 1));
+      case "mmultiscripts": {
+        const split = children.findIndex(function (child) { return child.localName === "mprescripts"; });
+        const before = split < 0 ? "" : scriptPairs(split + 1, children.length);
+        // The {} in front keeps the scripts before a symbol from reading as those of the text in front of it.
+        return (before && "{}" + before + PART_END) + script(group(0) + scriptPairs(1, split < 0 ? children.length : split));
+      }
       case "munder":
       case "mover": {
-        const mark = name === "mover" ? MATH_ACCENTS[parts[1]] : MATH_UNDER_ACCENTS[parts[1]];
-        return mark === undefined
-          ? script(group(0) + (name === "mover" ? "^" : "_") + group(1))
-          : Array.from(spaceMath(parts[0]), function (character) { return character + mark; }).join("");
+        const accents = name === "mover" ? MATH_ACCENTS : MATH_UNDER_ACCENTS;
+        const mark = /^\p{M}$/u.test(parts[1]) ? parts[1] : accents[parts[1]];
+        const base = spaceMath(parts[0]).trim();
+        if (mark === undefined) {
+          return withScripts(name === "mover" ? scriptPair(-1, 1) : scriptPair(1, -1));
+        }
+        if (!mark || !base) {
+          return parts[0];
+        }
+        // Over a number, as in a repeating decimal, a line over each digit reads as one line.
+        if (mark === "\u0305" && /^\d+$/.test(base)) {
+          return base.replace(/\d/g, "$&" + mark);
+        }
+        // A line over AB is not a line over A and another over B.
+        return Array.from(base.replace(/\p{M}/gu, "")).length === 1
+          ? base + mark
+          : script((isFencedMath(base) ? parts[0] : "(" + parts[0] + ")") + (name === "mover" ? "^" : "_")
+            + (Object.keys(accents).find(function (accent) { return accents[accent] === mark; }) || parts[1]));
       }
+      case "maction": return parts[parseInt(node.getAttribute("selection"), 10) - 1] || parts[0];
       case "mfenced": {
         const attribute = function (key, fallback) { return node.hasAttribute(key) ? node.getAttribute(key) : fallback; };
         return attribute("open", "(") + parts.join(attribute("separators", ",").trim().charAt(0)) + attribute("close", ")");
       }
-      case "mtable": return parts.join(getEquationWidth(node) ? "\n" : "; ");
-      case "mtr": return joinCells(node, parts);
-      // The first cell is the number of the equation.
-      case "mlabeledtr": return joinCells(node, parts.slice(1)) + " " + parts[0];
       default: return join();
     }
   }
 
   function unwrapMath(node) {
-    return /^(mrow|mstyle|mpadded)$/.test(node.localName) && node.children.length === 1 ? unwrapMath(node.children[0]) : node;
+    return /^(mrow|mstyle|mpadded)$/.test(node.localName) && node.children.length === 1 && !hasBorder(node) ? unwrapMath(node.children[0]) : node;
   }
 
   // Whether the first bracket is closed by the last character, unlike in (x-1)(x+1).
@@ -763,19 +853,77 @@ function createContentExtraction(context, targeting) {
     });
   }
 
-  // In a table of aligned equations, two or three cells side by side make up one equation.
-  function getEquationWidth(table) {
-    const columns = /^right (center )?left/.exec(table.getAttribute("columnalign") || "");
-    return columns ? columns[1] ? 3 : 2 : 0;
+  // Temml draws a box as a border.
+  function hasBorder(node) {
+    return /\bborder\s*:/.test(node.getAttribute("style") || "");
   }
 
-  function joinCells(row, cells) {
-    const width = getEquationWidth(row.parentElement) || 1;
-    const equations = [];
-    cells.forEach(function (cell, index) {
-      equations[Math.floor(index / width)] = (index % width ? equations[Math.floor(index / width)] + PART_EDGE : "") + cell;
+  // A brace or a box holds its part together, as brackets would.
+  function isBoxedMath(node) {
+    return node.localName === "menclose" || hasBorder(node)
+      || (/^m(over|under)$/.test(node.localName) && !!node.children[1] && /^[\u23DE\u23DF]$/.test(node.children[1].textContent.trim()));
+  }
+
+  function getDoubleStruck(character) {
+    const letter = { C: "\u2102", H: "\u210D", N: "\u2115", P: "\u2119", Q: "\u211A", R: "\u211D", Z: "\u2124" }[character];
+    const start = /\d/.test(character) ? 0x1D7D8 - 48 : /[a-z]/.test(character) ? 0x1D552 - 97 : 0x1D538 - 65;
+    return letter || String.fromCodePoint(start + character.charCodeAt(0));
+  }
+
+  // Without the number of the equation, which a labelled row starts with, and the empty cells KaTeX and Temml centre it with.
+  function getMathCells(row) {
+    return Array.from(row.children).slice(row.localName === "mlabeledtr" ? 1 : 0).filter(function (cell) {
+      const look = [cell.getAttribute("class"), cell.getAttribute("width"), cell.getAttribute("style")].join(" ");
+      return cell.textContent.trim() || !/\b(mtr-glue|mml-eqn-num|50%)/.test(look);
     });
-    return equations.filter(function (equation) { return width === 1 || spaceMath(equation).trim(); }).join(", ");
+  }
+
+  // The first letter of each cell's alignment, set on the table, on the cell, or by a class of Temml or Wikipedia.
+  function getCellAlignments(row) {
+    const columns = (row.parentElement.getAttribute("columnalign") || "center").trim().split(/\s+/);
+    return getMathCells(row).map(function (cell, index) {
+      const className = /(?:^|\s)(?:tml-|mwe-math-columnalign-)([rlc])/.exec(cell.getAttribute("class") || "");
+      return (cell.getAttribute("columnalign") || (className ? className[1] : columns[Math.min(index, columns.length - 1)])).charAt(0);
+    }).join("");
+  }
+
+  // Aligned equations are split in front of their signs, or have the signs in columns of their own.
+  function isEquationTable(table) {
+    const rows = Array.from(table.children);
+    const columns = rows.map(getCellAlignments).reduce(function (longest, row) { return row.length > longest.length ? row : longest; }, "");
+    return /^rl/.test(columns) || (/^rc[rl]/.test(columns) && rows.every(function (row) {
+      return getMathCells(row).every(function (cell, index) {
+        const text = cell.textContent.trim();
+        return columns[index] !== "c" || !/[\p{L}\p{N}]/u.test(text) || STARTS_WITH_RELATION.test(text);
+      });
+    }));
+  }
+
+  function joinCells(row, isEquation) {
+    const columns = getCellAlignments(row);
+    const cells = getMathCells(row).map(linearMath);
+    const texts = cells.map(function (cell) { return spaceMath(cell).trim(); });
+    return cells.reduce(function (text, cell, index) {
+      const before = spaceMath(text).trim();
+      const after = texts[index];
+      if (!index || (isEquation && !before)) {
+        return cell;
+      }
+      if (!isEquation) {
+        return text + (texts[index - 1].endsWith(",") ? " " : ", ") + cell;
+      }
+      if (!after) {
+        return text;
+      }
+      // An equation goes on after a sign, at a relation, and at a further term while it has no relation yet.
+      if (ENDS_WITH_OPERATOR.test(before) || STARTS_WITH_RELATION.test(after)
+        || (/^[+\u2212\u00B1\u2213-]/.test(after) && !HAS_RELATION.test(before))) {
+        return text + cell;
+      }
+      const isRightHandSide = texts[index - 1] && /^(rl|c.)$/.test(columns.slice(index - 1, index + 1));
+      const isSpaced = /^[\p{L}\p{N}]/u.test(after) && !/\s$/.test(text);
+      return text + (!isRightHandSide && !before.endsWith(",") ? ", " : isSpaced ? " " : PART_EDGE) + cell;
+    }, "") + (row.localName === "mlabeledtr" ? " " + linearMath(row.children[0]) : "");
   }
 
   // The formulas in an element, without the MathML that KaTeX and MathJax keep inside theirs.
@@ -796,9 +944,10 @@ function createContentExtraction(context, targeting) {
       && !!(next.querySelector(TEX_SELECTOR) || getMathJaxSource(next));
   }
 
-  // MathJax 4 puts the source on the drawing of the whole formula; Wikipedia keeps it in its own data attribute.
+  // MathJax 4 puts the source on the drawing of the whole formula; Wikipedia keeps it in its own data attribute, also on
+  // the MathML that its script has not drawn.
   function getMathJaxSource(element) {
-    const drawing = element.querySelector("[data-mml-node='math'], mjx-math");
+    const drawing = element.nodeName === "math" ? element : element.querySelector("[data-mml-node='math'], mjx-math");
     if (!drawing) {
       return "";
     }
@@ -897,19 +1046,35 @@ function createContentExtraction(context, targeting) {
     }).filter(Boolean).join("\n");
   }
 
-  function extractCodeText(container) {
+  function extractCodeText(container, lineRows) {
     // An editor line holds exactly its code. It is read as it stands: Monaco writes spaces as no-break spaces in a line
-    // that is not preformatted, and Ace splits a wrapped line into rows that must not become lines of their own.
+    // that is not preformatted, and a wrapped line is split into rows that must not become lines of their own.
     if (container.matches && container.matches(EDITOR_LINE_SELECTOR)) {
-      const rows = container.matches(".ace_line_group") ? Array.from(container.children) : [container];
+      const rows = container.matches(".ace_line_group") ? Array.from(container.children) : lineRows || [container];
       return cleanText(rows.map(function (row, index) {
-        // Each continuation row starts with a text node of its own that only indents it.
-        const indent = index && row.firstChild && row.firstChild.nodeType === Node.TEXT_NODE ? row.firstChild.textContent.length : 0;
-        return row.textContent.slice(indent);
+        // A continuation row can start with a part that only indents it: a text node in Ace, a span without a class in Monaco.
+        const indent = index && (row.querySelector(":scope > span > span[class='']:first-child")
+          || (row.firstChild && row.firstChild.nodeType === Node.TEXT_NODE && row.firstChild));
+        return readEditorRow(row).slice(indent ? indent.textContent.length : 0);
       }).join("")).replace(/\s+$/, "");
     }
     // Prompts and line numbers are often marked unselectable; that says nothing when all of the code is.
     return readCode(container, isUnselectable) || readCode(container, function () { return false; });
+  }
+
+  // Ace can draw marks in place of its spaces and tabs, and at the end of a line.
+  function readEditorRow(row) {
+    if (!row.querySelector(".ace_invisible")) {
+      return row.textContent;
+    }
+    const copy = row.cloneNode(true);
+    copy.querySelectorAll(".ace_invisible").forEach(function (mark) {
+      mark.textContent = mark.matches(".ace_invisible_eol") ? ""
+        : mark.matches(".ace_invisible_tab") ? "\t"
+          // The mark of a full-width space is the only one that is not a middle dot.
+          : mark.textContent.replace(/[^\u30FB]/g, " ").replace(/\u30FB/g, "\u3000");
+    });
+    return copy.textContent;
   }
 
   function readCode(container, isExtra) {
@@ -1201,6 +1366,7 @@ function createContentExtraction(context, targeting) {
     resolveExtractionContext,
     getClosestSemanticElement,
     getEnclosingFormula,
+    getTexSource,
     isCodeExtra,
     getAccessibleActionLabel,
     getAccessibleElementLabel,

@@ -95,7 +95,9 @@ var DEFAULT_SETTINGS = {
         how_to_double_click: "{key} + click đúp để copy link mở trang ngay tại đoạn chữ đó.",
         how_to_shortcut: "{shortcut} để copy phần đang bôi đen, phần tử đang focus hoặc phần tử dưới chuột.",
         how_to_collect: "{shortcut} để bật hoặc tắt chế độ gom: các lần copy được nối lại với nhau.",
-        shortcut_not_set: "Phím tắt đặt tại chrome://extensions/shortcuts", version_link: "Phiên bản {version} · Xem bản mới nhất",
+        how_to_shortcut_unset: "Chưa đặt phím tắt để copy phần đang bôi đen, phần tử đang focus hoặc phần tử dưới chuột. Đặt tại chrome://extensions/shortcuts.",
+        how_to_collect_unset: "Chưa đặt phím tắt cho chế độ gom, tức là nối các lần copy lại với nhau. Đặt tại chrome://extensions/shortcuts.",
+        version_link: "Phiên bản {version} · Xem bản mới nhất",
         history_replay_count: "Copy lại ×{n}", badge_long_text: "{n} nghìn ký tự",
         history_deleted: "Đã xóa mục lịch sử", history_selection_cleared: "Đã bỏ chọn", history_bulk_done: "Đã hoàn thành thao tác hàng loạt",
         popup_title: "Copy text with Alt-Click",
@@ -324,7 +326,7 @@ var DEFAULT_SETTINGS = {
         if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") return false;
         // Editors are let through only where their own DOM says read-only. Monaco keeps a read-only <textarea> beside its
         // EditContext even while editable, and without EditContext it sets aria-autocomplete only when the editor is created.
-        return !!element.closest(["[contenteditable]:not([contenteditable='false'])","[role='textbox']:not(.cm-content[contenteditable='false'])",
+        return !!element.closest(["[contenteditable]:not([contenteditable='false'])","[role='textbox']:not(.cm-content[contenteditable='false'], .native-edit-context[aria-autocomplete='none'])",
             // CodeMirror 5 gives code that it only highlights the class of its editors.
             ".CodeMirror:has(.CodeMirror-lines):not(:has(> div:first-child > textarea[readonly])):not(:has(.CodeMirror-code[contenteditable='false']))",
             ".cm-editor:not(:has(.cm-content[contenteditable='false']))", ".ProseMirror",
@@ -754,6 +756,49 @@ var DEFAULT_SETTINGS = {
             timer = setTimeout(reset, 4000);
         });
         button.addEventListener("blur", reset);
+    }
+
+    // The focus moves on after a delete, so a held Enter key would delete one entry after another.
+    function ignoreHeldEnter(event) {
+        if (event.repeat && event.key === "Enter") event.preventDefault();
+    }
+
+    // The history lists are rebuilt after every change, which would drop the keyboard focus to the page.
+    function rebuildKeepingFocus(list, rebuild) {
+        var focused = list.contains(document.activeElement) ? document.activeElement : null;
+        var getItems = function () { return Array.from(list.querySelectorAll(".history-item")); };
+        var focusedItem = focused && focused.closest(".history-item");
+        var index = getItems().indexOf(focusedItem);
+        var key = (focused && focused.dataset.focusKey) || "";
+        // A mouse user keeps the place on the page; a keyboard user has to see where the focus went.
+        var preventScroll = !!focused && !focused.matches(":focus-visible");
+        list.addEventListener("keydown", ignoreHeldEnter);
+        rebuild();
+        if (!focused) return;
+        var items = getItems();
+        var same = items.find(function (item) { return !!focusedItem && item.dataset.historyId === focusedItem.dataset.historyId; });
+        var item = same || items[Math.min(Math.max(index, 0), items.length - 1)];
+        // The next key press must not delete another entry, unless the user is deleting one after the other.
+        // After a mouse press no focus ring shows, so not even Space, meant to scroll, may reach a button of another entry.
+        if (preventScroll && !same) {
+            list.focus({ preventScroll: true });
+            return;
+        }
+        var isAllowed = !!same || !key.endsWith(":delete") || focused.dataset.pressed === "true";
+        [
+            item && isAllowed && item.querySelector('[data-focus-key$="' + CSS.escape(key.slice(key.lastIndexOf(":"))) + '"]'),
+            item && item.querySelector("button, input"),
+            list
+        ].some(function (target) {
+            if (target) target.focus({ preventScroll: preventScroll });
+            return document.activeElement === target;
+        });
+    }
+
+    // Each history entry has the same buttons, so their names say which entry they act on.
+    function setEntryButtonText(button, text, item) {
+        button.textContent = text;
+        button.setAttribute("aria-label", text + ": " + getTextSnippet(item.snippet || item.text, 40));
     }
 
     function formatModifier(metaKey) {
@@ -1303,6 +1348,8 @@ module.exports = {
     SMART_FORMATS: SMART_FORMATS,
     UI_MESSAGES: VI_MESSAGES,
     addConfirmedClick: addConfirmedClick,
+    rebuildKeepingFocus: rebuildKeepingFocus,
+    setEntryButtonText: setEntryButtonText,
     formatModifier: formatModifier,
     joinCopiedTexts: joinCopiedTexts,
     addHistoryLimitField: addHistoryLimitField,
