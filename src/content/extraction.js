@@ -10,7 +10,7 @@ function createContentExtraction(context, targeting) {
   // Line numbers and copy buttons that highlighters put inside a code block.
   const CODE_EXTRAS_SELECTOR = [
     "button", "[role='button']", ".line-numbers:not(pre, code)", ".line-numbers-rows", ".line-number", ".lineno", ".linenos",
-    ".linenumber", ".react-syntax-highlighter-line-number", ".hljs-ln-numbers", ".gutter", ".rouge-gutter", ".blob-num",
+    ".linenumber", ".react-syntax-highlighter-line-number", ".hljs-ln-numbers", ".gutter", ".rouge-gutter", ".blob-num", "[aria-hidden='true']",
   ].join(", ");
   // The combining mark for each accent MathML draws over a letter; a brace adds nothing to the text.
   // Of the accents that share a mark, the first is the one written after a longer part.
@@ -374,14 +374,16 @@ function createContentExtraction(context, targeting) {
     return /^data:/i.test(source) ? alternative || source : source || alternative;
   }
 
-  // Visible text on one line, for labels, cells and list items.
+  // Visible text on one line, for cells and list items. One that shows only an icon is read as a screen reader does.
   function collectVisibleText(node, options) {
-    return collectVisibleLines(node, options).replace(/\s+/g, " ").trim();
+    const text = collectVisibleLines(node, options).replace(/\s+/g, " ").trim();
+    return text || collectVisibleLines(node, Object.assign({ withSpoken: true }, options)).replace(/\s+/g, " ").trim();
   }
 
   // Visible text the way the page lays it out: blocks and <br> start a new line, inline markup adds nothing.
   // options.skip(element) leaves an element out; options.slices limits the text to parts of some text nodes;
-  // options.asSelected reads those slices the way the browser copies a selection.
+  // options.asSelected reads those slices the way the browser copies a selection; options.withSpoken adds the text that
+  // only screen readers get.
   function collectVisibleLines(node, options) {
     if (!node || !((options && options.asSelected) || targeting.isNodeVisible(node))) {
       return "";
@@ -574,7 +576,7 @@ function createContentExtraction(context, targeting) {
     const style = getStyle(node);
     const tagName = node.nodeName.toUpperCase();
     const cell = options.asSelected && /^T[DH]$/.test(tagName) && style.display !== "none" ? writer.startCell() : null;
-    const isShown = options.asSelected ? style.display !== "none" : targeting.isElementShown(node, style);
+    const isShown = options.asSelected ? style.display !== "none" : targeting.isElementShown(node, style, options.withSpoken);
     if (!isShown || isFormulaTwin(node) || (options.skip && options.skip(node))) {
       return;
     }
@@ -630,7 +632,9 @@ function createContentExtraction(context, targeting) {
     const start = writer.mark();
     // Like other fields, a text area adds nothing to the text around it: it can hold a secret, or an old value.
     (tagName === "TEXTAREA" ? [] : getComposedChildren(node)).forEach(function (child) {
-      writeComposedText(child, style, writer, options);
+      if (options.asSelected || !targeting.isRepeat(child)) {
+        writeComposedText(child, style, writer, options);
+      }
     });
     if (options.keepEmptyLines && writer.isEmptySince(start) && getTextBoundary(node, style) === "block") {
       writer.newLine();
@@ -1023,7 +1027,12 @@ function createContentExtraction(context, targeting) {
         return assignedNodes;
       }
     }
-    return Array.from((node.shadowRoot || node).childNodes || []);
+    return getShownChildNodes(node.shadowRoot || node);
+  }
+
+  // The text directly inside a closed <details>; targeting.isElementShown covers its elements.
+  function getShownChildNodes(node) {
+    return Array.from((node.nodeName === "DETAILS" && !node.open ? node.children : node.childNodes) || []);
   }
 
   function extractTableAsTsv(table) {
@@ -1260,14 +1269,14 @@ function createContentExtraction(context, targeting) {
       // The sanitizer drops MathML and images.
       return writeFormula(/^(math|IMG)$/.test(element.nodeName) ? inertDocument.createElement("span") : clone, tex);
     }
-    Array.from(element.childNodes).forEach(function (child) {
+    getShownChildNodes(element).forEach(function (child) {
       if (child.nodeType !== Node.ELEMENT_NODE) {
         if (!isIconName(child)) {
           clone.appendChild(inertDocument.importNode(child, false));
         }
-      } else if (isFormulaTwin(child)) {
+      } else if (isFormulaTwin(child) || targeting.isRepeat(child)) {
         return;
-      } else if (targeting.isElementShown(child, getStyle(child))) {
+      } else if (targeting.isElementShown(child, getStyle(child)) || isOnlySpoken(child)) {
         clone.appendChild(cloneVisible(child, inertDocument));
       } else if (/^T[DH]$/.test(child.nodeName) && getStyle(child).display !== "none") {
         // An invisible cell still takes up its column.
@@ -1275,6 +1284,12 @@ function createContentExtraction(context, targeting) {
       }
     });
     return clone;
+  }
+
+  // collectVisibleText reads such text too.
+  function isOnlySpoken(element) {
+    const holder = targeting.isElementShown(element, getStyle(element), true) && element.closest("td, th, li");
+    return !!holder && !collectVisibleLines(holder).trim();
   }
 
   function writeFormula(holder, source) {

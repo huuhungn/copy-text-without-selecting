@@ -796,14 +796,125 @@ function createContentTargeting(context, dependencies) {
     return true;
   }
 
-  // Looks at the element alone; isNodeVisible also checks its ancestors.
-  function isElementShown(element, style) {
-    // Monaco hides its view zones from screen readers only, and older wikis the image of a formula.
-    if (element.hidden || (element.getAttribute("aria-hidden") == "true" && !element.matches(".monaco-editor .view-zones")
-      && !(element.nodeName == "IMG" && extraction().getTexSource(element)))) {
+  // Looks at the element alone; isNodeVisible also checks its ancestors. Text that only screen readers get counts
+  // as shown when withSpoken is set.
+  function isElementShown(element, style, withSpoken) {
+    if (element.hidden || isFolded(element)
+      || (style && (style.display == "none" || style.visibility == "hidden" || style.contentVisibility == "hidden"))) {
       return false;
     }
-    return !style || (style.display != "none" && style.visibility != "hidden");
+    if (isAriaHidden(element)) {
+      return isSeenThoughAriaHidden(element, style);
+    }
+    // A formula out of sight, or a text whose drawing is split into pieces, is read in place of the drawing.
+    return withSpoken || !isOutOfSight(style) || holdsMath(element) || getSiblings(element).some(function (sibling) {
+      return isAriaHidden(sibling) && haveSameWords(sibling, element);
+    });
+  }
+
+  function isAriaHidden(element) {
+    return element.getAttribute("aria-hidden") == "true";
+  }
+
+  function isFolded(element) {
+    const parent = element.parentElement;
+    return !!parent && parent.nodeName == "DETAILS" && !parent.open && element !== parent.querySelector(":scope > summary");
+  }
+
+  // aria-hidden speaks to screen readers only. Its text is on the page, unless it is a mere sign, such as the # of a
+  // heading, or draws what an element for screen readers beside it says better.
+  function isSeenThoughAriaHidden(element, style) {
+    if (element.nodeName == "IMG") {
+      return !!extraction().getTexSource(element);
+    }
+    const siblings = getSiblings(element);
+    return !(style && style.opacity === "0") && !isOutOfSight(style)
+      && (hasWord(element) || siblings.some(function (sibling) { return isAriaHidden(sibling) && hasWord(sibling); }))
+      && !siblings.some(function (sibling) {
+        return holdsMath(sibling) || (isOutOfSight(window.getComputedStyle(sibling)) && haveSameWords(element, sibling));
+      })
+      && !isCutOff(element);
+  }
+
+  // The ways to hide text from the eye but not from screen readers.
+  function isOutOfSight(style) {
+    if (!style || !/^(absolute|fixed)$/.test(style.position)) {
+      return false;
+    }
+    const clip = String(style.clip).match(/-?[\d.]+|auto/g) || [];
+    return clip[1] - clip[3] <= 1 || clip[2] - clip[0] <= 1
+      || /^(inset\((50|100)%|polygon\(0px 0px, 0px 0px, 0px 0px)/.test(style.clipPath)
+      || parseFloat(style.left) <= -999 || parseFloat(style.top) <= -999
+      || (/hidden|clip/.test(style.overflow) && (parseFloat(style.width) <= 1 || parseFloat(style.height) <= 1));
+  }
+
+  // Closed panels and the other slides of a carousel are often aria-hidden, and only cut off by a box around them.
+  // shortcut: looks at the two nearest boxes, look further when a slider nests its slides deeper.
+  function isCutOff(element) {
+    const rect = element.getBoundingClientRect();
+    const parent = element.parentElement;
+    // What sticks out of an element without a size of its own says nothing about that element.
+    const boxes = rect.width && rect.height ? [element, parent, parent && parent.parentElement] : [element];
+    return boxes.some(function (box) {
+      if (!box || !/hidden|clip/.test(window.getComputedStyle(box).overflow)) {
+        return false;
+      }
+      const frame = box.getBoundingClientRect();
+      return Math.min(rect.right, frame.right) - Math.max(rect.left, frame.left) <= 1
+        || Math.min(rect.bottom, frame.bottom) - Math.max(rect.top, frame.top) <= 1;
+    });
+  }
+
+  function getSiblings(element) {
+    return [element.previousElementSibling, element.nextElementSibling].filter(Boolean);
+  }
+
+  function holdsMath(element) {
+    return [element, element.firstElementChild].some(function (node) { return !!node && node.nodeName == "math"; });
+  }
+
+  // Stops at the first word, since a page can be aria-hidden as a whole while a dialog is open.
+  function hasWord(element) {
+    if (element.nodeName == "svg" && !element.querySelector("text")) {
+      return false;
+    }
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      if (/[\p{L}\p{N}]/u.test(walker.currentNode.data)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Reads the first element only until it differs, since that can be the whole page.
+  function haveSameWords(element, other) {
+    let rest = getWords(other);
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const words = getWords(walker.currentNode);
+      if (!rest.startsWith(words)) {
+        return false;
+      }
+      rest = rest.slice(words.length);
+    }
+    return !rest;
+  }
+
+  function getWords(node) {
+    return node.textContent.replace(/[^\p{L}\p{N}]+/gu, "");
+  }
+
+  // A label that rolls over or a row that never ends shows its text twice; the copy is aria-hidden.
+  function isRepeat(node) {
+    return node.nodeType == Node.ELEMENT_NODE && isAriaHidden(node) && ["previousElementSibling", "nextElementSibling"].some(function (side) {
+      let sibling = node[side];
+      // shortcut: ten copies in a row, raise it when a page repeats a text more often.
+      for (let count = 0; count < 10 && sibling && isAriaHidden(sibling) && haveSameWords(sibling, node); count += 1) {
+        sibling = sibling[side];
+      }
+      return !!sibling && !isAriaHidden(sibling) && haveSameWords(sibling, node) && isElementShown(sibling, window.getComputedStyle(sibling));
+    });
   }
 
   function getRangeBoundingRect(range) {
@@ -1146,6 +1257,7 @@ function createContentTargeting(context, dependencies) {
     hasMeaningfulText,
     isNodeVisible,
     isElementShown,
+    isRepeat,
     getRangeBoundingRect,
     isPointInsideRect,
     shouldIgnoreElement,
