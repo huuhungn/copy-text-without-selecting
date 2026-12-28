@@ -4042,7 +4042,7 @@ test("options lists and the duration slider have names and items for screen read
 const SCREEN_READER_CSS = ".sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }";
 
 // Clicks #t in each piece of HTML and compares what is copied.
-async function expectCopies(cases, css) {
+async function expectHtmlCopies(cases, css) {
   const page = await openHtml("", SCREEN_READER_CSS + " body { font: 16px sans-serif; } " + (css || ""));
   try {
     for (const [html, expected] of cases) {
@@ -4057,7 +4057,7 @@ async function expectCopies(cases, css) {
 }
 
 test("text that is only hidden from screen readers is copied, but no sign or second copy of a text", async function () {
-  await expectCopies([
+  await expectHtmlCopies([
     ["<div><p>Pivot Mode</p><p><span id='t' aria-hidden='true'>avg(Rating)</span></p></div>", "avg(Rating)"],
     ["<div aria-hidden='true'><p>Behind a dialog</p><p id='t'>Second line</p></div>", "Second line"],
     ["<ul><li><span id='t'>Sum</span> <span aria-hidden='true'>of Sales</span></li></ul>", "- Sum of Sales"],
@@ -4086,7 +4086,7 @@ test("text that is only hidden from screen readers is copied, but no sign or sec
 });
 
 test("the content of a closed or skipped part of the page is not copied", async function () {
-  await expectCopies([
+  await expectHtmlCopies([
     ["<ul><li><b id='t'>Valid file</b><details><summary>More</summary>Loose <p>Closed text</p><ul><li>Closed item</li></ul></details></li></ul>", "- Valid file More"],
     ["<ul><li><b id='t'>Valid file</b><details open><summary>More</summary><p>Open text</p></details></li></ul>", "- Valid file More Open text"],
     ["<ul><li><b id='t'>Shown</b><div style='content-visibility: hidden'>Skipped <p>text</p></div></li></ul>", "- Shown"],
@@ -4105,7 +4105,7 @@ test("the content of a closed or skipped part of the page is not copied", async 
 
 test("text for screen readers is left out unless a cell, a link or a button has no other", async function () {
   const hidden = function (style) { return "<ul><li><b id='t'>Calories</b><span style='position: absolute; " + style + "'>sorted ascending</span></li></ul>"; };
-  await expectCopies([
+  await expectHtmlCopies([
     [hidden("width: 1px; height: 1px; overflow: hidden"), "- Calories"],
     [hidden("clip: rect(1px, 1px, 1px, 1px)"), "- Calories"],
     [hidden("clip: rect(0, 200px, auto, 0)"), "- Calories sorted ascending"],
@@ -4136,7 +4136,7 @@ test("text for screen readers is left out unless a cell, a link or a button has 
 test("a link or button is named by the text it shows, then by its label or the description of its image", async function () {
   const link = function (attributes, content) { return "<a id='t' href='https://example.com/a' " + attributes + ">" + content + "</a>"; };
   const image = "<img width='20' height='20' src='/icons/icon-48.png' alt='Watches'>";
-  await expectCopies([
+  await expectHtmlCopies([
     [link("aria-label='.editorconfig, (File)'", ".editorconfig"), "[.editorconfig](https://example.com/a)"],
     [link("", image + "<span>Watches</span>"), "[Watches](https://example.com/a)"],
     [link("", image), "[Watches](https://example.com/a)"],
@@ -4154,7 +4154,7 @@ test("a link or button is named by the text it shows, then by its label or the d
 });
 
 test("the name of an icon in an icon font is not copied", async function () {
-  await expectCopies([
+  await expectHtmlCopies([
     ["<ul><li><i class='icons'>folder</i> <span id='t'>Title</span></li></ul>", "- Title"],
     ["<ul><li><i id='t' class='icons'>folder</i> <span>Title</span></li></ul>", "- Title"],
     ["<button id='t' aria-label='Search'><i class='icons'>search</i></button>", "Search"],
@@ -4175,7 +4175,7 @@ test("a click on an empty transparent field copies the text it covers", async fu
   const select = function (style, value) {
     return "<div style='position: relative; width: 120px; height: 24px'>Lucy<input id='t' role='combobox' value='" + value + "' style='position: absolute; inset: 0; width: 100%; border: 0; " + style + "'></div>";
   };
-  await expectCopies([
+  await expectHtmlCopies([
     [select("opacity: 0", ""), "Lucy"],
     [select("opacity: 0", "typed"), "typed"],
     [select("", ""), ""],
@@ -4185,7 +4185,7 @@ test("a click on an empty transparent field copies the text it covers", async fu
 });
 
 test("direction marks at the ends of a copied text are left out", async function () {
-  await expectCopies([
+  await expectHtmlCopies([
     ["<a id='t' href='https://example.com/a'><code>\u200e.github/main.yml\u200e</code></a>", "[.github/main.yml](https://example.com/a)"],
     ["<p id='t'>\u2068Lucy\u2069</p>", "Lucy"],
     ["<p id='t'>\u200eBy \u2068Lucy\u2069</p>", "By \u2068Lucy\u2069"],

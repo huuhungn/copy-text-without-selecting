@@ -1229,6 +1229,9 @@ function createContentExtraction(context, targeting) {
   // On one line, with the indentation of code but not that of a page template, whose text starts on a line of its own.
   function getCellText(cell) {
     const text = collectVisibleLines(cell).replace(/\t/g, "    ").replace(/\s*\n\s*/g, " ").trimEnd();
+    if (!text) {
+      return collectVisibleText(cell);
+    }
     const isIndented = /^ {2}/.test(text)
       && !/^\s*\n/.test(targeting.getVisibleTextNodes(cell).find(function (node) { return node.textContent.trim(); }).textContent);
     return isIndented ? text : text.trimStart();
