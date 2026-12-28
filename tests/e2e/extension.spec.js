@@ -1743,6 +1743,38 @@ test("moving into a frame removes the outline of the outer page", async function
   }
 });
 
+test("releasing the modifier while another frame has the focus ends the outline and gives the wheel back", async function () {
+  const page = await openHtml("<button id='focus'>Focus</button><iframe style='display: block' width='600' height='300'"
+    + " srcdoc='<div style=height:400px>Above</div><p id=text>One sentence here. Another sentence here.</p><p>Next</p><div style=height:2000px>Below</div>'></iframe>");
+  const text = page.frameLocator("iframe").locator("#text");
+  const readScroll = function () { return text.evaluate(function () { return window.scrollY; }); };
+  const isOutlined = async function () { return ((await readOverlayBox(page, "preview")) || {}).visible; };
+  const holdAndRelease = async function () {
+    const box = await text.boundingBox();
+    await page.keyboard.down("Alt");
+    await page.mouse.move(box.x + 40, box.y + 8);
+    await page.mouse.move(box.x + 50, box.y + 8);
+    await expect.poll(isOutlined).toBe(true);
+    await page.keyboard.up("Alt");
+    return box;
+  };
+  try {
+    await page.locator("#focus").focus();
+    await text.evaluate(function () { window.scrollTo(0, 300); });
+
+    const box = await holdAndRelease();
+    await page.mouse.move(box.x + 60, box.y + 8);
+    await expect.poll(isOutlined).toBe(false);
+
+    await holdAndRelease();
+    await page.mouse.wheel(0, -100);
+    await expect.poll(readScroll).toBe(200);
+    expect(await isOutlined()).toBe(false);
+  } finally {
+    await page.close();
+  }
+});
+
 test("the shortcut copies the focused button while the pointer rests on the empty page", async function () {
   const page = await openHtml("<button id='go'>Focused button</button><main id='main' tabindex='-1'>Other text</main>");
   try {
