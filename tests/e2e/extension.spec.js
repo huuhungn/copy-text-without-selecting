@@ -646,6 +646,9 @@ test("a MathJax 3 or native MathML formula without TeX is written out on one lin
   await expectCopy("[Lemma\\_1 a\\_b](https://example.com/lemma)", function () { return altClick(page.locator("#link a")); });
   await expectCopy("a=b\nc=d", function () { return altClick(page.locator("#aligned mtr").first()); });
   expect(await readClipboardHtml(page)).toMatch(/a=b<br>c=d/);
+  await expectCopy("(A+B)^\u203E=ln(a/b)", function () { return altClick(page.locator("#grouped mfrac")); });
+  await expectCopy("x+if y is prime", function () { return altClick(page.locator("#action mi")); });
+  await expectCopy("x+y=2\nx-y=0", function () { return altClick(page.locator("#system mtr").first()); });
   // The TeX of the hidden copy stands for the image.
   await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#old-wikipedia")); });
   await expectCopy("Then $u+v$ ends.", function () { return altClick(page.locator("#old-wikipedia")); });

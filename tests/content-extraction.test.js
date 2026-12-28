@@ -122,6 +122,10 @@ test("MathML without TeX is written out on one line", function () {
   const of = function (name) { return mathml(name, {}, Array.from(arguments).slice(1)); };
   const over = function (base, accent) { return of("mover", base, mo(accent)); };
   const cell = function (attributes) { return mathml("mtd", attributes, Array.from(arguments).slice(1)); };
+  const mtext = function () {
+    const childNodes = Array.from(arguments);
+    return Object.assign(mathml("mtext", {}, childNodes), { children: childNodes.filter(isElement) });
+  };
   const table = function (attributes, rows) {
     return mathml("mtable", attributes, rows.map(function (cells) {
       return mathml("mtr", {}, cells.map(function (cell) { return mathml("mtd", {}, [cell]); }));
@@ -219,6 +223,20 @@ test("MathML without TeX is written out on one line", function () {
     [row(mi("P"), mo("("), of("mfrac", mn("1"), mi("n")), mo("|"), mi("x"), mo(")")), "P(1/n|x)"],
     [row(of("mfrac", mn("1"), mi("n")), mo("\u27E8"), mi("x"), mo("\u27E9")), "1/n \u27E8x\u27E9"],
     [row(of("mfrac", mn("1"), mi("n")), mo("\u2207"), mi("f")), "1/n \u2207f"],
+    // Empty scripts, and scripts without a base.
+    [of("msubsup", mi("x"), of("mrow"), mn("2")), "x^2"],
+    [row(of("msubsup", mi("x"), of("mrow"), of("mrow")), mi("y")), "xy"],
+    [row(mn("2"), of("msubsup", of("mrow"), mn("90"), row(of("mphantom", mn("2")), mn("227"))), mi("Th"), of("msup", of("mrow"), mo("+"))), "2{}_90^227 Th^+"],
+    [row(mi("H"), of("msub", of("mrow"), mn("2")), mi("O")), "H_2 O"],
+    [of("msubsup", mi("f"), mn("1"), mo("\u2032")), "f_1\u2032"],
+    // Only the part of an action that is shown.
+    [mathml("maction", { actiontype: "tooltip" }, [mi("x"), mathml("mtext", {}, "a tip")]), "x"],
+    [mathml("maction", { actiontype: "toggle", selection: "2" }, [mi("a"), mi("b")]), "b"],
+    [mtext(text("if "), mathml("b", {}, "x"), text(" is "), mathml("math", {}, [of("msup", mi("y"), mn("2"))])), "if x is y^2"],
+    // A token with an operator in it is not one block.
+    [of("mfrac", mathml("mtext", {}, "a+b"), mi("c")), "(a+b)/c"],
+    [of("mfrac", mi("speed"), mathml("mtext", {}, "km/h")), "speed/(km/h)"],
+    [row(mathml("mi", { mathvariant: "double-struck" }, "R"), mo("\u2192"), mi("R"), mathml("mi", { mathvariant: "double-struck" }, "k")), "\u211D\u2192R\u{1D55C}"],
     [of("semantics", row(mi("z")), mathml("annotation", {}, "TeX")), "z"],
     [of("munknown", mi("p"), mi("q")), "pq"],
   ].forEach(function ([formula, expected]) {

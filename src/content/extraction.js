@@ -694,7 +694,7 @@ function createContentExtraction(context, targeting) {
         // U+2061 stands between a function and what it is applied to.
         || (marks.includes("\u2061") && /[^\s()\]},;]/.test(after))
         || (/\p{N}/u.test(before) && /\p{N}/u.test(after));
-      return before + (isSpaced && /[^\s([{]/.test(before) ? " " : "");
+      return before + (isSpaced && /[^\s([{_^]/.test(before) ? " " : "");
     }).replace(/ {2,}/g, " ");
   }
 
@@ -710,8 +710,14 @@ function createContentExtraction(context, targeting) {
       return /^(-|negative)/.test(width) || parseFloat(width) === 0 ? "" : parseFloat(width) >= 1 ? " " : PART_END;
     }
     const children = Array.from(node.children);
+    if (name === "mtext" && children.length) {
+      return Array.from(node.childNodes, function (child) { return child.localName === "math" ? linearMath(child) : child.textContent; }).join("");
+    }
     if (!children.length) {
-      const token = name === "mtext" ? node.textContent : node.textContent.trim();
+      let token = name === "mtext" ? node.textContent : node.textContent.trim();
+      if (node.getAttribute("mathvariant") === "double-struck") {
+        token = token.replace(/[A-Za-z0-9]/g, getDoubleStruck);
+      }
       // A name such as sin or mod is a word of its own.
       return name !== "mtext" && /^\p{L}[\p{L}\s]*\p{L}$/u.test(token) ? PART_EDGE + token + PART_END : token;
     }
@@ -726,7 +732,7 @@ function createContentExtraction(context, targeting) {
       const text = spaceMath(part).trim();
       const isToken = !/[ \u00A0]/.test(text) && children[index] && !unwrapMath(children[index]).children.length
         && !(/[\p{L}\p{N}]/u.test(text) && HAS_OPERATOR.test(text));
-      return isToken || isFencedMath(text) || Array.from(text.replace(/\p{M}/gu, "")).length < 2 ? part : "(" + part + ")";
+      return isToken || /^\p{N}+$/u.test(text) || isFencedMath(text) || Array.from(text.replace(/\p{M}/gu, "")).length < 2 ? part : "(" + part + ")";
     };
     const join = function () {
       return parts.reduce(function (text, part, index) {
@@ -741,6 +747,10 @@ function createContentExtraction(context, targeting) {
           // The invisible times sign keeps two numbers apart.
           return text + "\u2062" + (TOUCHES_NEXT.test(before) || TOUCHES_PREVIOUS.test(after) ? group(index) : part) + "\u2062";
         }
+        // Scripts without a base belong to the text in front of them, as in a chemical formula, or else to what follows.
+        if (/^msu[bp]/.test(child.localName) && /^[_^]/.test(part) && !/([\p{L}\p{M})\]}\u2032-\u2034]|[_^]\p{N}+)$/u.test(before)) {
+          return text + "{}" + part;
+        }
         if (child.localName === "mtable" && before.endsWith("{") && !parts.slice(index + 1).join("").includes("}")) {
           return text + part + ROWS_END;
         }
@@ -754,12 +764,16 @@ function createContentExtraction(context, targeting) {
     const superscript = function (index) {
       return /^[\u2032-\u2034\u2057']+$/.test(parts[index]) ? parts[index] : "^" + group(index);
     };
-    // Pairs of a lower and an upper script, either of which can be empty. As in TeX, {} stands between two pairs.
+    // Either script can be empty.
+    const scriptPair = function (lower, upper) {
+      return (spaceMath(parts[lower] || "").trim() && "_" + group(lower)) + (spaceMath(parts[upper] || "").trim() && superscript(upper));
+    };
+    const withScripts = function (scripts) { return scripts ? script(group(0) + scripts) : parts[0]; };
+    // As in TeX, {} stands between two pairs.
     const scriptPairs = function (start, end) {
       const pairs = [];
       for (let index = start; index < end; index += 2) {
-        pairs.push((spaceMath(parts[index]).trim() && "_" + group(index))
-          + (spaceMath(parts[index + 1] || "").trim() && superscript(index + 1)));
+        pairs.push(scriptPair(index, index + 1));
       }
       return pairs.filter(Boolean).join("{}");
     };
@@ -772,10 +786,10 @@ function createContentExtraction(context, targeting) {
           : PART_EDGE + group(0) + "/" + group(1) + PART_END + PART_EDGE;
       case "msqrt": return "\u221A(" + join() + ")";
       case "mroot": return "\u221A[" + parts[1] + "](" + parts[0] + ")";
-      case "msub": return script(group(0) + "_" + group(1));
-      case "msup": return script(group(0) + superscript(1));
+      case "msub":
       case "msubsup":
-      case "munderover": return script(group(0) + "_" + group(1) + "^" + group(2));
+      case "munderover": return withScripts(scriptPair(1, 2));
+      case "msup": return withScripts(scriptPair(-1, 1));
       case "mmultiscripts": {
         const split = children.findIndex(function (child) { return child.localName === "mprescripts"; });
         const before = split < 0 ? "" : scriptPairs(split + 1, children.length);
@@ -788,7 +802,7 @@ function createContentExtraction(context, targeting) {
         const mark = /^\p{M}$/u.test(parts[1]) ? parts[1] : accents[parts[1]];
         const base = spaceMath(parts[0]).trim();
         if (mark === undefined) {
-          return script(group(0) + (name === "mover" ? "^" : "_") + group(1));
+          return withScripts(name === "mover" ? scriptPair(-1, 1) : scriptPair(1, -1));
         }
         if (!mark || !base) {
           return parts[0];
@@ -799,6 +813,7 @@ function createContentExtraction(context, targeting) {
           : script((isFencedMath(base) ? parts[0] : "(" + parts[0] + ")") + (name === "mover" ? "^" : "_")
             + (Object.keys(accents).find(function (accent) { return accents[accent] === mark; }) || parts[1]));
       }
+      case "maction": return parts[parseInt(node.getAttribute("selection"), 10) - 1] || parts[0];
       case "mfenced": {
         const attribute = function (key, fallback) { return node.hasAttribute(key) ? node.getAttribute(key) : fallback; };
         return attribute("open", "(") + parts.join(attribute("separators", ",").trim().charAt(0)) + attribute("close", ")");
@@ -833,6 +848,12 @@ function createContentExtraction(context, targeting) {
   function isBoxedMath(node) {
     return node.localName === "menclose" || hasBorder(node)
       || (/^m(over|under)$/.test(node.localName) && !!node.children[1] && /^[\u23DE\u23DF]$/.test(node.children[1].textContent.trim()));
+  }
+
+  function getDoubleStruck(character) {
+    const letter = { C: "\u2102", H: "\u210D", N: "\u2115", P: "\u2119", Q: "\u211A", R: "\u211D", Z: "\u2124" }[character];
+    const start = /\d/.test(character) ? 0x1D7D8 - 48 : /[a-z]/.test(character) ? 0x1D552 - 97 : 0x1D538 - 65;
+    return letter || String.fromCodePoint(start + character.charCodeAt(0));
   }
 
   // Without the number of the equation, which a labelled row starts with, and the empty cells KaTeX and Temml centre it with.
