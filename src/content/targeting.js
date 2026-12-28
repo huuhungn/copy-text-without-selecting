@@ -308,7 +308,7 @@ function createContentTargeting(context, dependencies) {
     let element = extraction().getEnclosingFormula(node) || getElementNode(node);
     while (element && element !== document.body && element !== document.documentElement) {
       const display = window.getComputedStyle ? window.getComputedStyle(element).display : "";
-      if (element.nodeName === "P" || element.nodeName === "LI" || display === "block" || display === "list-item" || display === "flex" || display === "grid") {
+      if (/^(P|LI|TD|TH)$/.test(element.nodeName) || display === "block" || display === "list-item" || display === "flex" || display === "grid") {
         return element;
       }
       element = extraction().getComposedParentElement(element);
@@ -360,9 +360,9 @@ function createContentTargeting(context, dependencies) {
       kind: "scope",
       node: element,
       rect: element.getBoundingClientRect ? element.getBoundingClientRect() : null,
-      text: extraction().collectVisibleLines(element, {
+      text: extraction().trimBlankLines(extraction().collectVisibleLines(element, {
         skip: function (child) { return child !== element && extraction().isCodeExtra(child); },
-      }).trim(),
+      })),
       textNodes: textNodes,
       textSlices: textNodes.map(createWholeTextSlice),
       scopeLevel: level,

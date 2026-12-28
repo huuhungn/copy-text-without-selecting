@@ -6,6 +6,7 @@ function createContentExtraction(context, targeting) {
   const TEX_SELECTOR = 'annotation[encoding="application/x-tex"]';
   // A line of a Monaco or Ace viewer; a wrapped Ace line is a group of them. CodeMirror 5 draws each line as a <pre>.
   const EDITOR_LINE_SELECTOR = ".monaco-editor .view-line, .monaco-editor .sticky-line-content, .ace_line_group, .ace_text-layer > .ace_line";
+  const TEXT_BLOCK_SELECTOR = "p, div, h1, h2, h3, h4, h5, h6, li, dt, dd, blockquote, pre, section, article, header, footer";
   const MAX_ACCESSIBLE_LABEL_LENGTH = 500;
   // Line numbers and copy buttons that highlighters put inside a code block.
   const CODE_EXTRAS_SELECTOR = [
@@ -76,7 +77,7 @@ function createContentExtraction(context, targeting) {
         return formulaRange ? getRangeLines(formulaRange) : cleanText(extractionContext.text).trim();
       }
       case "scope":
-        return finishLines(extractionContext.text || collectVisibleLines(extractionContext.node));
+        return finishLines(extractionContext.text || collectVisibleLines(extractionContext.node), true);
       case "table":
         return sanitizeTableText(extractTableAsTsv(extractionContext.table));
       case "code":
@@ -143,7 +144,13 @@ function createContentExtraction(context, targeting) {
     const table = getClosestMatchingElement(element, "table");
     // Highlighters lay out line numbers with a table around or inside the code block.
     if (table && !getClosestMatchingElement(codeContainer, "pre, " + EDITOR_LINE_SELECTOR)) {
-      return { kind: "table", table: table };
+      const codeLine = getCodeLine(codeContainer);
+      if (codeLine) {
+        return { kind: "code", container: codeLine };
+      }
+      if (!isLayoutTable(table)) {
+        return { kind: "table", table: table };
+      }
     }
 
     if (codeContainer) {
@@ -182,6 +189,69 @@ function createContentExtraction(context, targeting) {
       return child.nodeType !== Node.TEXT_NODE || !child.textContent.trim();
     });
     return isSplit ? block : container;
+  }
+
+  // A line of a diff or a file that is laid out as a table, unlike a piece of code inside the text of a cell.
+  function getCodeLine(code) {
+    const isLine = function (element) {
+      const style = getStyle(element);
+      return isPreformatted(style) && getTextBoundary(element, style) === "block";
+    };
+    const lines = code && !isLine(code) ? Array.from(code.children).filter(isLine) : [];
+    // GitHub puts the sign of a changed line beside the line itself.
+    return lines.length === 1 ? lines[0] : lines.length || (code && isLine(code)) ? code : null;
+  }
+
+  // Follows the checks that browsers make before they call a table a table to a screen reader. In doubt it holds data.
+  // The cheap checks come first, since this runs on every move over a table that can be large.
+  function isLayoutTable(table) {
+    const role = String(table.getAttribute("role") || "").trim();
+    const rows = table.rows;
+    if (/^(presentation|none)$/i.test(role)) {
+      // A grid can hide the native roles of its table and give each row or cell a role of its own.
+      return ![rows[0], rows[rows.length - 1]].some(function (row) {
+        return !!row && [row].concat(Array.from(row.cells)).some(function (part) { return /^(row|cell|gridcell)$/i.test(part.getAttribute("role")); });
+      });
+    }
+    // Browsers also take a table of more rows than this for data.
+    const isStrip = rows.length <= 20 && (rows.length === 1 || Array.from(rows).every(function (row) { return row.cells.length < 2; }));
+    const isNested = !!table.getElementsByTagName("table")[0];
+    if (!rows.length || (!isStrip && !isNested) || /^(table|grid|treegrid)$/i.test(role) || hasDataMarkup(table)) {
+      return false;
+    }
+    const isSingleCell = rows.length === 1 && rows[0].cells.length === 1;
+    return (isNested || Array.from(rows).some(function (row) { return Array.from(row.cells).some(hasSeveralBlocks); })
+      || (isSingleCell && !!table.querySelector("br + br")))
+      // A grid of lines shows a table, but a box around a single cell does not.
+      && (isSingleCell || !Array.from(rows[0].cells).some(hasVisibleBorder));
+  }
+
+  function hasDataMarkup(table) {
+    return !!(table.caption || table.tHead || table.tFoot || String(table.getAttribute("summary") || "").trim())
+      || Array.from(table.children).some(function (child) { return /^COL/.test(child.nodeName); })
+      || Array.from(table.rows).some(function (row) {
+        return Array.from(row.cells).some(function (cell) {
+          return cell.nodeName === "TH" || cell.hasAttribute("scope") || cell.hasAttribute("headers");
+        });
+      });
+  }
+
+  function hasSeveralBlocks(cell) {
+    // A walker stops at the second block, so a page in one cell stays cheap.
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_ELEMENT);
+    let count = 0;
+    while (count < 2 && walker.nextNode()) {
+      const block = walker.currentNode;
+      count += block.matches(TEXT_BLOCK_SELECTOR) && !block.querySelector(TEXT_BLOCK_SELECTOR) && block.textContent.trim() ? 1 : 0;
+    }
+    return count > 1;
+  }
+
+  function hasVisibleBorder(cell) {
+    const style = getStyle(cell);
+    return ["Top", "Right", "Bottom", "Left"].some(function (side) {
+      return parseFloat(style["border" + side + "Width"]) > 0 && !/^(transparent|rgba\(.*, 0\))$/.test(style["border" + side + "Color"]);
+    });
   }
 
   function getComposedParentElement(element) {
@@ -437,16 +507,21 @@ function createContentExtraction(context, targeting) {
     let tabs = 0;
     let space = false;
     let lineBreaks = 0;
+    let last = null;
+    let edges = [];
 
-    function write(value) {
+    function write(value, node) {
       if (!value) {
         return;
       }
+      const piece = { value: value, node: node };
       if (text && (breaks || tabs)) {
         text += "\n".repeat(breaks) + "\t".repeat(tabs);
-      } else if (text && space && !endsWithSpace) {
+      } else if (text && !endsWithSpace && (space || (edges.length && hasGap(last, piece, edges)))) {
         text += " ";
       }
+      last = piece;
+      edges = [];
       breaks = 0;
       tabs = 0;
       space = false;
@@ -458,10 +533,10 @@ function createContentExtraction(context, targeting) {
       isEmptySince: function (mark) { return mark === text.length + ":" + breaks; },
       mark: function () { return text.length + ":" + breaks; },
       write: write,
-      writeCollapsed: function (value) {
+      writeCollapsed: function (value, node) {
         const collapsed = value.replace(/\s+/g, " ");
         space = space || collapsed.startsWith(" ");
-        write(collapsed.trim());
+        write(collapsed.trim(), node);
         space = space || collapsed.endsWith(" ");
       },
       newLine: function () { breaks += 1; lineBreaks += 1; },
@@ -485,8 +560,68 @@ function createContentExtraction(context, targeting) {
         tabs = (isEmpty ? cell.tabs : 0) + (hasNext ? 1 : 0);
       },
       addSpace: function () { space = true; },
+      addEdge: function (edge) { edges.push(edge); },
       getText: function () { return text; },
     };
+  }
+
+  // Whether the page shows a gap between two pieces of text that no white space parts. Edges are those of the elements
+  // that end or start between them.
+  function hasGap(previous, next, edges) {
+    if (/[([{\u00AB\u201C\u2018]$/.test(previous.value) || /^(?:[\s,;:!?)\]}\u00BB\u201D\u2019\u2026]|\.(?!\w))/.test(next.value)) {
+      return false;
+    }
+    if (edges.some(function (edge) { return edge.isBox; })) {
+      return !previous.node || !next.node || areApart(getEdgeRect(previous.node, true), getEdgeRect(next.node, false));
+    }
+    const sum = function (property) {
+      return edges.reduce(function (total, edge) {
+        return total + (parseFloat(edge.style[property + (edge.isEnd ? "InlineEnd" : "InlineStart")]) || 0);
+      }, 0);
+    };
+    const margin = sum("margin");
+    const space = margin + sum("padding");
+    if (space <= 0) {
+      return false;
+    }
+    const fontSize = parseFloat(edges[0].style.fontSize) || 16;
+    // Wikipedia groups the digits of one number with a narrow margin.
+    const isNumber = /\d$/.test(previous.value) && /^\d/.test(next.value);
+    // The padding of a highlight or a code pill can touch the rest of its word.
+    return ((margin >= fontSize * 0.2 && !isNumber) || space >= fontSize * 0.5)
+      // A drop cap is part of the word that goes on in lower case.
+      && !(/^\p{Ll}/u.test(next.value) && edges.some(function (edge) { return edge.isEnd && isSingleLetter(edge.element); }));
+  }
+
+  // The box of the last or the first visible character of a text node.
+  function getEdgeRect(node, isLast) {
+    const value = node.textContent;
+    const offset = isLast ? value.trimEnd().length - 1 : value.search(/\S/);
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.setEnd(node, offset + 1);
+    return range.getBoundingClientRect();
+  }
+
+  function areApart(left, right) {
+    const height = Math.min(left.height, right.height);
+    return !height || Math.min(left.bottom, right.bottom) <= Math.max(left.top, right.top)
+      || Math.max(right.left - left.right, left.left - right.right) >= height * 0.15;
+  }
+
+  // A PDF viewer places each piece of a line on its own.
+  function isOnLineOf(element, style, sibling) {
+    const siblingStyle = style.position === "absolute" && getStyle(sibling);
+    if (!siblingStyle || siblingStyle.position !== "absolute") {
+      return false;
+    }
+    const first = element.getBoundingClientRect();
+    const second = sibling.getBoundingClientRect();
+    const height = Math.min(first.height, second.height);
+    // Columns of several lines each are not one line.
+    return height > 0 && first.height < parseFloat(style.fontSize) * 2 && second.height < parseFloat(siblingStyle.fontSize) * 2
+      && Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top) > height * 0.3
+      && Math.min(first.right, second.right) - Math.max(first.left, second.left) < Math.min(first.width, second.width) / 2;
   }
 
   function getTextBoundary(element, style) {
@@ -495,7 +630,10 @@ function createContentExtraction(context, targeting) {
       // An SVG description (lower-case name) is a label of its own.
       return "space";
     }
-    if (!display || /^(inline|contents|ruby|ruby-base|math)$/.test(display)) {
+    if (display === "inline") {
+      return "edge";
+    }
+    if (!display || /^(contents|ruby|ruby-base|math)$/.test(display)) {
       return "";
     }
     const isFloating = /^(left|right)$/.test(style.float);
@@ -505,19 +643,27 @@ function createContentExtraction(context, targeting) {
     // A drop cap, or a heading animated letter by letter, is still one word.
     const isWordPart = isSingleLetter(element) && (isFloating || (/^inline-/.test(display)
       && (isSingleLetter(element.previousElementSibling) || isSingleLetter(element.nextElementSibling))));
-    return isWordPart ? "" : "space";
+    return isWordPart ? "" : /^inline-/.test(display) ? "box" : "space";
   }
 
   function isSingleLetter(element) {
     return !!element && /^\s*\p{L}\s*$/u.test(element.textContent);
   }
 
-  function writeBoundary(element, style, writer, options) {
+  function writeBoundary(element, style, writer, options, isEnd) {
     const boundary = getTextBoundary(element, style);
     if (boundary === "block") {
-      writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
+      if (isOnLineOf(element, style, isEnd ? element.nextElementSibling : element.previousElementSibling)) {
+        writer.addEdge({ isBox: true });
+      } else {
+        writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
+      }
     } else if (boundary && !isPreformatted(style) && !isLeftOut(style, options)) {
-      writer.addSpace();
+      if (boundary === "space") {
+        writer.addSpace();
+      } else {
+        writer.addEdge({ element: element, style: style, isEnd: isEnd, isBox: boundary === "box" });
+      }
     }
   }
 
@@ -546,7 +692,7 @@ function createContentExtraction(context, targeting) {
       return;
     }
     if (!isPreformatted(parentStyle)) {
-      writer.writeCollapsed(value);
+      writer.writeCollapsed(value, node);
       return;
     }
     if (!value.trim() && isBetweenBlocks(node)) {
@@ -558,9 +704,9 @@ function createContentExtraction(context, targeting) {
         writer.newLine();
       }
       if (parentStyle.whiteSpace === "pre-line") {
-        writer.writeCollapsed(line);
+        writer.writeCollapsed(line, node);
       } else {
-        writer.write(line);
+        writer.write(line, node);
       }
     });
   }
@@ -600,7 +746,7 @@ function createContentExtraction(context, targeting) {
         }
         writer.write(tex);
         if (isBlock) {
-          writeBoundary(node, style, writer, options);
+          writeBoundary(node, style, writer, options, true);
         }
       }
       return;
@@ -613,7 +759,10 @@ function createContentExtraction(context, targeting) {
     }
 
     if (tagName === "BR") {
-      if (!isLeftOut(style, options)) {
+      if (style.position === "absolute") {
+        // A PDF viewer ends each line of placed pieces with one, which adds no line of its own.
+        writer.startBlock(1);
+      } else if (!isLeftOut(style, options)) {
         writer.newLine();
       }
       return;
@@ -652,7 +801,7 @@ function createContentExtraction(context, targeting) {
     if (row) {
       writer.endRow(row);
     }
-    writeBoundary(node, style, writer, options);
+    writeBoundary(node, style, writer, options, true);
     if (aside && writer.getText().length === aside.length) {
       writer.endCell(aside, false);
     }
@@ -1068,13 +1217,21 @@ function createContentExtraction(context, targeting) {
             grid[rowIndex + down][column + across] = "";
           }
         }
-        grid[rowIndex][column] = collectVisibleText(cell);
+        grid[rowIndex][column] = getCellText(cell);
         column += cell.colSpan;
       });
     });
     return grid.map(function (cells) {
       return Array.from(cells, function (cell) { return cell || ""; }).join("\t").replace(/\t+$/, "");
     }).filter(Boolean).join("\n");
+  }
+
+  // On one line, with the indentation of code but not that of a page template, whose text starts on a line of its own.
+  function getCellText(cell) {
+    const text = collectVisibleLines(cell).replace(/\t/g, "    ").replace(/\s*\n\s*/g, " ").trimEnd();
+    const isIndented = /^ {2}/.test(text)
+      && !/^\s*\n/.test(targeting.getVisibleTextNodes(cell).find(function (node) { return node.textContent.trim(); }).textContent);
+    return isIndented ? text : text.trimStart();
   }
 
   function extractCodeText(container, lineRows) {
@@ -1115,8 +1272,7 @@ function createContentExtraction(context, targeting) {
         return element !== container && (element.matches(CODE_EXTRAS_SELECTOR) || isExtra(element));
       },
     });
-    // Keep the indentation of the first line.
-    return cleanText(lines).replace(/^(\r?\n)+|\s+$/g, "");
+    return trimBlankLines(cleanText(lines));
   }
 
   function isCodeExtra(element) {
@@ -1140,7 +1296,9 @@ function createContentExtraction(context, targeting) {
       if (isOrdered && li.hasAttribute("value")) {
         number = li.value;
       }
-      const prefix = isOrdered ? number + ". " : "- ";
+      const style = getStyle(li);
+      const hasMarker = /list-item/.test(style.display) && (style.listStyleType !== "none" || style.listStyleImage !== "none");
+      const prefix = !hasMarker ? "" : isOrdered ? number + ". " : "- ";
       number += step;
       const nestedLists = Array.from(li.querySelectorAll("ul, ol"));
       const nestedLines = nestedLists.filter(function (nested) {
@@ -1165,8 +1323,14 @@ function createContentExtraction(context, targeting) {
     return /[\u2066-\u2069]/.test(inner) ? text.replace(/^[\u200E\u200F]+|[\u200E\u200F]+$/g, "") : inner;
   }
 
-  function finishLines(text) {
-    return cleanText(text).replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  function finishLines(text, isIndented) {
+    const lines = cleanText(text).replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n");
+    return isIndented ? trimBlankLines(lines) : lines.trim();
+  }
+
+  // Keeps the indentation of the first line.
+  function trimBlankLines(text) {
+    return text.replace(/^\s*\n|\s+$/g, "");
   }
 
   function sanitizeText(text) {
@@ -1177,10 +1341,7 @@ function createContentExtraction(context, targeting) {
   }
 
   function sanitizeTableText(text) {
-    return cleanText(text)
-      .replace(/[ ]+\t/g, "\t")
-      .replace(/\t[ ]+/g, "\t")
-      .replace(/^\n+|\s+$/g, "");
+    return cleanText(text).replace(/^\n+|\s+$/g, "");
   }
 
   function getPlainText(node) {
@@ -1226,7 +1387,8 @@ function createContentExtraction(context, targeting) {
       }
       if (extractionContext && extractionContext.kind === "code") {
         const code = "<code>" + escapeHtmlText(getText(target)) + "</code>";
-        return getClosestMatchingElement(extractionContext.container, "pre, " + EDITOR_LINE_SELECTOR) ? "<pre>" + code + "</pre>" : code;
+        const isBlock = getClosestMatchingElement(extractionContext.container, "pre, " + EDITOR_LINE_SELECTOR) || getCodeLine(extractionContext.container);
+        return isBlock ? "<pre>" + code + "</pre>" : code;
       }
       if (extractionContext && extractionContext.kind === "link") {
         return getLinkCopyPayload(extractionContext.anchor).html;
@@ -1438,6 +1600,7 @@ function createContentExtraction(context, targeting) {
     extractListAsText,
     sanitizeText,
     sanitizeTableText,
+    trimBlankLines,
     getPlainText,
     getHtmlContent,
     serializeNodeChildrenToHtml,
