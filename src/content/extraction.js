@@ -342,6 +342,10 @@ function createContentExtraction(context, targeting) {
   }
 
   function getImageText(node) {
+    const tex = getTexSource(node);
+    if (tex) {
+      return tex;
+    }
     const source = node.currentSrc || node.src || "";
     const alternative = node.getAttribute("alt") || "";
     // An inline data: image is usually a lazy-loading placeholder; its description says more.
@@ -653,7 +657,7 @@ function createContentExtraction(context, targeting) {
       return "";
     }
     const annotation = element.querySelector(TEX_SELECTOR);
-    const tex = annotation ? annotation.textContent.trim() : isMathJax ? getMathJaxSource(element) : "";
+    const tex = annotation ? annotation.textContent.trim() : getMathJaxSource(element);
     if (!tex) {
       // MathJax 3 keeps no TeX in the page, only the MathML it keeps for screen readers.
       const math = isMath ? element : isMathJax && element.querySelector("mjx-assistive-mml > math");
@@ -820,9 +824,10 @@ function createContentExtraction(context, targeting) {
       && !!(next.querySelector(TEX_SELECTOR) || getMathJaxSource(next));
   }
 
-  // MathJax 4 puts the source on the drawing of the whole formula; Wikipedia keeps it in its own data attribute.
+  // MathJax 4 puts the source on the drawing of the whole formula; Wikipedia keeps it in its own data attribute, also on
+  // the MathML that its script has not drawn.
   function getMathJaxSource(element) {
-    const drawing = element.querySelector("[data-mml-node='math'], mjx-math");
+    const drawing = element.nodeName === "math" ? element : element.querySelector("[data-mml-node='math'], mjx-math");
     if (!drawing) {
       return "";
     }
@@ -1241,6 +1246,7 @@ function createContentExtraction(context, targeting) {
     resolveExtractionContext,
     getClosestSemanticElement,
     getEnclosingFormula,
+    getTexSource,
     isCodeExtra,
     getAccessibleActionLabel,
     getAccessibleElementLabel,

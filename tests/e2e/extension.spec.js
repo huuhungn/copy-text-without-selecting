@@ -718,7 +718,9 @@ test("a MathJax 3 or native MathML formula without TeX is written out on one lin
   await expectCopy("[Lemma\\_1 a\\_b](https://example.com/lemma)", function () { return altClick(page.locator("#link a")); });
   await expectCopy("a=b\nc=d", function () { return altClick(page.locator("#aligned mtr").first()); });
   expect(await readClipboardHtml(page)).toMatch(/a=b<br>c=d/);
+  await expectCopy("$\\sqrt[3]{x}$", function () { return altClick(page.locator("#wikipedia-mathml mroot")); });
   // The TeX of the hidden copy stands for the image.
+  await expectCopy("$u+v$", function () { return altClick(page.locator("#old-wikipedia img")); });
   await page.evaluate(function () { getSelection().selectAllChildren(document.querySelector("#old-wikipedia")); });
   await expectCopy("Then $u+v$ ends.", function () { return altClick(page.locator("#old-wikipedia")); });
   expect(await readClipboardHtml(page)).toMatch(/Then <span>.*<span>\$u\+v\$<\/span><\/span> ends\./);
@@ -755,6 +757,32 @@ test("a MathJax 3 or native MathML formula without TeX is written out on one lin
   await expectCopy("n k", function () { return altClick(page.locator("#twin math").first()); });
   await page.evaluate(function () { getSelection().removeAllRanges(); });
 
+  await page.close();
+});
+
+test("the image of a formula that is hidden from screen readers is copied once in a list, a table and a link", async function () {
+  const { page } = await openPage("fixtures/mathml-formulas.html");
+  await page.evaluate(function () {
+    const formula = document.querySelector("#old-wikipedia > span").outerHTML;
+    const withoutTex = formula.replace(/<annotation.*<\/annotation>/, "");
+    document.body.innerHTML = `<ul><li>Item ${formula} here</li></ul><table><tr><td>Cell ${formula} here</td></tr></table>`
+      + `<a href="https://example.com/">Link ${formula} here</a><ol><li>Bare ${withoutTex} here</li></ol>`;
+  });
+  for (const [selector, expected] of [
+    ["ul li", "- Item $u+v$ here"],
+    ["td", "Cell $u+v$ here"],
+    ["a", "[Link $u+v$ here](https://example.com/)"],
+    ["ol li", "1. Bare u here"],
+  ]) {
+    await clearClipboard(page);
+    await page.locator(selector).click({ modifiers: ["Alt"], position: { x: 5, y: 8 } });
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+    if (selector !== "ol li") {
+      expect((await readClipboardHtml(page)).split("$u+v$").length, selector).toBe(2);
+    }
+  }
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
   await page.close();
 });
 

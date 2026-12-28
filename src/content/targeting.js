@@ -789,8 +789,9 @@ function createContentTargeting(context, dependencies) {
 
   // Looks at the element alone; isNodeVisible also checks its ancestors.
   function isElementShown(element, style) {
-    // Monaco hides its view zones from screen readers only.
-    if (element.hidden || (element.getAttribute("aria-hidden") == "true" && !element.matches(".monaco-editor .view-zones"))) {
+    // Monaco hides its view zones from screen readers only, and older wikis the image of a formula.
+    if (element.hidden || (element.getAttribute("aria-hidden") == "true" && !element.matches(".monaco-editor .view-zones")
+      && !(element.nodeName == "IMG" && extraction().getTexSource(element)))) {
       return false;
     }
     return !style || (style.display != "none" && style.visibility != "hidden");
