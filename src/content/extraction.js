@@ -208,9 +208,11 @@ function createContentExtraction(context, targeting) {
     const role = String(table.getAttribute("role") || "").trim();
     const rows = table.rows;
     if (/^(presentation|none)$/i.test(role)) {
-      // A grid can hide the native roles of its table and give each row or cell a role of its own.
+      // A grid can hide the native roles of its table and give each row or cell a role of its own. A calendar has headers.
       return ![rows[0], rows[rows.length - 1]].some(function (row) {
-        return !!row && [row].concat(Array.from(row.cells)).some(function (part) { return /^(row|cell|gridcell)$/i.test(part.getAttribute("role")); });
+        return !!row && [row].concat(Array.from(row.cells)).some(function (part) {
+          return part.nodeName === "TH" || /^(row|cell|gridcell)$/i.test(part.getAttribute("role"));
+        });
       });
     }
     // Browsers also take a table of more rows than this for data.
@@ -220,10 +222,22 @@ function createContentExtraction(context, targeting) {
       return false;
     }
     const isSingleCell = rows.length === 1 && rows[0].cells.length === 1;
-    return (isNested || Array.from(rows).some(function (row) { return Array.from(row.cells).some(hasSeveralBlocks); })
+    return ((isNested && !holdsNestedRecords(rows)) || Array.from(rows).some(function (row) { return Array.from(row.cells).some(hasSeveralBlocks); })
       || (isSingleCell && !!table.querySelector("br + br")))
       // A grid of lines shows a table, but a box around a single cell does not.
       && (isSingleCell || !Array.from(rows[0].cells).some(hasVisibleBorder));
+  }
+
+  // A table inside one column, such as the actions of each row. A layout has a table in several places, or nothing beside it.
+  function holdsNestedRecords(rows) {
+    let column = -1;
+    return rows.length > 1 && Array.from(rows).every(function (row) {
+      return row.cells.length === rows[0].cells.length && Array.from(row.cells).every(function (cell) {
+        const isNesting = !!cell.getElementsByTagName("table")[0];
+        column = isNesting && column < 0 ? cell.cellIndex : column;
+        return !isNesting || cell.cellIndex === column;
+      }) && Array.from(row.cells).some(function (cell) { return cell.cellIndex !== column && cell.textContent.trim(); });
+    });
   }
 
   function hasDataMarkup(table) {
@@ -1235,13 +1249,15 @@ function createContentExtraction(context, targeting) {
 
   // On one line, with the indentation of code but not that of a page template, whose text starts on a line of its own.
   function getCellText(cell) {
-    const text = collectVisibleLines(cell, { isShown: true }).replace(/\t/g, "    ").replace(/\s*\n\s*/g, " ").trimEnd();
+    const lines = collectVisibleLines(cell, { isShown: true }).replace(/\t/g, "    ");
+    // The sign of a changed line stands in front of the line, whose indentation counts.
+    const isSigned = /^[+-]\n/.test(lines) && !!getCodeLine(cell.querySelector("code"));
+    const text = (isSigned ? lines.replace("\n", "") : lines).replace(/\s*\n\s*/g, " ").trimEnd();
     if (!text) {
       return collectVisibleText(cell, { isShown: true });
     }
-    const isIndented = /^ {2}/.test(text)
-      && !/^\s*\n/.test(targeting.getVisibleTextNodes(cell).find(function (node) { return node.textContent.trim(); }).textContent);
-    return isIndented ? text : text.trimStart();
+    const firstNode = /^ {2}/.test(text) && targeting.getVisibleTextNodes(cell).find(function (node) { return node.textContent.trim(); });
+    return firstNode && !/^\s*\n/.test(firstNode.textContent) ? text : text.trimStart();
   }
 
   function extractCodeText(container, lineRows) {

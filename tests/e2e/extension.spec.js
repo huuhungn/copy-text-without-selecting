@@ -4252,6 +4252,26 @@ test("aria-hidden text that nobody can see or read is not copied", async functio
   ]));
 });
 
+test("a preformatted cell keeps the indentation of its code and may hold only an image", async function () {
+  await expectHtmlCopies([
+    ["<table><tr><th>City</th><th>Flag</th></tr><tr><td id='t'>Hue</td><td style='white-space: pre'>  <img alt='Red' width='20' height='20'></td></tr></table>", "City\tFlag\nHue\tRed"],
+    // GitHub puts the sign of a changed line beside the line itself.
+    ["<table><tr><td><code id='t'>7</code></td><td><code style='white-space: pre'><span>-</span><div>    old</div></code></td></tr><tr><td><code>7</code></td><td><code style='white-space: pre'><span>+</span><div>    new</div></code></td></tr></table>",
+      "7\t-    old\n7\t+    new"],
+  ]);
+});
+
+test("a table with a table in one column, or with header cells, holds data whatever its role says", async function () {
+  const row = function (first, total) { return "<tr><td>" + first + "</td><td>" + total + "</td><td><table><tr><td>Edit</td><td>Delete</td></tr></table></td></tr>"; };
+  const story = function (first, text) { return "<tr><td>" + first + "</td><td><table><tr><td>" + text + "</td></tr></table></td></tr>"; };
+  await expectHtmlCopies([
+    ["<table>" + row("<span id='t'>1001</span>", "$5") + row("1002", "$9") + "</table>", "1001\t$5\tEdit Delete\n1002\t$9\tEdit Delete"],
+    ["<table role='presentation'><tr><th>Mo</th><th>Tu</th></tr><tr><td id='t'>1</td><td>2</td></tr></table>", "Mo\tTu\n1\t2"],
+    ["<table>" + story("<img width='9' height='9'>", "<b id='t'>Story one</b>") + story("<img width='9' height='9'>", "Story two") + "</table>", "Story one"],
+    ["<table>" + story("Logo", "<b id='t'>News</b>") + story("<p>Home</p><p>About</p>", "Story") + "</table>", "News"],
+  ]);
+});
+
 test("the style sheet and the definitions inside an SVG are never copied", async function () {
   const logo = "<svg width='90' height='30'><style>.a { fill: red }</style><defs><text>Unused</text></defs><metadata>Editor</metadata><title>Acme</title><path class='a' d='M0 0h90v30H0z'/></svg>";
   await expectHtmlCopies([
