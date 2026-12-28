@@ -3980,6 +3980,26 @@ test("text for screen readers is left out unless a cell, a link or a button has 
   }
 });
 
+test("a link or button is named by the text it shows, then by its label or the description of its image", async function () {
+  const link = function (attributes, content) { return "<a id='t' href='https://example.com/a' " + attributes + ">" + content + "</a>"; };
+  const image = "<img width='20' height='20' src='/icons/icon-48.png' alt='Watches'>";
+  await expectCopies([
+    [link("aria-label='.editorconfig, (File)'", ".editorconfig"), "[.editorconfig](https://example.com/a)"],
+    [link("", image + "<span>Watches</span>"), "[Watches](https://example.com/a)"],
+    [link("", image), "[Watches](https://example.com/a)"],
+    [link("aria-label='Shop'", image), "[Shop](https://example.com/a)"],
+    [link("", "<svg width='20' height='20'><title>Shop icon</title></svg>Shop"), "[Shop](https://example.com/a)"],
+    [link("", "Hi <img width='20' height='20' src='/icons/icon-48.png' alt='\u{1F44B}'>"), "[Hi \u{1F44B}](https://example.com/a)"],
+    ["<button id='t' aria-label='Select size 10'>10</button>", "10"],
+    ["<b hidden id='name'>Named elsewhere</b><button id='t' aria-labelledby='name'>Save</button>", "Save"],
+    ["<button id='t' title='Settings'>\ue8b8</button>", "Settings"],
+    ["<button id='t' title='Next page'>\u203a</button>", "Next page"],
+    ["<button id='t'>\u203a</button>", "\u203a"],
+    // Outside a name the description of an image is part of the text, as before.
+    ["<ul><li id='t'>" + image + " and straps</li></ul>", "- Watches and straps"],
+  ]);
+});
+
 test("the name of an icon in an icon font is not copied", async function () {
   await expectCopies([
     ["<ul><li><i class='icons'>folder</i> <span id='t'>Title</span></li></ul>", "- Title"],

@@ -54,6 +54,8 @@ function createContentExtraction(context, targeting) {
     TH: new Set(["colspan", "rowspan"]),
   };
 
+  // Only a word tells more than the title of a control; a sign or an icon glyph does not.
+  const HAS_WORD = /[\p{L}\p{N}]/u;
   // Such a font draws the name of an icon as the icon. Only the first family counts: "Segoe UI Symbol" is a common fallback.
   const ICON_FONT = /^[^,]*\b(icons?|symbols)\b/i;
 
@@ -215,6 +217,11 @@ function createContentExtraction(context, targeting) {
       return { text: "", source: "" };
     }
 
+    const seenText = normalizeAccessibleLabel(collectVisibleLines(element, { seenOnly: true }));
+    if (HAS_WORD.test(seenText)) {
+      return { text: seenText, source: "text" };
+    }
+
     const labelledBy = String(element.getAttribute("aria-labelledby") || "").trim();
     if (labelledBy) {
       const labelledText = labelledBy.split(/\s+/).map(function (id) {
@@ -233,9 +240,10 @@ function createContentExtraction(context, targeting) {
       return { text: ariaLabel, source: "aria-label" };
     }
 
-    const visibleText = normalizeAccessibleLabel(collectVisibleText(element));
-    if (visibleText) {
-      return { text: visibleText, source: "text" };
+    // The description of an image, or text for screen readers.
+    const spokenText = normalizeAccessibleLabel(collectVisibleLines(element, { withSpoken: true }));
+    if (HAS_WORD.test(spokenText)) {
+      return { text: spokenText, source: "text" };
     }
 
     const title = normalizeAccessibleLabel(element.getAttribute("title"));
@@ -243,7 +251,7 @@ function createContentExtraction(context, targeting) {
       return { text: title, source: "title" };
     }
 
-    return { text: "", source: "" };
+    return { text: spokenText, source: spokenText ? "text" : "" };
   }
 
   function getAccessibleLinkLabel(anchor) {
@@ -383,7 +391,7 @@ function createContentExtraction(context, targeting) {
   // Visible text the way the page lays it out: blocks and <br> start a new line, inline markup adds nothing.
   // options.skip(element) leaves an element out; options.slices limits the text to parts of some text nodes;
   // options.asSelected reads those slices the way the browser copies a selection; options.withSpoken adds the text that
-  // only screen readers get.
+  // only screen readers get; options.seenOnly leaves out the descriptions of images.
   function collectVisibleLines(node, options) {
     if (!node || !((options && options.asSelected) || targeting.isNodeVisible(node))) {
       return "";
@@ -577,7 +585,7 @@ function createContentExtraction(context, targeting) {
     const tagName = node.nodeName.toUpperCase();
     const cell = options.asSelected && /^T[DH]$/.test(tagName) && style.display !== "none" ? writer.startCell() : null;
     const isShown = options.asSelected ? style.display !== "none" : targeting.isElementShown(node, style, options.withSpoken);
-    if (!isShown || isFormulaTwin(node) || (options.skip && options.skip(node))) {
+    if (!isShown || isFormulaTwin(node) || (options.seenOnly && /^(title|desc)$/.test(node.nodeName)) || (options.skip && options.skip(node))) {
       return;
     }
 
@@ -612,9 +620,11 @@ function createContentExtraction(context, targeting) {
     }
     if (tagName === "IMG" || (tagName === "INPUT" && String(node.type || "").toLowerCase() === "image")) {
       const alternative = options.slices ? "" : String(node.getAttribute("alt") || "").trim();
-      if (alternative) {
-        // An emoji drawn as an image belongs to the word next to it; any other image is a word of its own.
-        writer.writeCollapsed(/^[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(alternative) ? alternative : " " + alternative + " ");
+      // An emoji drawn as an image belongs to the word next to it; any other image is a word of its own.
+      if (/^[\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(alternative)) {
+        writer.writeCollapsed(alternative);
+      } else if (alternative && !options.seenOnly) {
+        writer.writeCollapsed(" " + alternative + " ");
       }
       return;
     }
