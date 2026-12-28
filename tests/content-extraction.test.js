@@ -180,7 +180,11 @@ test("MathML without TeX is written out on one line", function () {
     // An accent over a group is not an accent over each letter.
     [row(over(row(mi("A"), mo("+"), mi("B")), "\u2015"), mo("="), over(mi("A"), "\u2015"), over(mi("B"), "\u2015")), "(A+B)^\u203E=A\u0305B\u0305"],
     [over(row(mi("f"), mi("g")), "^"), "(fg)^\u02C6"],
-    [row(mn("0."), over(mn("12"), "\u203E")), "0.(12)^\u203E"],
+    [row(mn("0."), over(mn("12"), "\u203E")), "0.1\u03052\u0305"],
+    [row(mn("0."), over(row(mn("1"), mn("2")), "\u2015")), "0.1\u03052\u0305"],
+    [row(over(mn("12"), "\u00AF"), over(mn("12"), "^"), over(mn("1.2"), "\u203E")), "(12)^\u00AF(12)^\u02C6(1.2)^\u203E"],
+    [of("munder", mn("12"), mo("\u203E")), "(12)_\u203E"],
+    [of("msup", over(mn("12"), "\u203E"), mn("2")), "(1\u03052\u0305)^2"],
     [over(row(mo("("), mi("a"), mi("b"), mo(")")), "\u20D7"), "(ab)^\u2192"],
     [of("munder", row(mi("a"), mi("b")), mo("_")), "(ab)_\u203E"],
     [over(over(over(mi("x"), "\u00AF"), "\u00AF"), "^"), "x\u0304\u0304\u0302"],

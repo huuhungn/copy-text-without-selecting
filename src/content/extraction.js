@@ -817,6 +817,10 @@ function createContentExtraction(context, targeting) {
         if (!mark || !base) {
           return parts[0];
         }
+        // Over a number, as in a repeating decimal, a line over each digit reads as one line.
+        if (mark === "\u0305" && /^\d+$/.test(base)) {
+          return base.replace(/\d/g, "$&" + mark);
+        }
         // A line over AB is not a line over A and another over B.
         return Array.from(base.replace(/\p{M}/gu, "")).length === 1
           ? base + mark
