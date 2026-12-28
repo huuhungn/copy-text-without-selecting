@@ -2990,6 +2990,62 @@ test("copies tables with aligned columns and code blocks without their extras", 
   await page.close();
 });
 
+// Holds the copy key over the text, turns the wheel up that many steps, and clicks.
+async function altClickText(page, text, steps, options) {
+  const point = await getLocatorTextRangePoint(page.locator("body"), text);
+  await page.mouse.move(1, 1);
+  await page.keyboard.down("Alt");
+  await page.mouse.move(point.x, point.y);
+  for (let step = 0; step < (steps || 0); step += 1) {
+    await page.mouse.wheel(0, -100);
+  }
+  await page.mouse.click(point.x, point.y, options);
+  await page.keyboard.up("Alt");
+}
+
+async function expectCopies(page, cases) {
+  for (const [html, text, steps, expected] of cases) {
+    await page.evaluate(function (value) { document.body.innerHTML = value; }, html);
+    await clearClipboard(page);
+    await altClickText(page, text, steps);
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: html + " " + steps }).toBe(expected);
+  }
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
+}
+
+test("a table that only lays out the page is read as the text in it, and a table of data as a table", async function () {
+  const comment = '<div>BrandonM on April 5</div><br><div><div class="text">I have a few qualms:<p>First point.<p>Second point.</div></div>';
+  const inner = "<table><tr><td></td><td>^</td><td>" + comment + "</td></tr></table>";
+  const page = await openHtml("");
+  try {
+    await expectCopies(page, [
+      ["<table><tr><td><table><tr><td>" + inner + "</td></tr><tr><td>" + inner + "</td></tr></table></td></tr></table>", "First", 0, "First point."],
+      [inner, "First", 1, "First point."],
+      [inner, "First", 3, "I have a few qualms:\n\nFirst point.\n\nSecond point."],
+      ['<table role="presentation"><tr><td>Hello there. Bye now.</td><td>Side</td></tr></table>', "Hello", 0, "Hello there. Bye now."],
+      ['<table role="presentation"><tr><td>Hello there. Bye now.</td><td>Side</td></tr></table>', "Hello", 3, "Hello there. Bye now. Side"],
+      ["<table><tr><td>October<br><br>Collect lists.<br><br>The end.</td></tr></table>", "Collect", 0, "Collect lists."],
+      ["<table><tr><td>" + inner + '</td></tr><tr><td><table id="data"><tr><th>Name</th></tr><tr><td>Ana</td></tr></table></td></tr></table>', "Ana", 0, "Name\nAna"],
+      // Data without a header: rows of plain cells, one row, one column, and a grid of lines with a table in it.
+      ["<table><tr><td>Ana</td><td>31</td></tr><tr><td><p>Bo</p><p>B.</p></td><td>42</td></tr></table>", "Ana", 0, "Ana\t31\nBo B.\t42"],
+      ["<table><tr><td><p>Ana</p></td><td><p>31</p></td></tr></table>", "Ana", 0, "Ana\t31"],
+      ["<table><tr><td>Ana</td></tr><tr><td>Bo</td></tr></table>", "Ana", 0, "Ana\nBo"],
+      ["<table border><tr><td>Ana</td><td><table><tr><td>in</td></tr></table></td></tr><tr><td>Bo</td><td>x</td></tr></table>", "Ana", 0, "Ana\tin\nBo\tx"],
+      // An infobox, and a grid that hides the native roles.
+      ["<table><tr><th colspan=2>Hanoi</th></tr><tr><td colspan=2><table><tr><td>Map</td></tr></table></td></tr><tr><th>Area</th><td>3,359 km</td></tr></table>", "3,359", 0, "Hanoi\nMap\nArea\t3,359 km"],
+      ['<div role="grid"><table role="none"><tr role="row"><td role="gridcell">Ana</td><td role="gridcell">31</td></tr></table></div>', "Ana", 0, "Ana\t31"],
+    ]);
+
+    await page.evaluate(function (value) { document.body.innerHTML = value; }, inner);
+    await altClickText(page, "First", 0, { clickCount: 2 });
+    await expect.poll(function () { return readClipboard(page); }).toMatch(/#:~:text=First%20point\.$/);
+    await clearHistory();
+  } finally {
+    await page.close();
+  }
+});
+
 test("the hover outline reads a big table once, not on every pointer move", async function () {
   const { page } = await openPage("fixtures/tables-and-code.html");
   const cell = page.locator("#big td").first();
@@ -3291,6 +3347,29 @@ test("holding the copy key over a big table does not freeze the page", async fun
     await page.locator("td").first().hover();
     await page.waitForTimeout(500);
     expect(await page.evaluate(function () { return window.longest; })).toBeLessThan(1000);
+  } finally {
+    await page.keyboard.up("Alt");
+    await page.close();
+  }
+});
+
+test("the outline reads the whole of a page laid out as a table once, not on every pointer move", async function () {
+  const page = await openHtml('<table width="100%"><tr><td id="page"></td></tr></table>');
+  try {
+    await page.evaluate(function () {
+      document.querySelector("#page").innerHTML = '<table><tr><td>^</td><td><p>First words.</p><p>Second words.</p></td></tr></table>'.repeat(4000);
+      window.longTasks = [];
+      new PerformanceObserver(function (list) {
+        list.getEntries().forEach(function (entry) { window.longTasks.push(entry.duration); });
+      }).observe({ entryTypes: ["longtask"] });
+    });
+    const box = await page.locator("#page").boundingBox();
+    await page.keyboard.down("Alt");
+    for (let step = 0; step < 12; step += 1) {
+      await page.mouse.move(box.x + box.width - 20 - step, box.y + 60);
+      await page.evaluate(function () { return new Promise(requestAnimationFrame); });
+    }
+    expect((await page.evaluate(function () { return window.longTasks; })).length).toBeLessThan(6);
   } finally {
     await page.keyboard.up("Alt");
     await page.close();

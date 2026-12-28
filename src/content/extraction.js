@@ -6,6 +6,7 @@ function createContentExtraction(context, targeting) {
   const TEX_SELECTOR = 'annotation[encoding="application/x-tex"]';
   // A line of a Monaco or Ace viewer; a wrapped Ace line is a group of them. CodeMirror 5 draws each line as a <pre>.
   const EDITOR_LINE_SELECTOR = ".monaco-editor .view-line, .monaco-editor .sticky-line-content, .ace_line_group, .ace_text-layer > .ace_line";
+  const TEXT_BLOCK_SELECTOR = "p, div, h1, h2, h3, h4, h5, h6, li, dt, dd, blockquote, pre, section, article, header, footer";
   const MAX_ACCESSIBLE_LABEL_LENGTH = 500;
   // Line numbers and copy buttons that highlighters put inside a code block.
   const CODE_EXTRAS_SELECTOR = [
@@ -133,7 +134,7 @@ function createContentExtraction(context, targeting) {
     const codeContainer = getClosestCodeContainer(element);
     const table = getClosestMatchingElement(element, "table");
     // Highlighters lay out line numbers with a table around or inside the code block.
-    if (table && !getClosestMatchingElement(codeContainer, "pre, " + EDITOR_LINE_SELECTOR)) {
+    if (table && !getClosestMatchingElement(codeContainer, "pre, " + EDITOR_LINE_SELECTOR) && !isLayoutTable(table)) {
       return { kind: "table", table: table };
     }
 
@@ -173,6 +174,58 @@ function createContentExtraction(context, targeting) {
       return child.nodeType !== Node.TEXT_NODE || !child.textContent.trim();
     });
     return isSplit ? block : container;
+  }
+
+  // Follows the checks that browsers make before they call a table a table to a screen reader. In doubt it holds data.
+  // The cheap checks come first, since this runs on every move over a table that can be large.
+  function isLayoutTable(table) {
+    const role = String(table.getAttribute("role") || "").trim();
+    const rows = table.rows;
+    if (/^(presentation|none)$/i.test(role)) {
+      // A grid can hide the native roles of its table and give each row or cell a role of its own.
+      return ![rows[0], rows[rows.length - 1]].some(function (row) {
+        return !!row && [row].concat(Array.from(row.cells)).some(function (part) { return /^(row|cell|gridcell)$/i.test(part.getAttribute("role")); });
+      });
+    }
+    // Browsers also take a table of more rows than this for data.
+    const isStrip = rows.length <= 20 && (rows.length === 1 || Array.from(rows).every(function (row) { return row.cells.length < 2; }));
+    const isNested = !!table.getElementsByTagName("table")[0];
+    if (!rows.length || (!isStrip && !isNested) || /^(table|grid|treegrid)$/i.test(role) || hasDataMarkup(table)) {
+      return false;
+    }
+    const isSingleCell = rows.length === 1 && rows[0].cells.length === 1;
+    return (isNested || Array.from(rows).some(function (row) { return Array.from(row.cells).some(hasSeveralBlocks); })
+      || (isSingleCell && !!table.querySelector("br + br")))
+      // A grid of lines shows a table, but a box around a single cell does not.
+      && (isSingleCell || !Array.from(rows[0].cells).some(hasVisibleBorder));
+  }
+
+  function hasDataMarkup(table) {
+    return !!(table.caption || table.tHead || table.tFoot || String(table.getAttribute("summary") || "").trim())
+      || Array.from(table.children).some(function (child) { return /^COL/.test(child.nodeName); })
+      || Array.from(table.rows).some(function (row) {
+        return Array.from(row.cells).some(function (cell) {
+          return cell.nodeName === "TH" || cell.hasAttribute("scope") || cell.hasAttribute("headers");
+        });
+      });
+  }
+
+  function hasSeveralBlocks(cell) {
+    // A walker stops at the second block, so a page in one cell stays cheap.
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_ELEMENT);
+    let count = 0;
+    while (count < 2 && walker.nextNode()) {
+      const block = walker.currentNode;
+      count += block.matches(TEXT_BLOCK_SELECTOR) && !block.querySelector(TEXT_BLOCK_SELECTOR) && block.textContent.trim() ? 1 : 0;
+    }
+    return count > 1;
+  }
+
+  function hasVisibleBorder(cell) {
+    const style = getStyle(cell);
+    return ["Top", "Right", "Bottom", "Left"].some(function (side) {
+      return parseFloat(style["border" + side + "Width"]) > 0 && !/^(transparent|rgba\(.*, 0\))$/.test(style["border" + side + "Color"]);
+    });
   }
 
   function getComposedParentElement(element) {
