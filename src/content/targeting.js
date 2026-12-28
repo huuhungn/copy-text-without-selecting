@@ -632,15 +632,15 @@ function createContentTargeting(context, dependencies) {
       }
       lines[lines.length - 1].rows.push(row);
     });
-    // An editor can also number only some of its lines, such as every tenth. Then a single number proves nothing, unless it
-    // is the first, and several jump without folded code or a relative count to explain it.
+    // An editor can also number only some of its lines, such as every tenth. Then a single number proves nothing, not even
+    // the first, and several jump without folded code or a relative count to explain it.
     const isEveryLineNumbered = lines.every(function (current, index) {
       const previous = lines[index - 1];
       return previous && previous.number
         ? current.number.textContent - previous.number.textContent <= 1
           || !!current.number.querySelector(".relative-current-line-number")
           || previous.rows.some(function (row) { return !!row.querySelector(".inline-folded"); })
-        : lines.length > index + 1 || (!!current.number && current.number.textContent === "1");
+        : lines.length > index + 1;
     });
     return isEveryLineNumbered && lines.length ? lines.find(function (candidate) { return candidate.rows.includes(line); }).rows : [line];
   }

@@ -85,7 +85,6 @@ test("the rows of a wrapped Monaco line are found by the numbers beside them", f
   assert.deepEqual(getRows([[0, "1"], [20, "2"], [40], [60], [80, "3"]], 0), [0]);
   assert.deepEqual(getRows([[0], [20], [40, "8"], [60, "9"], [80]], 20), [0, 20]);
   assert.deepEqual(getRows([[0], [20], [40, "8"], [60, "9"], [80]], 80), [60, 80]);
-  assert.deepEqual(getRows([[0, "1"], [20]], 20), [0, 20]);
   // Folded code, and numbers that count from the line of the cursor (marked with *).
   assert.deepEqual(getRows([[0, "1", true], [20, "7"], [40]], 40), [20, 40]);
   assert.deepEqual(getRows([[0, "2"], [20], [40, "1"], [60, "57*"], [80], [100, "1"]], 80), [60, 80]);
@@ -93,6 +92,7 @@ test("the rows of a wrapped Monaco line are found by the numbers beside them", f
   assert.deepEqual(getRows([[0], [20]], 20), [20]);
   assert.deepEqual(getRows([[0, "1"], [20], [40, "10"], [60]], 20), [20]);
   assert.deepEqual(getRows([[0], [20, "10"], [40]], 40), [40]);
+  assert.deepEqual(getRows([[0, "1"], [20], [40]], 20), [20]);
 });
 
 test("getElementNode maps a text node under a shadow root to its host", function () {
