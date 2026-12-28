@@ -586,6 +586,11 @@ function createContentTargeting(context, dependencies) {
       return undefined;
     }
     const element = getElementAtPoint(clientX, clientY);
+    const pinnedLines = extraction().getClosestMatchingElement(element, ".monaco-editor .sticky-widget");
+    if (pinnedLines) {
+      const pinnedLine = findLineAt(pinnedLines.querySelectorAll(".sticky-line-content"), clientY);
+      return pinnedLine ? [pinnedLine] : null;
+    }
     const editor = extraction().getClosestMatchingElement(element, ".CodeMirror, .ace_editor, .monaco-editor");
     // Highlighted code without an editor can use the same class. A widget has a text of its own.
     if (!editor || !editor.querySelector(".CodeMirror-lines, .ace_text-layer, .view-lines")
@@ -597,14 +602,18 @@ function createContentTargeting(context, dependencies) {
       + ".monaco-editor .lines-content, .monaco-editor .margin")) {
       return null;
     }
-    const line = Array.from(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line")).find(function (candidate) {
-      const rect = candidate.getBoundingClientRect();
-      return clientY >= rect.top && clientY < rect.bottom;
-    });
+    const line = findLineAt(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line"), clientY);
     if (line) {
       return getWrappedRows(editor, line);
     }
     return hasMeaningfulText(extraction().getClosestMatchingElement(element, VIEW_ZONE_SELECTOR)) ? undefined : null;
+  }
+
+  function findLineAt(lines, clientY) {
+    return Array.from(lines).find(function (line) {
+      const rect = line.getBoundingClientRect();
+      return clientY >= rect.top && clientY < rect.bottom;
+    });
   }
 
   // Monaco draws each row of a wrapped line as a line of its own, in no order; only the first has a number in the margin.

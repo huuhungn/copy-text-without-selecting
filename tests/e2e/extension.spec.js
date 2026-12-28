@@ -620,6 +620,26 @@ test("the shortcut copies the whole selection of an Ace or Monaco viewer, not th
   await page.close();
 });
 
+test("a line pinned to the top of a Monaco viewer is copied whole", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  await page.locator("#monaco .overflow-guard").evaluate(function (editor) {
+    editor.insertAdjacentHTML("beforeend", '<div class="overlayWidgets"><div class="sticky-widget" style="position: absolute; top: 0; width: 400px; height: 40px; background: #fff">'
+      + '<div style="position: absolute"><span class="sticky-line-number" style="display: block; height: 20px">7</span><span class="sticky-line-number" style="display: block; height: 20px">8</span></div>'
+      + '<div style="margin-left: 30px"><span class="sticky-line-content" style="display: block; height: 20px"><span><span>function</span><span>&nbsp;outer()&nbsp;{</span></span></span>'
+      + '<span class="sticky-line-content" style="display: block; height: 20px"><span><span>&nbsp;&nbsp;if</span><span>&nbsp;(a)&nbsp;{</span></span></span></div></div></div>');
+  });
+  for (const [selector, expected] of [
+    [".sticky-line-content:nth-child(1) span span", "function outer() {"],
+    [".sticky-line-content:nth-child(2) span span:nth-child(2)", "  if (a) {"],
+    [".sticky-line-number:nth-child(2)", "  if (a) {"],
+  ]) {
+    await clearClipboard(page);
+    await altClickAt(page, selector);
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+  await page.close();
+});
+
 test("with safe mode off, one line of an editable Ace editor is copied", async function () {
   await updateSyncSettings({ avoidEditable: false });
   const { page } = await openPage("fixtures/code-editors.html");
