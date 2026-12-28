@@ -800,7 +800,7 @@ test("the wheel widens a drawn MathJax formula to its own sentence", async funct
     await page.mouse.wheel(0, -100);
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await page.keyboard.up("Alt");
-    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: selector }).toBe(expected);
     await page.mouse.move(1, 1);
   }
   await clearHistory();
@@ -2441,7 +2441,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.mouse.click(trailingPoint.x, trailingPoint.y);
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
-    return readClipboard(page);
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   }).toBe("First bold target words ending here.");
 
   await page.keyboard.down("Alt");
@@ -2451,7 +2451,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.mouse.click(inlinePoint.x, inlinePoint.y);
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
-    return readClipboard(page);
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   }).toBe("First bold target words ending here. Next sentence.");
 
   await page.keyboard.down("Alt");
@@ -2462,7 +2462,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.mouse.click(inlinePoint.x, inlinePoint.y);
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
-    return readClipboard(page);
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   }).toBe("First bold target words ending here. Next sentence.\n\nContainer sibling.");
 
   await page.keyboard.down("Alt");
@@ -2473,7 +2473,7 @@ test("expands scope across inline markup without shrinking paragraph or containe
   await page.mouse.click(inlinePoint.x, inlinePoint.y);
   await page.keyboard.up("Alt");
   await expect.poll(async function () {
-    return readClipboard(page);
+    return (await readClipboard(page)).replace(/\r\n/g, "\n");
   }).toBe("bold target words");
 
   await page.close();
