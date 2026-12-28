@@ -587,6 +587,21 @@ function createContentExtraction(context, targeting) {
       || Math.max(right.left - left.right, left.left - right.right) >= height * 0.15;
   }
 
+  // A PDF viewer places each piece of a line on its own.
+  function isOnLineOf(element, style, sibling) {
+    const siblingStyle = style.position === "absolute" && getStyle(sibling);
+    if (!siblingStyle || siblingStyle.position !== "absolute") {
+      return false;
+    }
+    const first = element.getBoundingClientRect();
+    const second = sibling.getBoundingClientRect();
+    const height = Math.min(first.height, second.height);
+    // Columns of several lines each are not one line.
+    return height > 0 && first.height < parseFloat(style.fontSize) * 2 && second.height < parseFloat(siblingStyle.fontSize) * 2
+      && Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top) > height * 0.3
+      && Math.min(first.right, second.right) - Math.max(first.left, second.left) < Math.min(first.width, second.width) / 2;
+  }
+
   function getTextBoundary(element, style) {
     const display = style ? style.display : "";
     if (/^(title|desc)$/.test(element.nodeName)) {
@@ -616,7 +631,11 @@ function createContentExtraction(context, targeting) {
   function writeBoundary(element, style, writer, options, isEnd) {
     const boundary = getTextBoundary(element, style);
     if (boundary === "block") {
-      writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
+      if (isOnLineOf(element, style, isEnd ? element.nextElementSibling : element.previousElementSibling)) {
+        writer.addEdge({ isBox: true });
+      } else {
+        writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
+      }
     } else if (boundary && !isPreformatted(style) && !isLeftOut(style, options)) {
       if (boundary === "space") {
         writer.addSpace();
@@ -718,7 +737,10 @@ function createContentExtraction(context, targeting) {
     }
 
     if (tagName === "BR") {
-      if (!isLeftOut(style, options)) {
+      if (style.position === "absolute") {
+        // A PDF viewer ends each line of placed pieces with one, which adds no line of its own.
+        writer.startBlock(1);
+      } else if (!isLeftOut(style, options)) {
         writer.newLine();
       }
       return;

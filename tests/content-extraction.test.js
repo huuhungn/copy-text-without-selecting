@@ -29,6 +29,7 @@ function element(nodeName, style, children) {
     querySelector: function () { return null; },
     querySelectorAll: function () { return []; },
     cloneNode: function () { return node; },
+    getBoundingClientRect: function () { return { width: 0, height: 0 }; },
     get textContent() { return childNodes.map(function (child) { return child.textContent; }).join(""); },
   };
   let previous = null;
@@ -332,6 +333,21 @@ test("elements without white space between them are parted only where the page s
   ].forEach(function ([expected, children]) {
     assert.equal(visibleLines(element("P", {}, children)), expected);
   });
+});
+
+test("placed pieces of one line stay on that line, unlike rows and columns", function () {
+  const place = function (value, left, top, width, height, fontSize) {
+    const box = { left: left, top: top, right: left + width, bottom: top + height, width: width, height: height };
+    return Object.assign(element("SPAN", { position: "absolute", whiteSpace: "pre", fontSize: (fontSize || height) + "px" }, [text(value, box)]), {
+      getBoundingClientRect: function () { return box; },
+    });
+  };
+  const lineEnd = element("BR", { position: "absolute" });
+  assert.equal(visibleLines(element("DIV", {}, [
+    place("Andreas Gal", 0, 20, 84, 16), place("\u2217+", 84, 14, 12, 11), place(", Brendan Eich", 97, 20, 100, 16), place("Mike Shaver", 220, 20, 90, 16),
+    lineEnd, place("Mozilla", 0, 38, 60, 16),
+  ])), "Andreas Gal\u2217+, Brendan Eich Mike Shaver\nMozilla");
+  assert.equal(visibleLines(element("DIV", {}, [place("One\ntwo", 0, 0, 90, 40, 16), place("Three\nfour", 200, 0, 90, 40, 16)])), "One\ntwo\nThree\nfour");
 });
 
 test("preformatted lines keep blank lines without doubling the source line breaks", function () {

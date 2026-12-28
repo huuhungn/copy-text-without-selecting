@@ -3093,6 +3093,21 @@ test("text is parted where the page shows a gap", async function () {
   }
 });
 
+test("the placed pieces of a line in a PDF viewer stay on that line", async function () {
+  const placed = function (left, top, size, text) {
+    return '<span style="position: absolute; white-space: pre; line-height: 1; left: ' + left + "ch; top: " + top + "px; font: " + size + 'px monospace">' + text + "</span>";
+  };
+  const page = await openHtml("");
+  try {
+    await expectCopies(page, [
+      ['<div style="position: relative; height: 90px">' + placed(0, 20, 16, "Gal") + placed(4.8, 16, 10, "*+") + placed(4.25, 20, 16, ", Eich") + '<br style="position: absolute">' + placed(0, 40, 16, "Mozilla") + "</div>",
+        "Mozilla", 3, "Gal*+, Eich\nMozilla"],
+    ]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("the hover outline reads a big table once, not on every pointer move", async function () {
   const { page } = await openPage("fixtures/tables-and-code.html");
   const cell = page.locator("#big td").first();
