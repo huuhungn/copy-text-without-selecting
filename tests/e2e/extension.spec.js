@@ -3915,3 +3915,12 @@ test("a click on an empty transparent field copies the text it covers", async fu
     [select("opacity: 0", "").replace("Lucy", "Lucy<input style='position: absolute; inset: 0; width: 100%; opacity: 0'>"), "Lucy"],
   ]);
 });
+
+test("direction marks at the ends of a copied text are left out", async function () {
+  await expectCopies([
+    ["<a id='t' href='https://example.com/a'><code>\u200e.github/main.yml\u200e</code></a>", "[.github/main.yml](https://example.com/a)"],
+    ["<p id='t'>\u2068Lucy\u2069</p>", "Lucy"],
+    ["<p id='t'>\u200eBy \u2068Lucy\u2069</p>", "By \u2068Lucy\u2069"],
+    ["<p id='t'>C\u200e and D</p>", "C\u200e and D"],
+  ]);
+});

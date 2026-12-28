@@ -55,6 +55,10 @@ function createContentExtraction(context, targeting) {
   };
 
   function getText(target) {
+    return trimDirectionMarks(readTarget(target));
+  }
+
+  function readTarget(target) {
     const extractionContext = resolveExtractionContext(target);
     if (!extractionContext) {
       return "";
@@ -345,7 +349,7 @@ function createContentExtraction(context, targeting) {
     return metadata;
   }
   function normalizeAccessibleLabel(value) {
-    return sanitizeText(value).replace(/\s+/g, " ").slice(0, MAX_ACCESSIBLE_LABEL_LENGTH).trim();
+    return trimDirectionMarks(sanitizeText(value).replace(/\s+/g, " ")).slice(0, MAX_ACCESSIBLE_LABEL_LENGTH).trim();
   }
 
   function getExtractionNode(node) {
@@ -1126,6 +1130,12 @@ function createContentExtraction(context, targeting) {
   // Drops invisible characters but keeps the zero-width joiners: Persian, Indic scripts and joined emoji need them.
   function cleanText(text) {
     return String(text || "").replace(/[\u00AD\u200B\uFEFF]/g, "").replace(/\u00A0/g, " ");
+  }
+
+  // Marks and isolates that turn the text around them mean nothing at the ends of a copy; an isolate inside keeps its pair.
+  function trimDirectionMarks(text) {
+    const inner = text.replace(/^[\u200E\u200F\u2066-\u2069]+|[\u200E\u200F\u2066-\u2069]+$/g, "");
+    return /[\u2066-\u2069]/.test(inner) ? text.replace(/^[\u200E\u200F]+|[\u200E\u200F]+$/g, "") : inner;
   }
 
   function finishLines(text) {
