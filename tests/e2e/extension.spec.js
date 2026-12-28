@@ -4344,3 +4344,22 @@ test("a click beside a field that only screen readers can name copies that name,
     await page.close();
   }
 });
+
+test("text in a trimmed box, a scrolling drawer or a table of records is not lost", async function () {
+  const records = ["Ana", "Ben"].map(function (name, index) {
+    return "<tr><td" + (index ? "" : " id='t'") + ">" + name + "</td><td><div>" + name + "@x</div><div>+84</div></td><td><table><tr><td>Edit</td></tr></table></td></tr>";
+  }).join("");
+  const rows = Array.from({ length: 40 }, function (_, index) {
+    return "<li" + (index ? "" : " id='t'") + ">Tea <span class='sr'>costs " + index + " dollars</span><b aria-hidden='true'>$" + index + "</b></li>";
+  }).join("");
+  await expectHtmlCopies([
+    ["<header style='position: fixed; top: 0; clip-path: inset(0 0 -100% 0)'><p id='t'>Site headline</p></header>", "Site headline"],
+    ["<div style='position: absolute; clip-path: inset(0 -100% -100% -100%)'><p id='t'>Account settings</p></div>", "Account settings"],
+    ["<p id='t'>Shown <span style='position: absolute; clip-path: inset(0 0 100% 0)'>not shown</span></p>", "Shown"],
+    ["<div style='position: absolute; height: 0; overflow-x: clip'><p id='t'>Sticks out</p></div>", "Sticks out"],
+    ["<table>" + records + "</table>", "Ana\tAna@x +84\tEdit\nBen\tBen@x +84\tEdit"],
+    ["<button id='t' aria-label='Thumbs up, 3 people'><span>\u{1F44D}</span><span>3</span></button>", "Thumbs up, 3 people"],
+    ["<ul style='position: fixed; inset: 0 0 0 auto; width: 200px; overflow-y: auto'>" + rows + "</ul>",
+      Array.from({ length: 40 }, function (_, index) { return "- Tea $" + index; }).join("\n")],
+  ]);
+});

@@ -893,11 +893,12 @@ function createContentTargeting(context, dependencies) {
     return clip[1] - clip[3] <= 1 || clip[2] - clip[0] <= 1
       || isClippedAway(style)
       || ((parseFloat(style.left) <= -999 || parseFloat(style.top) <= -999) && isFarAway(element))
-      || (/hidden|clip/.test(style.overflow) && (parseFloat(style.width) <= 1 || parseFloat(style.height) <= 1));
+      || (/hidden|clip/.test(style.overflowX) && parseFloat(style.width) <= 1)
+      || (/hidden|clip/.test(style.overflowY) && parseFloat(style.height) <= 1);
   }
 
   function isClippedAway(style) {
-    return /^(inset\((50%|[^r)]*100%)|circle\(0(px|%)|polygon\(0px 0px, 0px 0px, 0px 0px)/.test(style.clipPath);
+    return /^(inset\((50%|(?:[^r)]* )?100%)|circle\(0(px|%)|polygon\(0px 0px, 0px 0px, 0px 0px)/.test(style.clipPath);
   }
 
   function isFaint(element, style) {
@@ -955,9 +956,9 @@ function createContentTargeting(context, dependencies) {
     });
   }
 
-  // No scrolling reaches what lies before the start of the page, or beside the window in a fixed box.
+  // No scrolling reaches what lies before the start of the page, or beside the window in a fixed box that does not scroll.
   function isOffPage(element, rect) {
-    if (rect.left < window.innerWidth && rect.top < window.innerHeight && rect.right > 0 && rect.bottom > 0) {
+    if (isInWindow(rect)) {
       return false;
     }
     let right = rect.right;
@@ -973,7 +974,18 @@ function createContentTargeting(context, dependencies) {
     while (box.offsetParent) {
       box = box.offsetParent;
     }
-    return window.getComputedStyle(box).position === "fixed";
+    if (window.getComputedStyle(box).position !== "fixed") {
+      return false;
+    }
+    let scroller = element.parentElement;
+    while (scroller && !/auto|scroll/.test(window.getComputedStyle(scroller).overflow)) {
+      scroller = scroller === box ? null : scroller.parentElement;
+    }
+    return !scroller || !isInWindow(scroller.getBoundingClientRect());
+  }
+
+  function isInWindow(rect) {
+    return rect.left < window.innerWidth && rect.top < window.innerHeight && rect.right > 0 && rect.bottom > 0;
   }
 
   function getSiblings(element) {

@@ -229,11 +229,11 @@ function createContentExtraction(context, targeting) {
     // Browsers also take a table of more rows than this for data.
     const isStrip = rows.length <= 20 && (rows.length === 1 || Array.from(rows).every(function (row) { return row.cells.length < 2; }));
     const isNested = !!table.getElementsByTagName("table")[0];
-    if (!rows.length || (!isStrip && !isNested) || /^(table|grid|treegrid)$/i.test(role) || hasDataMarkup(table)) {
+    if (!rows.length || (!isStrip && (!isNested || holdsNestedRecords(rows))) || /^(table|grid|treegrid)$/i.test(role) || hasDataMarkup(table)) {
       return false;
     }
     const isSingleCell = rows.length === 1 && rows[0].cells.length === 1;
-    return ((isNested && !holdsNestedRecords(rows)) || Array.from(rows).some(function (row) { return Array.from(row.cells).some(hasSeveralBlocks); })
+    return (isNested || Array.from(rows).some(function (row) { return Array.from(row.cells).some(hasSeveralBlocks); })
       || (isSingleCell && !!table.querySelector("br + br")))
       // A grid of lines shows a table, but a box around a single cell does not.
       && (isSingleCell || !Array.from(rows[0].cells).some(hasVisibleBorder));
@@ -318,7 +318,8 @@ function createContentExtraction(context, targeting) {
     if (hasSeenWord && (/\p{L}/u.test(seenText) || !(element.querySelector("img, svg, i:empty") || /\p{So}/u.test(element.textContent)))) {
       return { text: seenText, source: "text" };
     }
-    const addSeenNumber = function (label) { return hasSeenWord && !label.includes(seenText) ? label + " " + seenText : label; };
+    const seenNumber = hasSeenWord ? seenText.replace(/[\p{So}\p{Sk}\uFE0F\u200D]/gu, "").trim() : "";
+    const addSeenNumber = function (label) { return label.includes(seenNumber) ? label : label + " " + seenNumber; };
 
     const labelledBy = String(element.getAttribute("aria-labelledby") || "").trim();
     if (labelledBy) {
