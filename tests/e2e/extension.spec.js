@@ -583,6 +583,43 @@ test("the text of a block between two lines of a Monaco viewer is outlined and c
   await page.close();
 });
 
+test("the shortcut copies the whole selection of an Ace or Monaco viewer, not the part in its hidden field", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  async function pressWithSelection(selector, part, whole) {
+    await clearClipboard(page);
+    await page.locator(selector).evaluate(function (textarea, input) {
+      textarea.value = input.part;
+      textarea.focus();
+      textarea.select();
+      // Both editors answer a copy themselves.
+      textarea.oncopy = function (event) {
+        if (input.whole) {
+          event.clipboardData.setData("text/plain", input.whole);
+          event.preventDefault();
+        }
+      };
+    }, { part, whole });
+    await pressShortcut("/fixtures/code-editors.html");
+  }
+  const whole = Array.from({ length: 60 }, function (_, index) { return "row" + (index + 1); }).join("\n");
+  for (const selector of ["#ace textarea", "#monaco textarea"]) {
+    for (const [part, expected] of [["row1\n\u2026row60", whole], ["row", "row"]]) {
+      await pressWithSelection(selector, part, expected);
+      await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: selector }).toBe(expected);
+    }
+    await pressWithSelection(selector, "row1\n\u2026row60", "");
+    await page.waitForTimeout(300);
+    expect(await readClipboard(page), selector).toBe("");
+  }
+  await page.locator("#ace textarea").evaluate(function (textarea) { textarea.readOnly = false; });
+  await pressWithSelection("#ace textarea", "row1", whole);
+  await page.waitForTimeout(300);
+  expect(await readClipboard(page)).toBe("");
+  // Leave room in the history for tests that count its entries.
+  await clearHistory();
+  await page.close();
+});
+
 test("with safe mode off, one line of an editable Ace editor is copied", async function () {
   await updateSyncSettings({ avoidEditable: false });
   const { page } = await openPage("fixtures/code-editors.html");
