@@ -181,6 +181,19 @@ test("MathML without TeX is written out on one line", function () {
     [of("munder", row(mi("a"), mi("b")), mo("_")), "(ab)_\u203E"],
     [over(over(over(mi("x"), "\u00AF"), "\u00AF"), "^"), "x\u0304\u0304\u0302"],
     [row(over(mi("x"), "\u02C7"), over(mi("x"), "\u0302"), over(mi("x"), "\u02C9")), "x\u030Cx\u0302x\u0304"],
+    // A brace or a box keeps its part together.
+    [row(mn("2"), over(row(mi("a"), mo("+"), mi("b")), "\u23DE")), "2(a+b)"],
+    [row(over(row(mi("a"), mo("+"), mi("b")), "\u23DE"), mi("c")), "(a+b)c"],
+    [over(row(mi("a"), mo("+"), mi("b")), "\u23DE"), "a+b"],
+    [row(mn("2"), of("menclose", mi("x"), mo("+"), mn("1"))), "2(x+1)"],
+    [row(mi("y"), mo("="), of("menclose", mi("x"), mo("+"), mn("1"))), "y=x+1"],
+    [row(mn("2"), of("menclose", mn("3"))), "2 3"],
+    [row(mn("2"), mathml("mrow", { style: "padding:3pt;border:1px solid;" }, [row(mi("x"), mo("+"), mn("1"))])), "2(x+1)"],
+    // A function and a ratio take the whole fraction.
+    [row(mi("ln"), mo("\u2061"), of("mfrac", mi("a"), mi("b")), mo("="), mi("c")), "ln(a/b)=c"],
+    [row(mi("sin"), mo("\u2061"), space("0.1667em"), of("mfrac", mi("x"), mn("2"))), "sin(x/2)"],
+    [row(mi("a"), mo(":"), of("mfrac", mi("b"), mi("c"))), "a:(b/c)"],
+    [row(mathml("mtext", {}, "So: "), of("mfrac", mi("b"), mi("c"))), "So: b/c"],
     // Equations split into aligned columns.
     [table({ columnalign: "right left right left" }, [[row(mn("10"), mi("x")), mo("+"), row(mn("3"), mi("y")), row(mo("="), mn("2"))]]), "10x+3y=2"],
     [table({ columnalign: "right left right left" }, [[mi("x"), row(mo("+"), mi("y")), row(mo("+"), mi("z")), row(mo("="), mn("2"))]]), "x+y+z=2"],
@@ -200,6 +213,12 @@ test("MathML without TeX is written out on one line", function () {
     [row(row(mo("{"), table({}, [[mi("x")], [mi("y")]]), mo("")), mo("+"), mn("1")), "{x; y}+1"],
     [row(mo("{"), table({}, [[mi("x")], [mi("y")]])), "{x; y"],
     [row(mo("{"), table({}, [[mi("x")], [mi("y")]]), mo("}"), mi("z")), "{x; y}z"],
+    // A fraction stays apart from what opens after it.
+    [row(of("mfrac", mn("1"), mi("n")), mo("\u2225"), mi("x"), mo("\u2225")), "1/n \u2225x\u2225"],
+    [row(mo("|"), of("mfrac", mn("1"), mi("n")), mo("|")), "|1/n|"],
+    [row(mi("P"), mo("("), of("mfrac", mn("1"), mi("n")), mo("|"), mi("x"), mo(")")), "P(1/n|x)"],
+    [row(of("mfrac", mn("1"), mi("n")), mo("\u27E8"), mi("x"), mo("\u27E9")), "1/n \u27E8x\u27E9"],
+    [row(of("mfrac", mn("1"), mi("n")), mo("\u2207"), mi("f")), "1/n \u2207f"],
     [of("semantics", row(mi("z")), mathml("annotation", {}, "TeX")), "z"],
     [of("munknown", mi("p"), mi("q")), "pq"],
   ].forEach(function ([formula, expected]) {

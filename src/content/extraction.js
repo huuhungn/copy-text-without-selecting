@@ -24,9 +24,13 @@ function createContentExtraction(context, targeting) {
   const MATH_RELATION = "<=>\u2190-\u21FF\u2208-\u220D\u221D\u2225\u2226\u223C-\u228B\u228F-\u2292\u22A2-\u22AF\u22D6-\u22ED\u27F5-\u27FF\u2A7D-\u2ACC";
   const MATH_OPERATOR = MATH_RELATION + "+\u2212\u00B1\u2213\u00D7\u00B7\u22C5\u2217*\u00F7/\u2215\\-";
   const HAS_RELATION = new RegExp("[" + MATH_RELATION + "]");
+  const HAS_OPERATOR = new RegExp("[" + MATH_OPERATOR + "]");
   const STARTS_WITH_RELATION = new RegExp("^[" + MATH_RELATION + "]");
   // Not a sign that is itself a script, as in 0^+.
   const ENDS_WITH_OPERATOR = new RegExp("(^|[^_^])[" + MATH_OPERATOR + "]$");
+  // The text on either side of a box that makes it a factor or a term, so that it needs brackets.
+  const TOUCHES_NEXT = new RegExp("[^\\s([{,;" + MATH_RELATION + "]$");
+  const TOUCHES_PREVIOUS = new RegExp("^[^\\s)\\]},;." + MATH_RELATION + "]");
   // Private characters that mark where a part of a formula ends, and where a fraction or a name begins or ends.
   const PART_END = "\uE000";
   const PART_EDGE = "\uE001";
@@ -680,9 +684,13 @@ function createContentExtraction(context, targeting) {
   // x^n y and 2 1/2, not x^ny and 21/2.
   function spaceMath(text) {
     const closed = text.replace(/\uE002(?=[\uE000-\uE002\u2061-\u2064\s]*[^\uE000-\uE002\u2061-\u2064\s])/g, "}").replace(/\uE002/g, "");
-    return closed.replace(/([^\uE000\uE001\u2061-\u2064]?)([\uE000\uE001\u2061-\u2064]+)(?=(.?))/gsu, function (match, before, marks, after) {
+    return closed.replace(/([^\uE000\uE001\u2061-\u2064]?)([\uE000\uE001\u2061-\u2064]+)(?=(.?))/gsu, function (match, before, marks, after, offset) {
+      // A bar opens when those in front of it are paired and another one follows.
+      const isOpening = /[([{\u27E8\u230A\u2308]/.test(after) || (/[|\u2016\u2223\u2225]/.test(after)
+        && closed.slice(0, offset).split(after).length % 2 === 1 && closed.slice(offset + match.length + 1).includes(after));
       const isSpaced = (marks.includes(PART_END) && /[\p{L}\p{N}]/u.test(after))
-        || (marks.includes(PART_EDGE) && /[\p{L}\p{N}\p{M})\]]/u.test(before) && /[\p{L}\p{N}([\u221A\u222B\u2211\u220F]/u.test(after))
+        || (marks.includes(PART_EDGE) && /[\p{L}\p{N}\p{M})\]]/u.test(before)
+          && (isOpening || /[\p{L}\p{N}\u221A\u2202\u2207\u220F-\u2211\u221E\u222B-\u2233]/u.test(after)))
         // U+2061 stands between a function and what it is applied to.
         || (marks.includes("\u2061") && /[^\s()\]},;]/.test(after))
         || (/\p{N}/u.test(before) && /\p{N}/u.test(after));
@@ -716,16 +724,22 @@ function createContentExtraction(context, targeting) {
     const group = function (index) {
       const part = parts[index] || "";
       const text = spaceMath(part).trim();
-      const isToken = !text.includes(" ") && children[index] && !unwrapMath(children[index]).children.length;
+      const isToken = !/[ \u00A0]/.test(text) && children[index] && !unwrapMath(children[index]).children.length
+        && !(/[\p{L}\p{N}]/u.test(text) && HAS_OPERATOR.test(text));
       return isToken || isFencedMath(text) || Array.from(text.replace(/\p{M}/gu, "")).length < 2 ? part : "(" + part + ")";
     };
     const join = function () {
       return parts.reduce(function (text, part, index) {
         const child = unwrapMath(children[index]);
         const before = text.replace(/[\uE000-\uE002\u2061-\u2064]+$/, "");
-        // Dividing by a/b is not dividing by a.
-        if (child.localName === "mfrac" && /[\u00F7/\u2215][\uE000\uE001\s]*$/.test(text)) {
+        // Dividing by a/b is not dividing by a, and sin(x/2) is not sin(x)/2.
+        if (child.localName === "mfrac" && /([\u00F7/\u2215\u2061][\uE000\uE001\s]*|[:\u2236][\uE000\uE001]*)$/.test(text)) {
           return text + "(" + part + ")";
+        }
+        if (isBoxedMath(child)) {
+          const after = parts.slice(index + 1).join("").replace(/^[\uE000-\uE002\u2061-\u2064]+/, "");
+          // The invisible times sign keeps two numbers apart.
+          return text + "\u2062" + (TOUCHES_NEXT.test(before) || TOUCHES_PREVIOUS.test(after) ? group(index) : part) + "\u2062";
         }
         if (child.localName === "mtable" && before.endsWith("{") && !parts.slice(index + 1).join("").includes("}")) {
           return text + part + ROWS_END;
@@ -794,7 +808,7 @@ function createContentExtraction(context, targeting) {
   }
 
   function unwrapMath(node) {
-    return /^(mrow|mstyle|mpadded)$/.test(node.localName) && node.children.length === 1 ? unwrapMath(node.children[0]) : node;
+    return /^(mrow|mstyle|mpadded)$/.test(node.localName) && node.children.length === 1 && !hasBorder(node) ? unwrapMath(node.children[0]) : node;
   }
 
   // Whether the first bracket is closed by the last character, unlike in (x-1)(x+1).
@@ -808,6 +822,17 @@ function createContentExtraction(context, targeting) {
       depth += /[([{\u27E8\u230A\u2308]/.test(character) ? 1 : /[)\]}\u27E9\u230B\u2309]/.test(character) ? -1 : 0;
       return depth < 0;
     });
+  }
+
+  // Temml draws a box as a border.
+  function hasBorder(node) {
+    return /\bborder\s*:/.test(node.getAttribute("style") || "");
+  }
+
+  // A brace or a box holds its part together, as brackets would.
+  function isBoxedMath(node) {
+    return node.localName === "menclose" || hasBorder(node)
+      || (/^m(over|under)$/.test(node.localName) && !!node.children[1] && /^[\u23DE\u23DF]$/.test(node.children[1].textContent.trim()));
   }
 
   // Without the number of the equation, which a labelled row starts with, and the empty cells KaTeX and Temml centre it with.
