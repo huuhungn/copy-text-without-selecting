@@ -491,9 +491,7 @@ function createContentTargeting(context, dependencies) {
       case "text": {
         let rect = null;
         if (extractionContext.node && extractionContext.node.nodeType === Node.TEXT_NODE) {
-          const textRange = document.createRange();
-          textRange.selectNodeContents(extractionContext.node);
-          rect = getRangeBoundingRect(textRange);
+          rect = getTextRunRect(extractionContext.node);
         } else if (extractionContext.node && extractionContext.node.getBoundingClientRect) {
           rect = extractionContext.node.getBoundingClientRect();
         }
@@ -590,17 +588,36 @@ function createContentTargeting(context, dependencies) {
     const node = range.startContainer;
     if (node && node.nodeType == Node.TEXT_NODE && String(node.textContent || "").trim() && isNodeVisible(node)
       && !extraction().isIconName(node)) {
-      const textRange = document.createRange();
-      textRange.selectNodeContents(node);
       return {
         kind: "text",
         node: node,
         caretOffset: range.startOffset,
-        rect: getRangeBoundingRect(textRange),
+        rect: getTextRunRect(node),
       };
     }
 
     return null;
+  }
+
+  // Frameworks split one text into neighbouring nodes, often with a comment between them.
+  function getTextRun(node) {
+    const run = [node];
+    ["previousSibling", "nextSibling"].forEach(function (side) {
+      for (let sibling = node[side]; sibling && /^(3|8)$/.test(sibling.nodeType); sibling = sibling[side]) {
+        if (sibling.nodeType === Node.TEXT_NODE) {
+          run[side === "nextSibling" ? "push" : "unshift"](sibling);
+        }
+      }
+    });
+    return run;
+  }
+
+  function getTextRunRect(node) {
+    const run = getTextRun(node);
+    const range = document.createRange();
+    range.setStartBefore(run[0]);
+    range.setEndAfter(run[run.length - 1]);
+    return getRangeBoundingRect(range);
   }
 
   // The line of a code editor at the height of the mouse, as the elements it is drawn in. The element under the mouse is not enough: Ace's text takes no
@@ -1146,7 +1163,7 @@ function createContentTargeting(context, dependencies) {
       return [];
     }
     if (node.nodeType === Node.TEXT_NODE) {
-      return [createWholeTextSlice(node)];
+      return getTextRun(node).map(createWholeTextSlice);
     }
     const slices = getVisibleTextNodes(node).map(createWholeTextSlice);
     if (!slices.length && extraction().getEnclosingFormula(node)) {
@@ -1352,6 +1369,7 @@ function createContentTargeting(context, dependencies) {
     isElementShown,
     isRepeat,
     isClosed,
+    getTextRun,
     getRangeBoundingRect,
     isPointInsideRect,
     shouldIgnoreElement,

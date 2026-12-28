@@ -502,7 +502,10 @@ function createContentExtraction(context, targeting) {
     const writer = createLineWriter();
     const parentStyle = getStyle(targeting.getElementNode(node));
     const slices = options && options.slices && new Map(options.slices.map(function (slice) { return [slice.node, slice]; }));
-    writeComposedText(node, parentStyle, writer, Object.assign({}, options, { slices: slices }));
+    const writeOptions = Object.assign({}, options, { slices: slices });
+    (node.nodeType === Node.TEXT_NODE ? targeting.getTextRun(node) : [node]).forEach(function (part) {
+      writeComposedText(part, parentStyle, writer, writeOptions);
+    });
     return writer.getText();
   }
 

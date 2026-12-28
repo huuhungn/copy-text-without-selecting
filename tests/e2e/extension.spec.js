@@ -4323,3 +4323,11 @@ test("no space is put beside full-width punctuation or after the padding of a Ch
     [cell("<b style='display: inline-block; padding: 4px'>02</b><span>:</span><b style='display: inline-block; padding: 4px'>15</b>"), "Text\n02 : 15"],
   ]);
 });
+
+test("a text that a framework split with comments is copied as one", async function () {
+  await expectHtmlCopies([
+    ["<div><span id='t'>+<!-- -->259</span> <span>-<!-- -->254</span></div>", "+259"],
+    ["<p><span id='t'>Hello <!-- -->Ann<!-- -->, you have</span> <b>3</b> new</p>", "Hello Ann, you have"],
+    ["<p id='t' style='padding-bottom: 20px'>One<br>Two<!-- -->three</p>", "Twothree"],
+  ]);
+});

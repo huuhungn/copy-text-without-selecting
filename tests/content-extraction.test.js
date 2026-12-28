@@ -61,6 +61,7 @@ function withExtraction(callback) {
       isElementShown: function (node) { return node.style.display !== "none"; },
       isRepeat: function () { return false; },
       isClosed: function () { return false; },
+      getTextRun: function (node) { return [node]; },
       getElementNode: function (node) { return isElement(node) ? node : node.parentElement; },
       getVisibleTextNodes: function (node) { return node.textContent.trim() ? [node] : []; },
     }));
