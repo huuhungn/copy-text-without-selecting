@@ -20,9 +20,18 @@ function createContentExtraction(context, targeting) {
     "\u00B4": "\u0301", "\u02CA": "\u0301", "\u0060": "\u0300", "\u02CB": "\u0300", "\u23DE": "",
   };
   const MATH_UNDER_ACCENTS = { "\u203E": "\u0332", "\u00AF": "\u0332", "\u2015": "\u0332", "_": "\u0332", "\u23DF": "" };
+  // The signs that make an equation: comparisons, set relations and arrows.
+  const MATH_RELATION = "<=>\u2190-\u21FF\u2208-\u220D\u221D\u2225\u2226\u223C-\u228B\u228F-\u2292\u22A2-\u22AF\u22D6-\u22ED\u27F5-\u27FF\u2A7D-\u2ACC";
+  const MATH_OPERATOR = MATH_RELATION + "+\u2212\u00B1\u2213\u00D7\u00B7\u22C5\u2217*\u00F7/\u2215\\-";
+  const HAS_RELATION = new RegExp("[" + MATH_RELATION + "]");
+  const STARTS_WITH_RELATION = new RegExp("^[" + MATH_RELATION + "]");
+  // Not a sign that is itself a script, as in 0^+.
+  const ENDS_WITH_OPERATOR = new RegExp("(^|[^_^])[" + MATH_OPERATOR + "]$");
   // Private characters that mark where a part of a formula ends, and where a fraction or a name begins or ends.
   const PART_END = "\uE000";
   const PART_EDGE = "\uE001";
+  // Ends the rows behind a lone brace, which needs a closing one only when something follows.
+  const ROWS_END = "\uE002";
   const SAFE_HTML_TAGS = new Set([
     "A", "B", "BLOCKQUOTE", "BR", "CODE", "DEL", "EM", "H1", "H2", "H3", "H4", "H5", "H6",
     "I", "LI", "OL", "P", "PRE", "S", "SPAN", "STRONG", "SUB", "SUP", "TABLE", "TBODY", "TD",
@@ -670,7 +679,8 @@ function createContentExtraction(context, targeting) {
   // Turns the marks, and MathML's own invisible operators (U+2061 to U+2064), into the spaces that keep two parts apart:
   // x^n y and 2 1/2, not x^ny and 21/2.
   function spaceMath(text) {
-    return text.replace(/([^\uE000\uE001\u2061-\u2064]?)([\uE000\uE001\u2061-\u2064]+)(?=(.?))/gsu, function (match, before, marks, after) {
+    const closed = text.replace(/\uE002(?=[\uE000-\uE002\u2061-\u2064\s]*[^\uE000-\uE002\u2061-\u2064\s])/g, "}").replace(/\uE002/g, "");
+    return closed.replace(/([^\uE000\uE001\u2061-\u2064]?)([\uE000\uE001\u2061-\u2064]+)(?=(.?))/gsu, function (match, before, marks, after) {
       const isSpaced = (marks.includes(PART_END) && /[\p{L}\p{N}]/u.test(after))
         || (marks.includes(PART_EDGE) && /[\p{L}\p{N}\p{M})\]]/u.test(before) && /[\p{L}\p{N}([\u221A\u222B\u2211\u220F]/u.test(after))
         // U+2061 stands between a function and what it is applied to.
@@ -697,6 +707,10 @@ function createContentExtraction(context, targeting) {
       // A name such as sin or mod is a word of its own.
       return name !== "mtext" && /^\p{L}[\p{L}\s]*\p{L}$/u.test(token) ? PART_EDGE + token + PART_END : token;
     }
+    if (name === "mtable") {
+      const isEquation = isEquationTable(node);
+      return children.map(function (row) { return joinCells(row, isEquation); }).join(isEquation ? "\n" : "; ");
+    }
     const parts = children.map(linearMath);
     // A part of several characters is bracketed, unless it is a single token or already stands between brackets.
     const group = function (index) {
@@ -707,9 +721,16 @@ function createContentExtraction(context, targeting) {
     };
     const join = function () {
       return parts.reduce(function (text, part, index) {
+        const child = unwrapMath(children[index]);
+        const before = text.replace(/[\uE000-\uE002\u2061-\u2064]+$/, "");
         // Dividing by a/b is not dividing by a.
-        const isDivisor = /[\u00F7/\u2215][\uE000\uE001\s]*$/.test(text) && unwrapMath(children[index]).localName === "mfrac";
-        return text + (isDivisor ? "(" + part + ")" : part);
+        if (child.localName === "mfrac" && /[\u00F7/\u2215][\uE000\uE001\s]*$/.test(text)) {
+          return text + "(" + part + ")";
+        }
+        if (child.localName === "mtable" && before.endsWith("{") && !parts.slice(index + 1).join("").includes("}")) {
+          return text + part + ROWS_END;
+        }
+        return text + part;
       }, "");
     };
     const script = function (text) {
@@ -768,10 +789,6 @@ function createContentExtraction(context, targeting) {
         const attribute = function (key, fallback) { return node.hasAttribute(key) ? node.getAttribute(key) : fallback; };
         return attribute("open", "(") + parts.join(attribute("separators", ",").trim().charAt(0)) + attribute("close", ")");
       }
-      case "mtable": return parts.join(getEquationWidth(node) ? "\n" : "; ");
-      case "mtr": return joinCells(node, parts);
-      // The first cell is the number of the equation.
-      case "mlabeledtr": return joinCells(node, parts.slice(1)) + " " + parts[0];
       default: return join();
     }
   }
@@ -793,19 +810,60 @@ function createContentExtraction(context, targeting) {
     });
   }
 
-  // In a table of aligned equations, two or three cells side by side make up one equation.
-  function getEquationWidth(table) {
-    const columns = /^right (center )?left/.exec(table.getAttribute("columnalign") || "");
-    return columns ? columns[1] ? 3 : 2 : 0;
+  // Without the number of the equation, which a labelled row starts with, and the empty cells KaTeX and Temml centre it with.
+  function getMathCells(row) {
+    return Array.from(row.children).slice(row.localName === "mlabeledtr" ? 1 : 0).filter(function (cell) {
+      const look = [cell.getAttribute("class"), cell.getAttribute("width"), cell.getAttribute("style")].join(" ");
+      return cell.textContent.trim() || !/\b(mtr-glue|mml-eqn-num|50%)/.test(look);
+    });
   }
 
-  function joinCells(row, cells) {
-    const width = getEquationWidth(row.parentElement) || 1;
-    const equations = [];
-    cells.forEach(function (cell, index) {
-      equations[Math.floor(index / width)] = (index % width ? equations[Math.floor(index / width)] + PART_EDGE : "") + cell;
-    });
-    return equations.filter(function (equation) { return width === 1 || spaceMath(equation).trim(); }).join(", ");
+  // The first letter of each cell's alignment, set on the table, on the cell, or by a class of Temml or Wikipedia.
+  function getCellAlignments(row) {
+    const columns = (row.parentElement.getAttribute("columnalign") || "center").trim().split(/\s+/);
+    return getMathCells(row).map(function (cell, index) {
+      const className = /(?:^|\s)(?:tml-|mwe-math-columnalign-)([rlc])/.exec(cell.getAttribute("class") || "");
+      return (cell.getAttribute("columnalign") || (className ? className[1] : columns[Math.min(index, columns.length - 1)])).charAt(0);
+    }).join("");
+  }
+
+  // Aligned equations are split in front of their signs, or have the signs in columns of their own.
+  function isEquationTable(table) {
+    const rows = Array.from(table.children);
+    const columns = rows.map(getCellAlignments).reduce(function (longest, row) { return row.length > longest.length ? row : longest; }, "");
+    return /^rl/.test(columns) || (/^rc[rl]/.test(columns) && rows.every(function (row) {
+      return getMathCells(row).every(function (cell, index) {
+        const text = cell.textContent.trim();
+        return columns[index] !== "c" || !/[\p{L}\p{N}]/u.test(text) || STARTS_WITH_RELATION.test(text);
+      });
+    }));
+  }
+
+  function joinCells(row, isEquation) {
+    const columns = getCellAlignments(row);
+    const cells = getMathCells(row).map(linearMath);
+    const texts = cells.map(function (cell) { return spaceMath(cell).trim(); });
+    return cells.reduce(function (text, cell, index) {
+      const before = spaceMath(text).trim();
+      const after = texts[index];
+      if (!index || (isEquation && !before)) {
+        return cell;
+      }
+      if (!isEquation) {
+        return text + (texts[index - 1].endsWith(",") ? " " : ", ") + cell;
+      }
+      if (!after) {
+        return text;
+      }
+      // An equation goes on after a sign, at a relation, and at a further term while it has no relation yet.
+      if (ENDS_WITH_OPERATOR.test(before) || STARTS_WITH_RELATION.test(after)
+        || (/^[+\u2212\u00B1\u2213-]/.test(after) && !HAS_RELATION.test(before))) {
+        return text + cell;
+      }
+      const isRightHandSide = texts[index - 1] && /^(rl|c.)$/.test(columns.slice(index - 1, index + 1));
+      const isSpaced = /^[\p{L}\p{N}]/u.test(after) && !/\s$/.test(text);
+      return text + (!isRightHandSide && !before.endsWith(",") ? ", " : isSpaced ? " " : PART_EDGE) + cell;
+    }, "") + (row.localName === "mlabeledtr" ? " " + linearMath(row.children[0]) : "");
   }
 
   // The formulas in an element, without the MathML that KaTeX and MathJax keep inside theirs.

@@ -121,6 +121,7 @@ test("MathML without TeX is written out on one line", function () {
   const row = function () { return mathml("mrow", {}, Array.from(arguments)); };
   const of = function (name) { return mathml(name, {}, Array.from(arguments).slice(1)); };
   const over = function (base, accent) { return of("mover", base, mo(accent)); };
+  const cell = function (attributes) { return mathml("mtd", attributes, Array.from(arguments).slice(1)); };
   const table = function (attributes, rows) {
     return mathml("mtable", attributes, rows.map(function (cells) {
       return mathml("mtr", {}, cells.map(function (cell) { return mathml("mtd", {}, [cell]); }));
@@ -180,6 +181,25 @@ test("MathML without TeX is written out on one line", function () {
     [of("munder", row(mi("a"), mi("b")), mo("_")), "(ab)_\u203E"],
     [over(over(over(mi("x"), "\u00AF"), "\u00AF"), "^"), "x\u0304\u0304\u0302"],
     [row(over(mi("x"), "\u02C7"), over(mi("x"), "\u0302"), over(mi("x"), "\u02C9")), "x\u030Cx\u0302x\u0304"],
+    // Equations split into aligned columns.
+    [table({ columnalign: "right left right left" }, [[row(mn("10"), mi("x")), mo("+"), row(mn("3"), mi("y")), row(mo("="), mn("2"))]]), "10x+3y=2"],
+    [table({ columnalign: "right left right left" }, [[mi("x"), row(mo("+"), mi("y")), row(mo("+"), mi("z")), row(mo("="), mn("2"))]]), "x+y+z=2"],
+    [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), mi("b")), of("mrow"), mathml("mtext", {}, "so")]]), "a=b, so"],
+    [table({ columnalign: "right left right left" }, [[mi("a"), row(mo("="), mi("b")), of("mrow"), row(mo("="), mi("c"))]]), "a=b=c"],
+    [table({ columnalign: "right center right center right" }, [[mi("x"), mo("+"), row(mn("2"), mi("y")), mo("="), mn("5")]]), "x+2y=5"],
+    [table({ columnalign: "right center right" }, [[mn("1"), mn("-1"), mn("2")]]), "1, -1, 2"],
+    [table({ columnalign: "right center left" }, [[mi("A"), over(mo("\u2192"), "f"), mi("B")]]), "A\u2192^f B"],
+    [table({ columnalign: "right right" }, [[mn("1"), mn("2")], [mn("3"), mn("4")]]), "1, 2; 3, 4"],
+    [of("mtable", of("mtr", cell({ columnalign: "right" }, mi("a")), cell({ columnalign: "left" }, mo("="), mi("b")))), "a=b"],
+    [of("mtable", of("mtr", cell({ class: "tml-right", style: "padding:0;width:50%;" }), cell({ class: "tml-right" }, mi("a")),
+      cell({ class: "tml-left" }, mo("="), mi("b")))), "a=b"],
+    [of("mtable", of("mtr", cell({ class: "mwe-math-columnalign-r" }, mi("a")), cell({ class: "mwe-math-columnalign-l" }, mo("="), mi("b")))), "a=b"],
+    [of("mtable", of("mlabeledtr", cell({}, mathml("mtext", {}, "(1)")), cell({}, mi("a")))), "a (1)"],
+    [table({}, [[row(mi("x"), mo(",")), row(mi("x"), mo(">"), mn("0"))], [of("mrow"), mn("1")]]), "x, x>0; , 1"],
+    // What follows a lone brace is not part of its last row.
+    [row(row(mo("{"), table({}, [[mi("x")], [mi("y")]]), mo("")), mo("+"), mn("1")), "{x; y}+1"],
+    [row(mo("{"), table({}, [[mi("x")], [mi("y")]])), "{x; y"],
+    [row(mo("{"), table({}, [[mi("x")], [mi("y")]]), mo("}"), mi("z")), "{x; y}z"],
     [of("semantics", row(mi("z")), mathml("annotation", {}, "TeX")), "z"],
     [of("munknown", mi("p"), mi("q")), "pq"],
   ].forEach(function ([formula, expected]) {
