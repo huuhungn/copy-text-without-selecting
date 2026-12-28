@@ -3080,6 +3080,19 @@ test("a line of a diff laid out as a table is copied alone, and its table keeps 
   }
 });
 
+test("text is parted where the page shows a gap", async function () {
+  const page = await openHtml("");
+  try {
+    await expectCopies(page, [
+      ['<p>memory [<a href="#b" style="display: inline-block">13</a>, <a href="#c" style="display: inline-block">2</a>], and more.</p>', "memory", 2, "memory [13, 2], and more."],
+      ['<p>Sizes: <span style="display: inline-block; width: 60px">Small</span><span style="display: inline-block">Large</span><span style="display: inline-block">r</span></p>', "Sizes", 2, "Sizes: Small Larger"],
+      ['<p><span style="margin-right: 12px">Hanoi</span>Many schools, <span style="background: gold; padding: 0 2px">high</span>light</p>', "Many", 2, "Hanoi Many schools, highlight"],
+    ]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("the hover outline reads a big table once, not on every pointer move", async function () {
   const { page } = await openPage("fixtures/tables-and-code.html");
   const cell = page.locator("#big td").first();

@@ -485,16 +485,21 @@ function createContentExtraction(context, targeting) {
     let tabs = 0;
     let space = false;
     let lineBreaks = 0;
+    let last = null;
+    let edges = [];
 
-    function write(value) {
+    function write(value, node) {
       if (!value) {
         return;
       }
+      const piece = { value: value, node: node };
       if (text && (breaks || tabs)) {
         text += "\n".repeat(breaks) + "\t".repeat(tabs);
-      } else if (text && space && !endsWithSpace) {
+      } else if (text && !endsWithSpace && (space || (edges.length && hasGap(last, piece, edges)))) {
         text += " ";
       }
+      last = piece;
+      edges = [];
       breaks = 0;
       tabs = 0;
       space = false;
@@ -506,10 +511,10 @@ function createContentExtraction(context, targeting) {
       isEmptySince: function (mark) { return mark === text.length + ":" + breaks; },
       mark: function () { return text.length + ":" + breaks; },
       write: write,
-      writeCollapsed: function (value) {
+      writeCollapsed: function (value, node) {
         const collapsed = value.replace(/\s+/g, " ");
         space = space || collapsed.startsWith(" ");
-        write(collapsed.trim());
+        write(collapsed.trim(), node);
         space = space || collapsed.endsWith(" ");
       },
       newLine: function () { breaks += 1; lineBreaks += 1; },
@@ -533,8 +538,53 @@ function createContentExtraction(context, targeting) {
         tabs = (isEmpty ? cell.tabs : 0) + (hasNext ? 1 : 0);
       },
       addSpace: function () { space = true; },
+      addEdge: function (edge) { edges.push(edge); },
       getText: function () { return text; },
     };
+  }
+
+  // Whether the page shows a gap between two pieces of text that no white space parts. Edges are those of the elements
+  // that end or start between them.
+  function hasGap(previous, next, edges) {
+    if (/[([{\u00AB\u201C\u2018]$/.test(previous.value) || /^(?:[\s,;:!?)\]}\u00BB\u201D\u2019\u2026]|\.(?!\w))/.test(next.value)) {
+      return false;
+    }
+    if (edges.some(function (edge) { return edge.isBox; })) {
+      return !previous.node || !next.node || areApart(getEdgeRect(previous.node, true), getEdgeRect(next.node, false));
+    }
+    const sum = function (property) {
+      return edges.reduce(function (total, edge) {
+        return total + (parseFloat(edge.style[property + (edge.isEnd ? "InlineEnd" : "InlineStart")]) || 0);
+      }, 0);
+    };
+    const margin = sum("margin");
+    const space = margin + sum("padding");
+    if (space <= 0) {
+      return false;
+    }
+    const fontSize = parseFloat(edges[0].style.fontSize) || 16;
+    // Wikipedia groups the digits of one number with a narrow margin.
+    const isNumber = /\d$/.test(previous.value) && /^\d/.test(next.value);
+    // The padding of a highlight or a code pill can touch the rest of its word.
+    return ((margin >= fontSize * 0.2 && !isNumber) || space >= fontSize * 0.5)
+      // A drop cap is part of the word that goes on in lower case.
+      && !(/^\p{Ll}/u.test(next.value) && edges.some(function (edge) { return edge.isEnd && isSingleLetter(edge.element); }));
+  }
+
+  // The box of the last or the first visible character of a text node.
+  function getEdgeRect(node, isLast) {
+    const value = node.textContent;
+    const offset = isLast ? value.trimEnd().length - 1 : value.search(/\S/);
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.setEnd(node, offset + 1);
+    return range.getBoundingClientRect();
+  }
+
+  function areApart(left, right) {
+    const height = Math.min(left.height, right.height);
+    return !height || Math.min(left.bottom, right.bottom) <= Math.max(left.top, right.top)
+      || Math.max(right.left - left.right, left.left - right.right) >= height * 0.15;
   }
 
   function getTextBoundary(element, style) {
@@ -543,7 +593,10 @@ function createContentExtraction(context, targeting) {
       // An SVG description (lower-case name) is a label of its own.
       return "space";
     }
-    if (!display || /^(inline|contents|ruby|ruby-base|math)$/.test(display)) {
+    if (display === "inline") {
+      return "edge";
+    }
+    if (!display || /^(contents|ruby|ruby-base|math)$/.test(display)) {
       return "";
     }
     const isFloating = /^(left|right)$/.test(style.float);
@@ -553,19 +606,23 @@ function createContentExtraction(context, targeting) {
     // A drop cap, or a heading animated letter by letter, is still one word.
     const isWordPart = isSingleLetter(element) && (isFloating || (/^inline-/.test(display)
       && (isSingleLetter(element.previousElementSibling) || isSingleLetter(element.nextElementSibling))));
-    return isWordPart ? "" : "space";
+    return isWordPart ? "" : /^inline-/.test(display) ? "box" : "space";
   }
 
   function isSingleLetter(element) {
     return !!element && /^\s*\p{L}\s*$/u.test(element.textContent);
   }
 
-  function writeBoundary(element, style, writer, options) {
+  function writeBoundary(element, style, writer, options, isEnd) {
     const boundary = getTextBoundary(element, style);
     if (boundary === "block") {
       writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
     } else if (boundary && !isPreformatted(style) && !isLeftOut(style, options)) {
-      writer.addSpace();
+      if (boundary === "space") {
+        writer.addSpace();
+      } else {
+        writer.addEdge({ element: element, style: style, isEnd: isEnd, isBox: boundary === "box" });
+      }
     }
   }
 
@@ -594,7 +651,7 @@ function createContentExtraction(context, targeting) {
       return;
     }
     if (!isPreformatted(parentStyle)) {
-      writer.writeCollapsed(value);
+      writer.writeCollapsed(value, node);
       return;
     }
     if (!value.trim() && isBetweenBlocks(node)) {
@@ -606,9 +663,9 @@ function createContentExtraction(context, targeting) {
         writer.newLine();
       }
       if (parentStyle.whiteSpace === "pre-line") {
-        writer.writeCollapsed(line);
+        writer.writeCollapsed(line, node);
       } else {
-        writer.write(line);
+        writer.write(line, node);
       }
     });
   }
@@ -648,7 +705,7 @@ function createContentExtraction(context, targeting) {
         }
         writer.write(tex);
         if (isBlock) {
-          writeBoundary(node, style, writer, options);
+          writeBoundary(node, style, writer, options, true);
         }
       }
       return;
@@ -696,7 +753,7 @@ function createContentExtraction(context, targeting) {
     if (row) {
       writer.endRow(row);
     }
-    writeBoundary(node, style, writer, options);
+    writeBoundary(node, style, writer, options, true);
     if (aside && writer.getText().length === aside.length) {
       writer.endCell(aside, false);
     }
