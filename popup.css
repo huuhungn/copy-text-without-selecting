@@ -471,8 +471,6 @@
         .history-list {
             display: grid;
             gap: 10px;
-            max-height: 340px;
-            overflow: auto;
         }
 
         .history-item {
@@ -501,6 +499,7 @@
             font-size: 12px;
             line-height: 1.55;
             color: var(--text);
+            overflow-wrap: anywhere;
             display: -webkit-box;
             -webkit-line-clamp: 2;
             -webkit-box-orient: vertical;
@@ -594,29 +593,6 @@
         .empty-state-hint {
             font-size: 12px;
             margin-top: 4px;
-        }
-
-        /* ── Scrollbar ── */
-        .history-list {
-            scrollbar-width: thin;
-            scrollbar-color: var(--border-strong) transparent;
-        }
-
-        .history-list::-webkit-scrollbar {
-            width: 6px;
-        }
-
-        .history-list::-webkit-scrollbar-track {
-            background: transparent;
-        }
-
-        .history-list::-webkit-scrollbar-thumb {
-            background: var(--border-strong);
-            border-radius: 999px;
-        }
-
-        .history-list::-webkit-scrollbar-thumb:hover {
-            background: var(--accent);
         }
 
         /* ── Select dark mode ── */

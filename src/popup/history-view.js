@@ -1,5 +1,5 @@
 // The popup is a glance surface; the full list lives on the options History tab.
-const POPUP_HISTORY_LIMIT = 5;
+const POPUP_HISTORY_LIMIT = 3;
 
 function createPopupHistoryView(context) {
   // Storage changes re-render the list; keep open transform panels and focus across renders.

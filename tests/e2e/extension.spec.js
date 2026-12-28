@@ -2935,7 +2935,7 @@ test("copies with a combined Alt+Ctrl modifier but not with Alt alone", async fu
   }
 });
 
-test("popup shows five recent copies, links to the full history and keeps transforms open", async function () {
+test("popup shows three recent copies, links to the full history and keeps transforms open", async function () {
   const seedPage = await openExtensionPage("popup.html");
   await seedPage.evaluate(async function () {
     const now = Date.now();
@@ -2956,8 +2956,8 @@ test("popup shows five recent copies, links to the full history and keeps transf
 
   const popupPage = await openExtensionPage("popup.html");
   try {
-    await expect(popupPage.locator("#history_list .history-item")).toHaveCount(5);
-    await expect(popupPage.getByRole("main").getByRole("list", { name: "Recent copies" }).getByRole("listitem")).toHaveCount(5);
+    await expect(popupPage.locator("#history_list .history-item")).toHaveCount(3);
+    await expect(popupPage.getByRole("main").getByRole("list", { name: "Recent copies" }).getByRole("listitem")).toHaveCount(3);
     await expect(popupPage.locator("#view_all_history")).toBeVisible();
     await expect(popupPage.locator("#view_all_history")).toContainText("(7)");
 
@@ -2988,6 +2988,44 @@ test("popup shows five recent copies, links to the full history and keeps transf
       return chrome.storage.local.set({ copyHistory: [] });
     });
     await cleanupPage.close();
+  }
+});
+
+async function seedHistory(texts) {
+  const page = await openExtensionPage("popup.html");
+  await page.evaluate(function (items) {
+    return chrome.storage.local.set({
+      copyHistory: items.map(function (text, index) { return { id: "seed-" + index, text, source: "click", createdAt: Date.now() - index * 1000 }; }),
+    });
+  }, texts);
+  await page.close();
+}
+
+test("the popup has one scroller, shows history on open and ends a long address with an ellipsis", async function () {
+  await seedHistory(["https://example.com/" + "a".repeat(200), "Second", "Third", "Fourth"]);
+  const popupPage = await openExtensionPage("popup.html");
+  try {
+    await popupPage.setViewportSize({ width: 370, height: 600 });
+    const items = popupPage.locator(".history-item");
+    await expect(items).toHaveCount(3);
+    await expect(items.first()).toBeInViewport({ ratio: 1 });
+    expect(await popupPage.evaluate(function () {
+      return Array.from(document.body.querySelectorAll("*")).filter(function (element) {
+        return /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight;
+      }).length;
+    })).toBe(0);
+    await popupPage.setViewportSize({ width: 420, height: 600 });
+    for (const path of ["popup.html", "options.html#history"]) {
+      await popupPage.goto(`chrome-extension://${extensionId}/${path}`);
+      const snippet = popupPage.locator(".history-snippet").first();
+      await expect(snippet).toHaveText(/\.\.\.$/);
+      expect(await snippet.evaluate(function (element) {
+        return element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight;
+      })).toBe(true);
+    }
+  } finally {
+    await popupPage.close();
+    await clearHistory();
   }
 });
 

@@ -520,6 +520,7 @@ input[type="range"] {
     font-size: 14px;
     line-height: 1.65;
     color: var(--text);
+    overflow-wrap: anywhere;
     display: -webkit-box;
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
