@@ -461,9 +461,10 @@ function createContentExtraction(context, targeting) {
   // Visible text the way the page lays it out: blocks and <br> start a new line, inline markup adds nothing.
   // options.skip(element) leaves an element out; options.slices limits the text to parts of some text nodes;
   // options.asSelected reads those slices the way the browser copies a selection; options.withSpoken adds the text that
-  // only screen readers get; options.seenOnly leaves out the descriptions of images.
+  // only screen readers get; options.seenOnly leaves out the descriptions of images; options.isShown says that the caller
+  // has checked that the node is visible.
   function collectVisibleLines(node, options) {
-    if (!node || !((options && options.asSelected) || targeting.isNodeVisible(node))) {
+    if (!node || !((options && (options.asSelected || options.isShown)) || targeting.isNodeVisible(node))) {
       return "";
     }
     const writer = createLineWriter();
@@ -491,8 +492,8 @@ function createContentExtraction(context, targeting) {
     return getComposedChildren(node).some(hasComposedText);
   }
 
-  function isIconName(textNode) {
-    const style = /^\s*[a-z][a-z0-9_]*\s*$/.test(textNode.textContent) && getStyle(targeting.getElementNode(textNode));
+  function isIconName(textNode, parentStyle) {
+    const style = /^\s*[a-z][a-z0-9_]*\s*$/.test(textNode.textContent) && (parentStyle || getStyle(targeting.getElementNode(textNode)));
     return !!style && ICON_FONT.test(style.fontFamily);
   }
 
@@ -641,8 +642,8 @@ function createContentExtraction(context, targeting) {
       return "block";
     }
     // A drop cap, or a heading animated letter by letter, is still one word.
-    const isWordPart = isSingleLetter(element) && (isFloating || (/^inline-/.test(display)
-      && (isSingleLetter(element.previousElementSibling) || isSingleLetter(element.nextElementSibling))));
+    const isWordPart = (isFloating || /^inline-/.test(display)) && isSingleLetter(element) && (isFloating
+      || isSingleLetter(element.previousElementSibling) || isSingleLetter(element.nextElementSibling));
     return isWordPart ? "" : /^inline-/.test(display) ? "box" : "space";
   }
 
@@ -653,7 +654,13 @@ function createContentExtraction(context, targeting) {
   function writeBoundary(element, style, writer, options, isEnd) {
     const boundary = getTextBoundary(element, style);
     if (boundary === "block") {
-      if (isOnLineOf(element, style, isEnd ? element.nextElementSibling : element.previousElementSibling)) {
+      const sibling = isEnd ? element.nextElementSibling : element.previousElementSibling;
+      // The end of an element and the start of the next one ask about the same two boxes.
+      const isKnown = !isEnd && !!sibling && writer.lastEnd === sibling;
+      const isOnLine = isKnown ? writer.isNextOnLine : isOnLineOf(element, style, sibling);
+      writer.lastEnd = isEnd ? element : null;
+      writer.isNextOnLine = isOnLine;
+      if (isOnLine) {
         writer.addEdge({ isBox: true });
       } else {
         writer.startBlock(element.nodeName.toUpperCase() === "P" ? 2 : 1);
@@ -678,7 +685,7 @@ function createContentExtraction(context, targeting) {
 
   function writeTextNode(node, parentStyle, writer, options) {
     let value = String(node.textContent || "");
-    if (isLeftOut(parentStyle, options) || (!options.asSelected && isIconName(node))) {
+    if (isLeftOut(parentStyle, options) || (!options.asSelected && isIconName(node, parentStyle))) {
       return;
     }
     if (options.slices) {
@@ -1217,7 +1224,7 @@ function createContentExtraction(context, targeting) {
             grid[rowIndex + down][column + across] = "";
           }
         }
-        grid[rowIndex][column] = getCellText(cell);
+        grid[rowIndex][column] = targeting.isElementShown(cell, getStyle(cell)) ? getCellText(cell) : "";
         column += cell.colSpan;
       });
     });
@@ -1228,9 +1235,9 @@ function createContentExtraction(context, targeting) {
 
   // On one line, with the indentation of code but not that of a page template, whose text starts on a line of its own.
   function getCellText(cell) {
-    const text = collectVisibleLines(cell).replace(/\t/g, "    ").replace(/\s*\n\s*/g, " ").trimEnd();
+    const text = collectVisibleLines(cell, { isShown: true }).replace(/\t/g, "    ").replace(/\s*\n\s*/g, " ").trimEnd();
     if (!text) {
-      return collectVisibleText(cell);
+      return collectVisibleText(cell, { isShown: true });
     }
     const isIndented = /^ {2}/.test(text)
       && !/^\s*\n/.test(targeting.getVisibleTextNodes(cell).find(function (node) { return node.textContent.trim(); }).textContent);
@@ -1289,9 +1296,9 @@ function createContentExtraction(context, targeting) {
 
   function extractListAsText(container) {
     const isOrdered = container.nodeName.toUpperCase() === "OL";
-    const items = Array.from(container.children).filter(function (child) {
-      return child.nodeName.toUpperCase() === "LI" && targeting.isNodeVisible(child);
-    });
+    const items = targeting.isNodeVisible(container) ? Array.from(container.children).filter(function (child) {
+      return child.nodeName.toUpperCase() === "LI" && targeting.isElementShown(child, getStyle(child));
+    }) : [];
     const step = container.reversed ? -1 : 1;
     let number = container.reversed && !container.hasAttribute("start") ? items.length : container.start;
 
@@ -1307,7 +1314,7 @@ function createContentExtraction(context, targeting) {
       const nestedLines = nestedLists.filter(function (nested) {
         return nested.parentElement.closest("ul, ol") === container && targeting.isNodeVisible(nested);
       }).map(extractListAsText).filter(Boolean).join("\n");
-      const mainText = collectVisibleText(li, { skip: function (element) { return nestedLists.includes(element); } });
+      const mainText = collectVisibleText(li, { isShown: true, skip: function (element) { return nestedLists.includes(element); } });
       if (!mainText && !nestedLines) {
         return "";
       }
