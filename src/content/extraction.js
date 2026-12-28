@@ -1265,7 +1265,9 @@ function createContentExtraction(context, targeting) {
       if (isOrdered && li.hasAttribute("value")) {
         number = li.value;
       }
-      const prefix = isOrdered ? number + ". " : "- ";
+      const style = getStyle(li);
+      const hasMarker = /list-item/.test(style.display) && (style.listStyleType !== "none" || style.listStyleImage !== "none");
+      const prefix = !hasMarker ? "" : isOrdered ? number + ". " : "- ";
       number += step;
       const nestedLists = Array.from(li.querySelectorAll("ul, ol"));
       const nestedLines = nestedLists.filter(function (nested) {

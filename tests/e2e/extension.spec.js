@@ -3108,6 +3108,18 @@ test("the placed pieces of a line in a PDF viewer stay on that line", async func
   }
 });
 
+test("a list is copied with the markers the page shows", async function () {
+  const page = await openHtml("");
+  try {
+    await expectCopies(page, [
+      ['<ol style="list-style: none"><li>Guides</li><li>Reference<ol style="list-style: decimal"><li>API</li></ol></li></ol>', "Guides", 0, "Guides\nReference\n  1. API"],
+      ['<ul><li style="list-style-type: none">Home</li><li>About</li></ul>', "Home", 0, "Home\n- About"],
+    ]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("the hover outline reads a big table once, not on every pointer move", async function () {
   const { page } = await openPage("fixtures/tables-and-code.html");
   const cell = page.locator("#big td").first();
