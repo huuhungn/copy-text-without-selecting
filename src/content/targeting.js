@@ -349,9 +349,9 @@ function createContentTargeting(context, dependencies) {
       kind: "scope",
       node: element,
       rect: element.getBoundingClientRect ? element.getBoundingClientRect() : null,
-      text: extraction().collectVisibleLines(element, {
+      text: extraction().trimBlankLines(extraction().collectVisibleLines(element, {
         skip: function (child) { return child !== element && extraction().isCodeExtra(child); },
-      }).trim(),
+      })),
       textNodes: textNodes,
       textSlices: textNodes.map(createWholeTextSlice),
       scopeLevel: level,

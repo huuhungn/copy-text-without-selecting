@@ -3046,6 +3046,40 @@ test("a table that only lays out the page is read as the text in it, and a table
   }
 });
 
+test("a line of a diff laid out as a table is copied alone, and its table keeps the indentation", async function () {
+  const line = function (number, code) {
+    return "<tr><td><code>" + number + '</code></td><td><code style="white-space: pre"><span>+</span><div>' + code + "</div></code></td></tr>";
+  };
+  const diff = "<table><thead><tr><th>Line</th><th>Change</th></tr></thead>" + line(10, "      fail-<b>fast</b>: false") + line(11, "\tmatrix:  1") + "</table>";
+  const page = await openHtml("");
+  try {
+    await expectCopies(page, [
+      [diff, "fast", 0, "      fail-fast: false"],
+      ['<table><tr><td>1</td><td style="white-space: pre">if a:</td></tr><tr><td>2</td><td style="white-space: pre">    b(1,  2)</td></tr></table>', "if a", 0, "1\tif a:\n2\t    b(1,  2)"],
+      ['<table style="white-space: pre-wrap"><tr><td>\n    42\n  </td><td> 43 </td></tr><tr><td>a</td><td>b</td></tr></table>', "42", 0, "42\t43\na\tb"],
+      // GitHub gives every piece of code in a README preformatted white space.
+      ['<table style="white-space: pre-wrap"><tr><th>Flag</th><th>Use</th></tr><tr><td><code>--flag</code></td><td>does x</td></tr></table>', "--flag", 0, "Flag\tUse\n--flag\tdoes x"],
+    ]);
+    await page.evaluate(function (value) { document.body.innerHTML = value; }, diff);
+    await altClickText(page, "fast");
+    await expect.poll(function () { return readClipboardHtml(page); }).toBe("<pre><code>      fail-fast: false</code></pre>");
+
+    // The wheel narrows the table to a cell, which follows the mouse to the code.
+    const number = await getLocatorTextRangePoint(page.locator("body"), "10");
+    const code = await getLocatorTextRangePoint(page.locator("body"), "matrix");
+    await page.keyboard.down("Alt");
+    await page.mouse.move(number.x, number.y);
+    await page.mouse.wheel(0, 100);
+    await page.mouse.move(code.x, code.y);
+    await page.mouse.click(code.x, code.y);
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }).toBe("+\n\tmatrix:  1");
+    await clearHistory();
+  } finally {
+    await page.close();
+  }
+});
+
 test("the hover outline reads a big table once, not on every pointer move", async function () {
   const { page } = await openPage("fixtures/tables-and-code.html");
   const cell = page.locator("#big td").first();

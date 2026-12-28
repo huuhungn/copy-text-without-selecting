@@ -68,7 +68,7 @@ function createContentExtraction(context, targeting) {
         return formulaRange ? getRangeLines(formulaRange) : cleanText(extractionContext.text).trim();
       }
       case "scope":
-        return finishLines(extractionContext.text || collectVisibleLines(extractionContext.node));
+        return finishLines(extractionContext.text || collectVisibleLines(extractionContext.node), true);
       case "table":
         return sanitizeTableText(extractTableAsTsv(extractionContext.table));
       case "code":
@@ -134,8 +134,14 @@ function createContentExtraction(context, targeting) {
     const codeContainer = getClosestCodeContainer(element);
     const table = getClosestMatchingElement(element, "table");
     // Highlighters lay out line numbers with a table around or inside the code block.
-    if (table && !getClosestMatchingElement(codeContainer, "pre, " + EDITOR_LINE_SELECTOR) && !isLayoutTable(table)) {
-      return { kind: "table", table: table };
+    if (table && !getClosestMatchingElement(codeContainer, "pre, " + EDITOR_LINE_SELECTOR)) {
+      const codeLine = getCodeLine(codeContainer);
+      if (codeLine) {
+        return { kind: "code", container: codeLine };
+      }
+      if (!isLayoutTable(table)) {
+        return { kind: "table", table: table };
+      }
     }
 
     if (codeContainer) {
@@ -174,6 +180,17 @@ function createContentExtraction(context, targeting) {
       return child.nodeType !== Node.TEXT_NODE || !child.textContent.trim();
     });
     return isSplit ? block : container;
+  }
+
+  // A line of a diff or a file that is laid out as a table, unlike a piece of code inside the text of a cell.
+  function getCodeLine(code) {
+    const isLine = function (element) {
+      const style = getStyle(element);
+      return isPreformatted(style) && getTextBoundary(element, style) === "block";
+    };
+    const lines = code && !isLine(code) ? Array.from(code.children).filter(isLine) : [];
+    // GitHub puts the sign of a changed line beside the line itself.
+    return lines.length === 1 ? lines[0] : lines.length || (code && isLine(code)) ? code : null;
   }
 
   // Follows the checks that browsers make before they call a table a table to a screen reader. In doubt it holds data.
@@ -1090,13 +1107,21 @@ function createContentExtraction(context, targeting) {
             grid[rowIndex + down][column + across] = "";
           }
         }
-        grid[rowIndex][column] = collectVisibleText(cell);
+        grid[rowIndex][column] = getCellText(cell);
         column += cell.colSpan;
       });
     });
     return grid.map(function (cells) {
       return Array.from(cells, function (cell) { return cell || ""; }).join("\t").replace(/\t+$/, "");
     }).filter(Boolean).join("\n");
+  }
+
+  // On one line, with the indentation of code but not that of a page template, whose text starts on a line of its own.
+  function getCellText(cell) {
+    const text = collectVisibleLines(cell).replace(/\t/g, "    ").replace(/\s*\n\s*/g, " ").trimEnd();
+    const isIndented = /^ {2}/.test(text)
+      && !/^\s*\n/.test(targeting.getVisibleTextNodes(cell).find(function (node) { return node.textContent.trim(); }).textContent);
+    return isIndented ? text : text.trimStart();
   }
 
   function extractCodeText(container, lineRows) {
@@ -1137,8 +1162,7 @@ function createContentExtraction(context, targeting) {
         return element !== container && (element.matches(CODE_EXTRAS_SELECTOR) || isExtra(element));
       },
     });
-    // Keep the indentation of the first line.
-    return cleanText(lines).replace(/^(\r?\n)+|\s+$/g, "");
+    return trimBlankLines(cleanText(lines));
   }
 
   function isCodeExtra(element) {
@@ -1181,8 +1205,14 @@ function createContentExtraction(context, targeting) {
     return String(text || "").replace(/[\u00AD\u200B\uFEFF]/g, "").replace(/\u00A0/g, " ");
   }
 
-  function finishLines(text) {
-    return cleanText(text).replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  function finishLines(text, isIndented) {
+    const lines = cleanText(text).replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n");
+    return isIndented ? trimBlankLines(lines) : lines.trim();
+  }
+
+  // Keeps the indentation of the first line.
+  function trimBlankLines(text) {
+    return text.replace(/^\s*\n|\s+$/g, "");
   }
 
   function sanitizeText(text) {
@@ -1193,10 +1223,7 @@ function createContentExtraction(context, targeting) {
   }
 
   function sanitizeTableText(text) {
-    return cleanText(text)
-      .replace(/[ ]+\t/g, "\t")
-      .replace(/\t[ ]+/g, "\t")
-      .replace(/^\n+|\s+$/g, "");
+    return cleanText(text).replace(/^\n+|\s+$/g, "");
   }
 
   function getPlainText(node) {
@@ -1242,7 +1269,8 @@ function createContentExtraction(context, targeting) {
       }
       if (extractionContext && extractionContext.kind === "code") {
         const code = "<code>" + escapeHtmlText(getText(target)) + "</code>";
-        return getClosestMatchingElement(extractionContext.container, "pre, " + EDITOR_LINE_SELECTOR) ? "<pre>" + code + "</pre>" : code;
+        const isBlock = getClosestMatchingElement(extractionContext.container, "pre, " + EDITOR_LINE_SELECTOR) || getCodeLine(extractionContext.container);
+        return isBlock ? "<pre>" + code + "</pre>" : code;
       }
       if (extractionContext && extractionContext.kind === "link") {
         return getLinkCopyPayload(extractionContext.anchor).html;
@@ -1445,6 +1473,7 @@ function createContentExtraction(context, targeting) {
     extractListAsText,
     sanitizeText,
     sanitizeTableText,
+    trimBlankLines,
     getPlainText,
     getHtmlContent,
     serializeNodeChildrenToHtml,
