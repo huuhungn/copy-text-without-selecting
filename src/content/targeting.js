@@ -381,11 +381,12 @@ function createContentTargeting(context, dependencies) {
       }
     }
 
-    const editorLine = getEditorLine(clientX, clientY);
-    if (editorLine) {
-      return { kind: "code", container: editorLine, rect: editorLine.getBoundingClientRect(), node: editorLine };
+    const editorRows = getEditorLine(clientX, clientY);
+    if (editorRows) {
+      const rect = editorRows.map(function (row) { return row.getBoundingClientRect(); }).reduce(unionRects);
+      return { kind: "code", container: editorRows[0], rows: editorRows, rect: rect, node: editorRows[0] };
     }
-    if (editorLine === null) {
+    if (editorRows === null) {
       return null;
     }
 
@@ -535,7 +536,7 @@ function createContentTargeting(context, dependencies) {
     return null;
   }
 
-  // The line of a code editor at the height of the mouse. The element under the mouse is not enough: Ace's text takes no
+  // The line of a code editor at the height of the mouse, as the elements it is drawn in. The element under the mouse is not enough: Ace's text takes no
   // pointer events, Monaco's cursor can cover a line, and a blank line holds no text to stop at.
   // Null stands for a part of an editor without a line, such as its minimap; undefined leaves the point to the page.
   function getEditorLine(clientX, clientY) {
@@ -554,10 +555,39 @@ function createContentTargeting(context, dependencies) {
       + ".monaco-editor .lines-content, .monaco-editor .margin")) {
       return null;
     }
-    return Array.from(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line")).find(function (line) {
-      const rect = line.getBoundingClientRect();
+    const line = Array.from(editor.querySelectorAll("pre.CodeMirror-line, .ace_text-layer > *, .view-lines > .view-line")).find(function (candidate) {
+      const rect = candidate.getBoundingClientRect();
       return clientY >= rect.top && clientY < rect.bottom;
-    }) || null;
+    });
+    return line ? getWrappedRows(editor, line) : null;
+  }
+
+  // Monaco draws each row of a wrapped line as a line of its own, in no order; only the first has a number in the margin.
+  function getWrappedRows(editor, line) {
+    const numbers = new Map(Array.from(editor.querySelectorAll(".margin-view-overlays .line-numbers"), function (number) {
+      return [number.parentElement.offsetTop, number];
+    }));
+    const lines = [];
+    Array.from(numbers.size ? line.parentElement.children : []).sort(function (left, right) {
+      return left.offsetTop - right.offsetTop;
+    }).forEach(function (row) {
+      const number = numbers.get(row.offsetTop);
+      if (number || !lines.length) {
+        lines.push({ number: number, rows: [] });
+      }
+      lines[lines.length - 1].rows.push(row);
+    });
+    // An editor can also number only some of its lines, such as every tenth. Then a single number proves nothing, unless it
+    // is the first, and several jump without folded code or a relative count to explain it.
+    const isEveryLineNumbered = lines.every(function (current, index) {
+      const previous = lines[index - 1];
+      return previous && previous.number
+        ? current.number.textContent - previous.number.textContent <= 1
+          || !!current.number.querySelector(".relative-current-line-number")
+          || previous.rows.some(function (row) { return !!row.querySelector(".inline-folded"); })
+        : lines.length > index + 1 || (!!current.number && current.number.textContent === "1");
+    });
+    return isEveryLineNumbered && lines.length ? lines.find(function (candidate) { return candidate.rows.includes(line); }).rows : [line];
   }
 
   function getDeepElementTarget(sourceElement, clientX, clientY) {
@@ -1034,6 +1064,7 @@ function createContentTargeting(context, dependencies) {
     createScopeElementTarget,
     resolvePrecisionTarget,
     getSelectionTarget,
+    getWrappedRows,
     getDeepTextTarget,
     getDeepElementTarget,
     getCaretRangeAtPoint,

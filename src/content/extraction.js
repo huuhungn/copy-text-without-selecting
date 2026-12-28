@@ -56,7 +56,7 @@ function createContentExtraction(context, targeting) {
       case "table":
         return sanitizeTableText(extractTableAsTsv(extractionContext.table));
       case "code":
-        return extractCodeText(extractionContext.container);
+        return extractCodeText(extractionContext.container, extractionContext.rows);
       case "list":
         return cleanText(extractListAsText(extractionContext.container) || collectVisibleLines(extractionContext.container)).trim();
       case "image":
@@ -123,7 +123,7 @@ function createContentExtraction(context, targeting) {
     }
 
     if (codeContainer) {
-      return { kind: "code", container: codeContainer };
+      return { kind: "code", container: codeContainer, rows: target.rows };
     }
 
     const listContainer = getClosestMatchingElement(element, "ul, ol");
@@ -897,15 +897,16 @@ function createContentExtraction(context, targeting) {
     }).filter(Boolean).join("\n");
   }
 
-  function extractCodeText(container) {
+  function extractCodeText(container, lineRows) {
     // An editor line holds exactly its code. It is read as it stands: Monaco writes spaces as no-break spaces in a line
-    // that is not preformatted, and Ace splits a wrapped line into rows that must not become lines of their own.
+    // that is not preformatted, and a wrapped line is split into rows that must not become lines of their own.
     if (container.matches && container.matches(EDITOR_LINE_SELECTOR)) {
-      const rows = container.matches(".ace_line_group") ? Array.from(container.children) : [container];
+      const rows = container.matches(".ace_line_group") ? Array.from(container.children) : lineRows || [container];
       return cleanText(rows.map(function (row, index) {
-        // Each continuation row starts with a text node of its own that only indents it.
-        const indent = index && row.firstChild && row.firstChild.nodeType === Node.TEXT_NODE ? row.firstChild.textContent.length : 0;
-        return row.textContent.slice(indent);
+        // A continuation row can start with a part that only indents it: a text node in Ace, a span without a class in Monaco.
+        const indent = index && (row.querySelector(":scope > span > span[class='']:first-child")
+          || (row.firstChild && row.firstChild.nodeType === Node.TEXT_NODE && row.firstChild));
+        return row.textContent.slice(indent ? indent.textContent.length : 0);
       }).join("")).replace(/\s+$/, "");
     }
     // Prompts and line numbers are often marked unselectable; that says nothing when all of the code is.

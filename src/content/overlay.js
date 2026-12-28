@@ -89,7 +89,9 @@ function createContentOverlay(context, targeting, extraction) {
     // A selection has no single node; its text tells whether it changed.
     const key = target.kind === "selection" ? target.text : ["table", "code", "list"].includes(target.kind) ? target.node : null;
     if (!key || !measuredText || measuredText.key !== key) {
-      const text = key && key === target.node ? key.textContent.replace(/\s+/g, " ") : extraction.getText(target);
+      const text = key && key === target.node
+        ? (target.rows || [key]).map(function (node) { return node.textContent; }).join("").replace(/\s+/g, " ")
+        : extraction.getText(target);
       measuredText = { key: key, length: text.length };
     }
     return measuredText.length;

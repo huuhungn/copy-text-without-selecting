@@ -528,6 +528,37 @@ test("safe mode copies the line of a read-only CodeMirror 5, Ace or Monaco viewe
   await page.close();
 });
 
+test("a wrapped line of a Monaco viewer is outlined and copied whole", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  const expectLine = async function (selector, firstSelector, height, expected) {
+    const target = await page.locator(selector).boundingBox();
+    const first = await page.locator(firstSelector).boundingBox();
+    await clearClipboard(page);
+    await page.mouse.move(target.x + 40, target.y + 9);
+    await page.keyboard.down("Alt");
+    await page.mouse.move(target.x + 41, target.y + 10);
+    await expect.poll(async function () {
+      const box = await readOverlayBox(page, "preview");
+      return !!box && box.visible && Math.abs(box.y + 2 - first.y) < 2 && Math.abs(box.height - 4 - height) < 2;
+    }, { message: selector }).toBe(true);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  };
+  for (const row of ["#wrapped-start", "#wrapped-middle", "#wrapped-end"]) {
+    await expectLine(row, "#wrapped-start", 60, EDITOR_LINE);
+  }
+  await expectLine("#unwrapped", "#unwrapped", 20, "function greet(name) {");
+
+  // Without line numbers nothing tells a row from a line.
+  await page.evaluate(function () {
+    document.querySelectorAll("#monaco-wrapped .line-numbers").forEach(function (number) { number.remove(); });
+  });
+  await expectLine("#wrapped-start", "#wrapped-start", 20, "    const");
+  await page.close();
+});
+
 test("with safe mode off, one line of an editable Ace editor is copied", async function () {
   await updateSyncSettings({ avoidEditable: false });
   const { page } = await openPage("fixtures/code-editors.html");

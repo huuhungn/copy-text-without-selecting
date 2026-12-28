@@ -82,18 +82,22 @@ test("code blocks drop surrounding blank lines and invisible characters only", f
   assert.equal(extractCodeText("pre", "x = '\u{1F468}\u200D\u{1F469}'"), "x = '\u{1F468}\u200D\u{1F469}'");
 });
 
-test("an editor line is read as it stands, and a wrapped Ace line as one", function () {
-  const read = function (className, children) {
+test("an editor line is read as it stands, and a wrapped Ace or Monaco line as one", function () {
+  const read = function (className, children, rows) {
     const line = element("DIV", {}, children);
     line.matches = function (selector) { return selector.includes(className); };
     line.children = children;
-    return withExtraction(function (extraction) { return extraction.extractCodeText(line); });
+    return withExtraction(function (extraction) { return extraction.extractCodeText(line, rows); });
   };
   assert.equal(read(".view-line", [text("\u00a0\u00a0a\u00a0\u00a0b\u00a0")]), "  a  b");
   const row = function (indent, code) {
     return Object.assign(element("DIV", {}, [text(indent), text(code)]), { firstChild: text(indent) });
   };
   assert.equal(read(".ace_line_group", [row("  ", "const a = "), row("\u00a0\u00a0", "1;")]), "  const a = 1;");
+  assert.equal(read(".view-line", [text("one")], [
+    element("DIV", {}, [text("\u00a0\u00a0const\u00a0a\u00a0=\u00a0")]),
+    Object.assign(element("DIV", {}, [text("\u00a0\u00a01;")]), { querySelector: function () { return text("\u00a0\u00a0"); } }),
+  ]), "  const a = 1;");
 });
 
 // A MathML element: its local name, then its attributes and its children, a string standing for a token's text.
