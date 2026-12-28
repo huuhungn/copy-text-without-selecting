@@ -1382,8 +1382,51 @@ async function readLiveRegions(page) {
   }
 }
 
-test("a copy inside a modal dialog is announced and leaves nothing behind in the dialog", async function () {
+// Runs code beside the content script, whose changes to the built-in objects the page does not see.
+async function openContentWorld(page) {
+  const session = await page.context().newCDPSession(page);
+  const contexts = [];
+  session.on("Runtime.executionContextCreated", function (event) { contexts.push(event.context); });
+  await session.send("Runtime.enable");
+  const { frameTree } = await session.send("Page.getFrameTree");
+  const contextId = contexts.find(function (item) {
+    return item.origin === `chrome-extension://${extensionId}` && item.auxData.frameId === frameTree.frame.id;
+  }).id;
+  return {
+    evaluate: async function (expression) {
+      return (await session.send("Runtime.evaluate", { contextId, expression, returnByValue: true })).result.value;
+    },
+    close: function () { return session.detach(); },
+  };
+}
+
+test("a copy inside a modal dialog is announced through ariaNotify without touching the dialog", async function () {
   const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  const world = await openContentWorld(page);
+  try {
+    await world.evaluate(`globalThis.announced = [];
+      Element.prototype.ariaNotify = function (text) { announced.push(this.id + ": " + text); };`);
+    await page.evaluate(function () {
+      const dialog = document.getElementById("dialog");
+      dialog.showModal();
+      window.dialogChanges = 0;
+      new MutationObserver(function () { window.dialogChanges += 1; }).observe(dialog, { childList: true, subtree: true, attributes: true });
+    });
+    await altClick(page.locator("#dialog-text"));
+    await expect.poll(function () { return world.evaluate("announced"); }).toEqual(["dialog: Copied! 2 words"]);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(function () { return window.dialogChanges; })).toBe(0);
+  } finally {
+    await world.close();
+    await page.close();
+  }
+});
+
+test("without ariaNotify a copy inside a modal dialog is announced and leaves nothing behind in the dialog", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  const world = await openContentWorld(page);
+  await world.evaluate("delete Element.prototype.ariaNotify");
+  await world.close();
   const dialog = page.locator("#dialog");
   const readDialog = function () {
     return dialog.evaluate(function (element) {
@@ -1416,18 +1459,9 @@ test("a copy inside a modal dialog is announced and leaves nothing behind in the
 
 test("the first copy without a preview changes a live region that was there before, empty", async function () {
   const { page } = await openPage("fixtures/basic-copy.html");
-  const session = await page.context().newCDPSession(page);
+  const world = await openContentWorld(page);
+  const evaluate = world.evaluate;
   try {
-    const contexts = [];
-    session.on("Runtime.executionContextCreated", function (event) { contexts.push(event.context); });
-    await session.send("Runtime.enable");
-    const { frameTree } = await session.send("Page.getFrameTree");
-    const contextId = contexts.find(function (item) {
-      return item.origin === `chrome-extension://${extensionId}` && item.auxData.frameId === frameTree.frame.id;
-    }).id;
-    const evaluate = async function (expression) {
-      return (await session.send("Runtime.evaluate", { contextId, expression, returnByValue: true })).result.value;
-    };
     // The shadow roots are closed, so note them where the content script creates them, and read them on every frame.
     await evaluate(`{
       const attachShadow = Element.prototype.attachShadow;
@@ -1451,7 +1485,7 @@ test("the first copy without a preview changes a live region that was there befo
     expect(announced[0]).toBe("");
     expect(announced[1]).toMatch(/^Copied! \d+ words$/);
   } finally {
-    await session.detach();
+    await world.close();
     await page.close();
   }
 });

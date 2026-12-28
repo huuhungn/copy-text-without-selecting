@@ -260,7 +260,12 @@ function createContentOverlay(context, targeting, extraction) {
   // Screen readers report only a change of a region they already know, and none outside an open modal dialog.
   function announce(text) {
     const { layer, liveHost, liveRegion } = context.state.overlayState;
-    const parent = getOpenModal() || layer;
+    const modal = getOpenModal();
+    if (modal && typeof modal.ariaNotify === "function") {
+      modal.ariaNotify(text);
+      return;
+    }
+    const parent = modal || layer;
     if (liveHost.parentNode !== parent) {
       parent.appendChild(liveHost);
     }
@@ -491,7 +496,7 @@ function createContentOverlay(context, targeting, extraction) {
     toasts.setAttribute("aria-hidden", "true");
     layer.appendChild(toasts);
 
-    // On its own, because it moves into the page while a modal dialog is open.
+    // On its own, because without ariaNotify() it moves into the page while a modal dialog is open.
     const liveHost = document.createElement("div");
     liveHost.setAttribute("data-copy-text-live-region", "");
     Object.assign(liveHost.style, {
