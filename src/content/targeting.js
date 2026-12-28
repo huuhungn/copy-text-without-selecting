@@ -25,6 +25,11 @@ function createContentTargeting(context, dependencies) {
     if (!element) {
       return element;
     }
+    if (isBlankOverlay(element)) {
+      const stack = element.getRootNode().elementsFromPoint(x, y);
+      const covered = stack[stack.indexOf(element) + 1];
+      return covered ? pierceShadowDOM(covered, x, y) : element;
+    }
     const root = element.shadowRoot;
     if (!root) {
       return element;
@@ -34,6 +39,12 @@ function createContentTargeting(context, dependencies) {
       return element;
     }
     return pierceShadowDOM(deeper, x, y);
+  }
+
+  // Drop-downs and upload areas lay an empty transparent field over the text they show.
+  function isBlankOverlay(element) {
+    return element.nodeName == "INPUT" && !element.value && !/^(checkbox|radio)$/.test(element.type)
+      && window.getComputedStyle(element).opacity === "0";
   }
 
   function getElementAtPoint(clientX, clientY) {

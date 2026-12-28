@@ -3885,3 +3885,33 @@ test("options lists and the duration slider have names and items for screen read
     await optionsPage.close();
   }
 });
+
+const SCREEN_READER_CSS = ".sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }";
+
+// Clicks #t in each piece of HTML and compares what is copied.
+async function expectCopies(cases, css) {
+  const page = await openHtml("", SCREEN_READER_CSS + " body { font: 16px sans-serif; } " + (css || ""));
+  try {
+    for (const [html, expected] of cases) {
+      await page.evaluate(function (value) { document.body.innerHTML = value; }, html);
+      await clearClipboard(page);
+      await altClickAt(page, "#t");
+      await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: html }).toBe(expected);
+    }
+  } finally {
+    await page.close();
+  }
+}
+
+test("a click on an empty transparent field copies the text it covers", async function () {
+  const select = function (style, value) {
+    return "<div style='position: relative; width: 120px; height: 24px'>Lucy<input id='t' role='combobox' value='" + value + "' style='position: absolute; inset: 0; width: 100%; border: 0; " + style + "'></div>";
+  };
+  await expectCopies([
+    [select("opacity: 0", ""), "Lucy"],
+    [select("opacity: 0", "typed"), "typed"],
+    [select("", ""), ""],
+    // Two of them on top of each other.
+    [select("opacity: 0", "").replace("Lucy", "Lucy<input style='position: absolute; inset: 0; width: 100%; opacity: 0'>"), "Lucy"],
+  ]);
+});
