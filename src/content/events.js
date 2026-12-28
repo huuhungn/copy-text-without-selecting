@@ -77,16 +77,27 @@ function createContentEvents(context) {
     const control = getDisabledControl(event);
     if (event.type === "pointerdown") {
       pressedControl = control;
-      press = event.button === 0 ? { node: event.composedPath()[0], clientX: event.clientX, clientY: event.clientY } : null;
+      press = event.button === 0 ? { node: event.composedPath()[0], clientX: event.clientX, clientY: event.clientY, text: getTargetText(event) } : null;
       copiedOnRelease = false;
     } else if (event.type === "pointerup") {
       if (control && control === pressedControl) {
         handleClick(event);
       }
     } else if (event.button === 0 && press && !press.node.isConnected
-      && Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < CLICK_DISTANCE) {
+      && Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < CLICK_DISTANCE
+      && press.text === getTargetText(event)) {
       handleClick(event);
     }
+  }
+
+  // Null without the modifier. The page may have closed what was pressed, and what lies under it was not meant.
+  function getTargetText(event) {
+    if (!context.isExtensionUsable() || !utils.getCopyMode(context.state.settings.metaKey, event)) {
+      return null;
+    }
+    const element = helpers.getElementNode(helpers.pierceShadowDOM(event.composedPath()[0], event.clientX, event.clientY));
+    const target = helpers.resolvePrecisionTarget(element, { clientX: event.clientX, clientY: event.clientY, preferSelection: true });
+    return target && target.node ? target.node.textContent : null;
   }
 
   function getDisabledControl(event) {
