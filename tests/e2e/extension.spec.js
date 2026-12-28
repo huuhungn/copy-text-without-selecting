@@ -3029,6 +3029,63 @@ test("the popup has one scroller, shows history on open and ends a long address 
   }
 });
 
+test("the keyboard focus stays in the history list after copying again and deleting", async function () {
+  for (const path of ["popup.html", "options.html#history"]) {
+    await seedHistory(["Entry one", "Entry two", "Entry three"]);
+    const page = await openExtensionPage(path);
+    const button = function (name) { return page.getByRole("button", { name, exact: true }); };
+    const items = page.locator(".history-item");
+    try {
+      await page.evaluate(function () { navigator.clipboard.writeText = async function () {}; });
+      await expect(items).toHaveCount(3);
+
+      await button("Copy again: Entry two").focus();
+      await page.keyboard.press("Enter");
+      await expect(items.first()).toContainText("Entry two");
+      await expect(button("Copy again: Entry two")).toBeFocused();
+
+      // The order is now two, one, three. A held key must not go on deleting.
+      await button("Delete: Entry one").focus();
+      await page.keyboard.down("Enter");
+      await expect(items).toHaveCount(2);
+      await expect(button("Delete: Entry three")).toBeFocused();
+      await page.keyboard.down("Enter");
+      await page.waitForTimeout(300);
+      await page.keyboard.up("Enter");
+      await expect(items).toHaveCount(2);
+
+      await page.keyboard.press("Enter");
+      await expect(items).toHaveCount(1);
+      await expect(button("Delete: Entry two")).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(items).toHaveCount(0);
+      await expect(page.locator(".history-list")).toBeFocused();
+    } finally {
+      await page.close();
+      await clearHistory();
+    }
+  }
+});
+
+test("every button of a history entry names its entry, briefly", async function () {
+  await seedHistory(["First entry " + "with many words ".repeat(20), "Second entry"]);
+  for (const path of ["popup.html", "options.html#history"]) {
+    const page = await openExtensionPage(path);
+    try {
+      await expect(page.locator(".history-item")).toHaveCount(2);
+      const names = await page.locator(".history-item button").evaluateAll(function (buttons) {
+        return buttons.map(function (button) { return button.getAttribute("aria-label"); });
+      });
+      expect(new Set(names).size).toBe(names.length);
+      expect(names).toContain("Delete: Second entry");
+      expect(names).toContain("Copy again: First entry with many words with many...");
+    } finally {
+      await page.close();
+    }
+  }
+  await clearHistory();
+});
+
 test("saves popup and link format settings with excluded domains roundtrip", async function () {
   await updateSyncSettings({ linkCopyFormat: "url" });
   const popupPage = await openExtensionPage("popup.html");
