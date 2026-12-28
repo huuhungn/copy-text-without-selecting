@@ -95,7 +95,9 @@ var DEFAULT_SETTINGS = {
         how_to_double_click: "{key} + click đúp để copy link mở trang ngay tại đoạn chữ đó.",
         how_to_shortcut: "{shortcut} để copy phần đang bôi đen, phần tử đang focus hoặc phần tử dưới chuột.",
         how_to_collect: "{shortcut} để bật hoặc tắt chế độ gom: các lần copy được nối lại với nhau.",
-        shortcut_not_set: "Phím tắt đặt tại chrome://extensions/shortcuts", version_link: "Phiên bản {version} · Xem bản mới nhất",
+        how_to_shortcut_unset: "Chưa đặt phím tắt để copy phần đang bôi đen, phần tử đang focus hoặc phần tử dưới chuột. Đặt tại chrome://extensions/shortcuts.",
+        how_to_collect_unset: "Chưa đặt phím tắt cho chế độ gom, tức là nối các lần copy lại với nhau. Đặt tại chrome://extensions/shortcuts.",
+        version_link: "Phiên bản {version} · Xem bản mới nhất",
         history_replay_count: "Copy lại ×{n}", badge_long_text: "{n} nghìn ký tự",
         history_deleted: "Đã xóa mục lịch sử", history_selection_cleared: "Đã bỏ chọn", history_bulk_done: "Đã hoàn thành thao tác hàng loạt",
         popup_title: "Copy text with Alt-Click",
@@ -756,6 +758,42 @@ var DEFAULT_SETTINGS = {
         button.addEventListener("blur", reset);
     }
 
+    // The focus moves on after a delete, so a held Enter key would delete one entry after another.
+    function ignoreHeldEnter(event) {
+        if (event.repeat && event.key === "Enter") event.preventDefault();
+    }
+
+    // The history lists are rebuilt after every change, which would drop the keyboard focus to the page.
+    function rebuildKeepingFocus(list, rebuild) {
+        var focused = list.contains(document.activeElement) ? document.activeElement : null;
+        var getItems = function () { return Array.from(list.querySelectorAll(".history-item")); };
+        var index = focused ? getItems().indexOf(focused.closest(".history-item")) : -1;
+        var key = (focused && focused.dataset.focusKey) || "";
+        // A mouse user keeps the place on the page; a keyboard user has to see where the focus went.
+        var preventScroll = !!focused && !focused.matches(":focus-visible");
+        list.addEventListener("keydown", ignoreHeldEnter);
+        rebuild();
+        if (!focused) return;
+        var items = getItems();
+        var same = list.querySelector('[data-focus-key="' + CSS.escape(key) + '"]');
+        var item = same ? same.closest(".history-item") : items[Math.min(Math.max(index, 0), items.length - 1)];
+        [
+            same,
+            item && item.querySelector('[data-focus-key$="' + CSS.escape(key.slice(key.lastIndexOf(":"))) + '"]'),
+            item && item.querySelector("button, input"),
+            list
+        ].some(function (target) {
+            if (target) target.focus({ preventScroll: preventScroll });
+            return document.activeElement === target;
+        });
+    }
+
+    // Each history entry has the same buttons, so their names say which entry they act on.
+    function setEntryButtonText(button, text, item) {
+        button.textContent = text;
+        button.setAttribute("aria-label", text + ": " + getTextSnippet(item.snippet || item.text, 40));
+    }
+
     function formatModifier(metaKey) {
         return String(metaKey || "Alt").replace(/([a-z])(?=[A-Z])/g, "$1 + ");
     }
@@ -1303,6 +1341,8 @@ module.exports = {
     SMART_FORMATS: SMART_FORMATS,
     UI_MESSAGES: VI_MESSAGES,
     addConfirmedClick: addConfirmedClick,
+    rebuildKeepingFocus: rebuildKeepingFocus,
+    setEntryButtonText: setEntryButtonText,
     formatModifier: formatModifier,
     joinCopiedTexts: joinCopiedTexts,
     addHistoryLimitField: addHistoryLimitField,

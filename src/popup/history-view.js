@@ -1,17 +1,18 @@
 // The popup is a glance surface; the full list lives on the options History tab.
-const POPUP_HISTORY_LIMIT = 5;
+const POPUP_HISTORY_LIMIT = 3;
 
 function createPopupHistoryView(context) {
-  // Storage changes re-render the list; keep open transform panels and focus across renders.
+  // Storage changes re-render the list; keep open transform panels across renders.
   const openTransformIds = new Set();
 
   async function renderHistory() {
     const history = await loadHistory();
-    const focused = document.activeElement && context.elements.historyList.contains(document.activeElement)
-      ? document.activeElement.dataset.focusKey
-      : "";
-    context.elements.historyList.textContent = "";
     renderViewAll(history.length);
+    context.utils.rebuildKeepingFocus(context.elements.historyList, function () { fillList(history); });
+  }
+
+  function fillList(history) {
+    context.elements.historyList.textContent = "";
 
     if (!history.length) {
       const empty = document.createElement("div");
@@ -36,13 +37,6 @@ function createPopupHistoryView(context) {
     history.slice(0, POPUP_HISTORY_LIMIT).forEach(function (item) {
       context.elements.historyList.appendChild(createHistoryItem(item));
     });
-
-    if (focused) {
-      const target = context.elements.historyList.querySelector('[data-focus-key="' + CSS.escape(focused) + '"]');
-      if (target) {
-        target.focus();
-      }
-    }
   }
 
   function renderViewAll(total) {
@@ -81,7 +75,7 @@ function createPopupHistoryView(context) {
     copyButton.className = "button secondary small";
     copyButton.type = "button";
     copyButton.dataset.focusKey = itemKey + ":copy";
-    copyButton.textContent = context.ui.t("history_copy_button", "Copy again");
+    context.utils.setEntryButtonText(copyButton, context.ui.t("history_copy_button", "Copy again"), item);
     copyButton.addEventListener("click", function () {
       replayHistory(item).catch(function (error) {
         context.reportPopupError("Replaying popup history failed.", error);
@@ -91,7 +85,7 @@ function createPopupHistoryView(context) {
     const deleteButton = document.createElement("button");
     deleteButton.className = "button secondary small";
     deleteButton.type = "button";
-    deleteButton.textContent = context.ui.t("history_delete_button", "Delete");
+    context.utils.setEntryButtonText(deleteButton, context.ui.t("history_delete_button", "Delete"), item);
     deleteButton.dataset.focusKey = itemKey + ":delete";
     deleteButton.addEventListener("click", function () {
       deleteHistoryItem(item.id, item.text).catch(function (error) {
@@ -109,7 +103,7 @@ function createPopupHistoryView(context) {
       const transformButton = document.createElement("button");
       transformButton.className = "button secondary small";
       transformButton.type = "button";
-      transformButton.textContent = context.ui.t("history_transform_button", "Transform");
+      context.utils.setEntryButtonText(transformButton, context.ui.t("history_transform_button", "Transform"), item);
       transformButton.dataset.focusKey = itemKey + ":transform";
       const isOpen = openTransformIds.has(itemKey);
       transformButton.setAttribute("aria-expanded", String(isOpen));
@@ -187,7 +181,7 @@ function createPopupHistoryView(context) {
       button.className = "button secondary small smart-action-button";
       button.type = "button";
       button.dataset.focusKey = String(item.id || "") + ":action:" + action.id;
-      button.textContent = context.ui.t("smart_" + action.id, action.label);
+      context.utils.setEntryButtonText(button, context.ui.t("smart_" + action.id, action.label), item);
       button.addEventListener("click", function () {
         replaySmartAction(item, action).catch(function (error) {
           context.reportPopupError("Applying smart history action failed.", error);

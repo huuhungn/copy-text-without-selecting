@@ -104,11 +104,17 @@ function createContentEvents(context) {
       && !helpers.shouldIgnoreElement(target);
   }
 
-  // Alt+Tab never delivers the keyup, so the outline would stay on the page behind.
-  function handleWindowBlur() {
+  function endPreview() {
     hoverState.previewModifierActive = false;
     helpers.resetScopeState();
     helpers.hidePreview();
+  }
+
+  // The key release goes only to the frame with the focus, so the mouse events have to tell the others.
+  function endPreviewAfterMissedRelease(event) {
+    if (hoverState.previewModifierActive && !utils.isPrimaryModifierPressed(context.state.settings.metaKey, event)) {
+      endPreview();
+    }
   }
 
   // A double-click with the copy modifier is the "link to text" gesture: keep the browser from selecting
@@ -146,14 +152,12 @@ function createContentEvents(context) {
       return;
     }
 
+    helpers.syncPointerState(event);
+    endPreviewAfterMissedRelease(event);
     if (!utils.isPrimaryModifierPressed(context.state.settings.metaKey, event)) {
-      helpers.syncPointerState(event);
-      hoverState.previewModifierActive = false;
-      helpers.resetScopeState();
       return;
     }
 
-    helpers.syncPointerState(event);
     const composedTarget = event.composedPath ? event.composedPath()[0] : event.target;
     const nextHoveredElement = helpers.getElementNode(helpers.pierceShadowDOM(composedTarget, event.clientX, event.clientY));
     if (hoverState.scopeLevel !== helpers.SCOPE_EXACT && hoverState.scopeBaseTarget) {
@@ -314,6 +318,7 @@ function createContentEvents(context) {
       return;
     }
 
+    endPreviewAfterMissedRelease(event);
     if (!hoverState.previewModifierActive || !helpers.shouldShowPreview()) {
       return;
     }
@@ -399,7 +404,8 @@ function createContentEvents(context) {
     handleClick: fromUserOnly(handleClick),
     handleDisabledControlPress: fromUserOnly(handleDisabledControlPress),
     handleMenuPress: fromUserOnly(handleMenuPress),
-    handleWindowBlur,
+    // Alt+Tab never delivers the keyup, so the outline would stay on the page behind.
+    handleWindowBlur: endPreview,
     handleDoubleClickGesture: fromUserOnly(handleDoubleClickGesture),
     handleMouseMove: fromUserOnly(handleMouseMove),
     handleMouseOver: fromUserOnly(handleMouseOver),

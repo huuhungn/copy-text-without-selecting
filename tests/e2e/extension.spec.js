@@ -362,6 +362,21 @@ test.afterAll(async function () {
   await stopFixtureServer();
 });
 
+test("a fresh install gives every command a key", async function () {
+  const page = await openExtensionPage("options.html");
+  try {
+    const shortcuts = await page.evaluate(async function () {
+      const names = Object.keys(chrome.runtime.getManifest().commands);
+      const commands = await chrome.commands.getAll();
+      return names.map(function (name) { return [name, commands.find(function (command) { return command.name === name; }).shortcut]; });
+    });
+    expect(shortcuts).toHaveLength(2);
+    expect(shortcuts.filter(function (entry) { return !entry[1]; })).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("copies basic paragraph text", async function () {
   const { page } = await openPage("fixtures/basic-copy.html");
   await altClick(page.locator("#plain-text"));
@@ -1256,6 +1271,97 @@ test("the hover outline is raised above modal dialogs, popovers and fullscreen e
   await page.close();
 });
 
+// The text of the live regions that a screen reader can reach: inert ones are left out.
+async function readLiveRegions(page) {
+  const session = await page.context().newCDPSession(page);
+  try {
+    const { nodes } = await session.send("Accessibility.getFullAXTree");
+    const byId = new Map(nodes.map(function (node) { return [node.nodeId, node]; }));
+    const getText = function (node) {
+      return node.role && node.role.value === "StaticText" ? node.name.value : (node.childIds || []).map(function (id) {
+        return byId.has(id) ? getText(byId.get(id)) : "";
+      }).join("");
+    };
+    return nodes.filter(function (node) { return !node.ignored && node.role && node.role.value === "status"; }).map(getText);
+  } finally {
+    await session.detach();
+  }
+}
+
+test("a copy inside a modal dialog is announced and leaves nothing behind in the dialog", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  const dialog = page.locator("#dialog");
+  const readDialog = function () {
+    return dialog.evaluate(function (element) {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height, scrollHeight: element.scrollHeight, text: element.textContent, children: element.children.length };
+    });
+  };
+  try {
+    await dialog.evaluate(function (element) {
+      element.style.cssText = "display: grid; gap: 20px;";
+      element.showModal();
+    });
+    const before = await readDialog();
+    for (let copy = 0; copy < 2; copy += 1) {
+      await altClick(page.locator("#dialog-text"));
+      await expect.poll(function () { return readLiveRegions(page); }).toEqual(["Copied! 2 words"]);
+      expect(await readOverlayBox(page, "cursor-toast")).not.toBeNull();
+      expect(await readDialog()).toEqual(Object.assign({}, before, { children: before.children + 1 }));
+      await expect.poll(readDialog).toEqual(before);
+    }
+
+    await dialog.evaluate(function (element) { element.close(); });
+    await altClick(page.locator("#plain"));
+    await expect.poll(function () { return readLiveRegions(page); }).toEqual(["Copied! 2 words"]);
+    expect(await readDialog()).toMatchObject({ children: before.children });
+  } finally {
+    await page.close();
+  }
+});
+
+test("the first copy without a preview changes a live region that was there before, empty", async function () {
+  const { page } = await openPage("fixtures/basic-copy.html");
+  const session = await page.context().newCDPSession(page);
+  try {
+    const contexts = [];
+    session.on("Runtime.executionContextCreated", function (event) { contexts.push(event.context); });
+    await session.send("Runtime.enable");
+    const { frameTree } = await session.send("Page.getFrameTree");
+    const contextId = contexts.find(function (item) {
+      return item.origin === `chrome-extension://${extensionId}` && item.auxData.frameId === frameTree.frame.id;
+    }).id;
+    const evaluate = async function (expression) {
+      return (await session.send("Runtime.evaluate", { contextId, expression, returnByValue: true })).result.value;
+    };
+    // The shadow roots are closed, so note them where the content script creates them, and read them on every frame.
+    await evaluate(`{
+      const attachShadow = Element.prototype.attachShadow;
+      globalThis.announced = [];
+      Element.prototype.attachShadow = function (options) {
+        const root = attachShadow.call(this, options);
+        const read = function () {
+          const region = root.querySelector("[role=status]");
+          if (region && this.isConnected && announced.at(-1) !== region.textContent) announced.push(region.textContent);
+          requestAnimationFrame(read);
+        }.bind(this);
+        requestAnimationFrame(read);
+        return root;
+      };
+    }`);
+    await expect(page.locator("[data-copy-text-overlay-root]")).toHaveCount(0);
+    await page.locator("#plain-text").hover();
+    await pressShortcut("/fixtures/basic-copy.html");
+    await expect.poll(async function () { return (await evaluate("announced")).length; }).toBeGreaterThan(1);
+    const announced = await evaluate("announced");
+    expect(announced[0]).toBe("");
+    expect(announced[1]).toMatch(/^Copied! \d+ words$/);
+  } finally {
+    await session.detach();
+    await page.close();
+  }
+});
+
 test("copies rich targets from the basic fixture", async function () {
   await updateSyncSettings({ avoidEditable: false });
   const { page } = await openPage("fixtures/basic-copy.html");
@@ -1885,6 +1991,38 @@ test("moving into a frame removes the outline of the outer page", async function
     await page.locator("iframe").hover();
     await expect.poll(async function () { return ((await readOverlayBox(page, "preview")) || {}).visible; }).toBe(false);
     await page.keyboard.up("Alt");
+  } finally {
+    await page.close();
+  }
+});
+
+test("releasing the modifier while another frame has the focus ends the outline and gives the wheel back", async function () {
+  const page = await openHtml("<button id='focus'>Focus</button><iframe style='display: block' width='600' height='300'"
+    + " srcdoc='<div style=height:400px>Above</div><p id=text>One sentence here. Another sentence here.</p><p>Next</p><div style=height:2000px>Below</div>'></iframe>");
+  const text = page.frameLocator("iframe").locator("#text");
+  const readScroll = function () { return text.evaluate(function () { return window.scrollY; }); };
+  const isOutlined = async function () { return ((await readOverlayBox(page, "preview")) || {}).visible; };
+  const holdAndRelease = async function () {
+    const box = await text.boundingBox();
+    await page.keyboard.down("Alt");
+    await page.mouse.move(box.x + 40, box.y + 8);
+    await page.mouse.move(box.x + 50, box.y + 8);
+    await expect.poll(isOutlined).toBe(true);
+    await page.keyboard.up("Alt");
+    return box;
+  };
+  try {
+    await page.locator("#focus").focus();
+    await text.evaluate(function () { window.scrollTo(0, 300); });
+
+    const box = await holdAndRelease();
+    await page.mouse.move(box.x + 60, box.y + 8);
+    await expect.poll(isOutlined).toBe(false);
+
+    await holdAndRelease();
+    await page.mouse.wheel(0, -100);
+    await expect.poll(readScroll).toBe(200);
+    expect(await isOutlined()).toBe(false);
   } finally {
     await page.close();
   }
@@ -2959,7 +3097,7 @@ test("copies with a combined Alt+Ctrl modifier but not with Alt alone", async fu
   }
 });
 
-test("popup shows five recent copies, links to the full history and keeps transforms open", async function () {
+test("popup shows three recent copies, links to the full history and keeps transforms open", async function () {
   const seedPage = await openExtensionPage("popup.html");
   await seedPage.evaluate(async function () {
     const now = Date.now();
@@ -2980,8 +3118,8 @@ test("popup shows five recent copies, links to the full history and keeps transf
 
   const popupPage = await openExtensionPage("popup.html");
   try {
-    await expect(popupPage.locator("#history_list .history-item")).toHaveCount(5);
-    await expect(popupPage.getByRole("main").getByRole("list", { name: "Recent copies" }).getByRole("listitem")).toHaveCount(5);
+    await expect(popupPage.locator("#history_list .history-item")).toHaveCount(3);
+    await expect(popupPage.getByRole("main").getByRole("list", { name: "Recent copies" }).getByRole("listitem")).toHaveCount(3);
     await expect(popupPage.locator("#view_all_history")).toBeVisible();
     await expect(popupPage.locator("#view_all_history")).toContainText("(7)");
 
@@ -3013,6 +3151,101 @@ test("popup shows five recent copies, links to the full history and keeps transf
     });
     await cleanupPage.close();
   }
+});
+
+async function seedHistory(texts) {
+  const page = await openExtensionPage("popup.html");
+  await page.evaluate(function (items) {
+    return chrome.storage.local.set({
+      copyHistory: items.map(function (text, index) { return { id: "seed-" + index, text, source: "click", createdAt: Date.now() - index * 1000 }; }),
+    });
+  }, texts);
+  await page.close();
+}
+
+test("the popup has one scroller, shows history on open and ends a long address with an ellipsis", async function () {
+  await seedHistory(["https://example.com/" + "a".repeat(200), "Second", "Third", "Fourth"]);
+  const popupPage = await openExtensionPage("popup.html");
+  try {
+    await popupPage.setViewportSize({ width: 370, height: 600 });
+    const items = popupPage.locator(".history-item");
+    await expect(items).toHaveCount(3);
+    await expect(items.first()).toBeInViewport({ ratio: 1 });
+    expect(await popupPage.evaluate(function () {
+      return Array.from(document.body.querySelectorAll("*")).filter(function (element) {
+        return /auto|scroll/.test(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight;
+      }).length;
+    })).toBe(0);
+    await popupPage.setViewportSize({ width: 420, height: 600 });
+    for (const path of ["popup.html", "options.html#history"]) {
+      await popupPage.goto(`chrome-extension://${extensionId}/${path}`);
+      const snippet = popupPage.locator(".history-snippet").first();
+      await expect(snippet).toHaveText(/\.\.\.$/);
+      expect(await snippet.evaluate(function (element) {
+        return element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight;
+      })).toBe(true);
+    }
+  } finally {
+    await popupPage.close();
+    await clearHistory();
+  }
+});
+
+test("the keyboard focus stays in the history list after copying again and deleting", async function () {
+  for (const path of ["popup.html", "options.html#history"]) {
+    await seedHistory(["Entry one", "Entry two", "Entry three"]);
+    const page = await openExtensionPage(path);
+    const button = function (name) { return page.getByRole("button", { name, exact: true }); };
+    const items = page.locator(".history-item");
+    try {
+      await page.evaluate(function () { navigator.clipboard.writeText = async function () {}; });
+      await expect(items).toHaveCount(3);
+
+      await button("Copy again: Entry two").focus();
+      await page.keyboard.press("Enter");
+      await expect(items.first()).toContainText("Entry two");
+      await expect(button("Copy again: Entry two")).toBeFocused();
+
+      // The order is now two, one, three. A held key must not go on deleting.
+      await button("Delete: Entry one").focus();
+      await page.keyboard.down("Enter");
+      await expect(items).toHaveCount(2);
+      await expect(button("Delete: Entry three")).toBeFocused();
+      await page.keyboard.down("Enter");
+      await page.waitForTimeout(300);
+      await page.keyboard.up("Enter");
+      await expect(items).toHaveCount(2);
+
+      await page.keyboard.press("Enter");
+      await expect(items).toHaveCount(1);
+      await expect(button("Delete: Entry two")).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(items).toHaveCount(0);
+      await expect(page.locator(".history-list")).toBeFocused();
+    } finally {
+      await page.close();
+      await clearHistory();
+    }
+  }
+});
+
+test("every button of a history entry names its entry, briefly", async function () {
+  await seedHistory(["First entry " + "with many words ".repeat(20), "Second entry"]);
+  for (const path of ["popup.html", "options.html#history"]) {
+    const page = await openExtensionPage(path);
+    try {
+      await expect(page.locator(".history-item")).toHaveCount(2);
+      const names = await page.locator(".history-item button").evaluateAll(function (buttons) {
+        return buttons.map(function (button) { return button.getAttribute("aria-label"); });
+      });
+      expect(new Set(names).size).toBe(names.length);
+      expect(names).toContain("Delete: Second entry");
+      expect(names).toContain("Copy again: First entry with many words with many...");
+    } finally {
+      await page.close();
+    }
+  }
+  await clearHistory();
 });
 
 test("saves popup and link format settings with excluded domains roundtrip", async function () {
@@ -3104,14 +3337,25 @@ test("the options page explains the gestures with the current keys and links to 
     const items = page.locator("#how_to_list li");
     await expect(items).toHaveCount(5);
     await expect(items.nth(0)).toContainText("Ctrl + Shift + click");
-    // Chromium gives an extension loaded from the command line no keys, so show both cases.
-    await expect(items.nth(3)).toContainText("chrome://extensions/shortcuts");
+    await expect(items.nth(3)).toHaveText(/^Alt\+Shift\+Y copies /);
+    await expect(items.nth(4)).toHaveText(/^Alt\+Shift\+G turns /);
+
+    // Another extension or the user can take the keys away.
     await page.evaluate(function () {
-      chrome.commands.getAll = async function () { return [{ name: "toggle-collect-mode", shortcut: "Alt+Shift+A" }]; };
+      chrome.commands.getAll = async function () { return [{ name: "copy-focused-target", shortcut: "" }, { name: "toggle-collect-mode", shortcut: "" }]; };
+    });
+    for (const [uiLanguage, unset] of [["vi", /^Chưa đặt phím tắt .*chrome:\/\/extensions\/shortcuts\.$/], ["en", /^No shortcut is set .*chrome:\/\/extensions\/shortcuts\.$/]]) {
+      await page.evaluate(function (language) { return chrome.storage.sync.set({ uiLanguage: language }); }, uiLanguage);
+      await expect(items.nth(3)).toHaveText(unset);
+      await expect(items.nth(4)).toHaveText(unset);
+    }
+
+    await page.evaluate(function () {
+      chrome.commands.getAll = async function () { return [{ name: "toggle-collect-mode", shortcut: "Alt+Shift+G" }]; };
       return chrome.storage.sync.set({ keyboardShortcutEnabled: false });
     });
     await expect(items).toHaveCount(4);
-    await expect(items.nth(3)).toContainText("Alt+Shift+A");
+    await expect(items.nth(3)).toContainText("Alt+Shift+G");
     const { version } = JSON.parse(fs.readFileSync(path.join(EXTENSION_ROOT, "manifest.json"), "utf8"));
     for (const target of [page, popupPage]) {
       await expect(target.locator("#version_link")).toContainText(version);

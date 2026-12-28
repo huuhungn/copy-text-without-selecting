@@ -33,9 +33,9 @@ unpacked Chrome extension. It is not distributed through the Chrome Web Store.
 - Backup export and import for settings and copy history, handy before reinstalling
 - Search and filter controls for local copy history
 - Local analytics dashboard for copy, shortcut, block, domain, and selection activity
-- Keyboard shortcut (`Alt+Shift+C`) for the selection, the focused element, or the element under the mouse
+- Keyboard shortcut (`Alt+Shift+Y`) for the selection, the focused element, or the element under the mouse
 - Scroll while holding the copy modifier to change what is copied: down for one table cell or one list item, up for the sentence, paragraph, or container around a text
-- Collect mode (`Alt+Shift+A`): join several copies into one clipboard entry
+- Collect mode (`Alt+Shift+G`): join several copies into one clipboard entry
 - Hold the copy modifier and double-click to copy a link that opens the page scrolled to that text, highlighted
 - Per-site copy unlock from the popup for pages that block selecting, right-click, or `Ctrl+C`
 - Safe mode to skip rich-text editors and editable app surfaces; a read-only CodeMirror, Ace, or Monaco viewer still copies the line under the mouse
@@ -81,8 +81,8 @@ The clicked text is copied immediately without manual selection in the common ca
 - **History search/filter**: filter by source and domain from the options page
 - **Local analytics**: summary cards and top domains, stored locally only
 - **Backup**: exports settings and history to a JSON file and imports it back without duplicating entries. Stored entries are never replaced: the history size grows when both do not fit
-- **Keyboard shortcut mode**: lets `Alt+Shift+C` (change it in `chrome://extensions/shortcuts`) copy without a click. It takes the selection first, then an element focused with the keyboard (except a text field), then the element under the mouse
-- **Collect mode**: press `Alt+Shift+A` (change it in `chrome://extensions/shortcuts`) to start collecting; each copy is added to the clipboard, until you press the shortcut again. One-line copies are put on a line each, so they paste as rows of a spreadsheet; when a copy has several lines, a blank line separates the copies. Collecting ends when the page reloads or navigates, and copies inside iframes are not collected. The toolbar icon shows how many copies are collected in the current tab
+- **Keyboard shortcut mode**: lets `Alt+Shift+Y` (change it in `chrome://extensions/shortcuts`) copy without a click. It takes the selection first, then an element focused with the keyboard (except a text field), then the element under the mouse
+- **Collect mode**: press `Alt+Shift+G` (change it in `chrome://extensions/shortcuts`) to start collecting; each copy is added to the clipboard, until you press the shortcut again. One-line copies are put on a line each, so they paste as rows of a spreadsheet; when a copy has several lines, a blank line separates the copies. Collecting ends when the page reloads or navigates, and copies inside iframes are not collected. The toolbar icon shows how many copies are collected in the current tab
 - **Link to text**: a double-click with the copy modifier copies a `#:~:text=` link to the clicked text. When the same short text appears more than once, the link adds the neighbouring text so it opens the copy you clicked
 - **Unlock copy on this site** (popup): restores text selection, the context menu, and copy keys on the current site; off by default. Editors and form fields keep their own copy behavior, and a block the page sets up before the extension loads can still win. The Sites tab of the options page lists unlocked sites and removes them
 
