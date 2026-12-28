@@ -326,7 +326,7 @@ var DEFAULT_SETTINGS = {
         if (tagName === "INPUT" || tagName === "TEXTAREA" || tagName === "SELECT") return false;
         // Editors are let through only where their own DOM says read-only. Monaco keeps a read-only <textarea> beside its
         // EditContext even while editable, and without EditContext it sets aria-autocomplete only when the editor is created.
-        return !!element.closest(["[contenteditable]:not([contenteditable='false'])","[role='textbox']:not(.cm-content[contenteditable='false'])",
+        return !!element.closest(["[contenteditable]:not([contenteditable='false'])","[role='textbox']:not(.cm-content[contenteditable='false'], .native-edit-context[aria-autocomplete='none'])",
             // CodeMirror 5 gives code that it only highlights the class of its editors.
             ".CodeMirror:has(.CodeMirror-lines):not(:has(> div:first-child > textarea[readonly])):not(:has(.CodeMirror-code[contenteditable='false']))",
             ".cm-editor:not(:has(.cm-content[contenteditable='false']))", ".ProseMirror",

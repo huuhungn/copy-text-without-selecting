@@ -362,8 +362,14 @@ function createContentTargeting(context, dependencies) {
     const localContext = options || {};
     const sourceElement = getElementNode(sourceNode);
     if (localContext.ignoreSelectionPointer && isEditorInput(sourceElement)) {
-      const text = readEditorSelection(sourceElement);
-      return text.trim() ? { kind: "selection", rect: sourceElement.getBoundingClientRect(), text: text, node: sourceElement } : null;
+      const text = readEditorSelection(sourceElement).text;
+      if (text.trim()) {
+        return { kind: "selection", rect: sourceElement.getBoundingClientRect(), text: text, node: sourceElement };
+      }
+      // Without a selection the field of Ace holds the line of the caret, but that of Monaco lines that nobody chose.
+      if (!sourceElement.matches("textarea.ace_text-input") || sourceElement.selectionEnd > sourceElement.selectionStart) {
+        return null;
+      }
     }
     // The shortcut may mean the focused button, link or field; then the place of the mouse says nothing.
     const isFocusTarget = localContext.ignoreSelectionPointer && sourceElement !== hoverState.hoveredElement && isFocusStop(sourceElement);
@@ -519,28 +525,18 @@ function createContentTargeting(context, dependencies) {
     return !!element && !!element.matches && element.matches(EDITOR_INPUT_SELECTOR);
   }
 
-  // The hidden field of an editor holds only a part of a long selection; the editor itself answers a copy with all of it.
+  // The hidden field of an editor holds only a part of a long selection, or none of it; the editor itself answers a copy
+  // with all of it. An event of our own asks for it, so nothing the page does to the event can reach the clipboard.
   function readEditorSelection(input) {
-    let text = "";
-    function readCopy(event) {
-      if (event.defaultPrevented) {
-        text = event.clipboardData.getData("text/plain");
-      }
-      // Without data the browser leaves the clipboard as it is.
-      event.clipboardData.clearData();
-      event.preventDefault();
-      event.stopPropagation();
-    }
-    // Added last, so it runs right after the editor's own listener.
-    input.addEventListener("copy", readCopy);
+    const event = new ClipboardEvent("copy", { clipboardData: new DataTransfer(), cancelable: true });
     context.state.suppressNativeCopyTracking = true;
-    try {
-      document.execCommand("copy");
-    } finally {
-      context.state.suppressNativeCopyTracking = false;
-      input.removeEventListener("copy", readCopy);
-    }
-    return text;
+    input.dispatchEvent(event);
+    context.state.suppressNativeCopyTracking = false;
+    return {
+      text: event.defaultPrevented ? event.clipboardData.getData("text/plain") : "",
+      // Without a selection Monaco gives the line of the caret, and says so.
+      isCaretLine: event.clipboardData.getData("vscode-editor-data").includes('"isFromEmptySelection":true'),
+    };
   }
 
   function isPageRoot(element) {
@@ -1015,6 +1011,13 @@ function createContentTargeting(context, dependencies) {
       const start = typeof activeElement.selectionStart == "number" ? activeElement.selectionStart : 0;
       const end = typeof activeElement.selectionEnd == "number" ? activeElement.selectionEnd : 0;
       if (end > start) {
+        return { rank: 5, target: activeElement };
+      }
+    }
+    // Monaco with EditContext shows its selection nowhere on the page, so only the editor can tell.
+    if (ownsFocus && activeElement && activeElement.nodeName != "TEXTAREA" && isEditorInput(activeElement)) {
+      const selected = readEditorSelection(activeElement);
+      if (selected.text.trim() && !selected.isCaretLine) {
         return { rank: 5, target: activeElement };
       }
     }

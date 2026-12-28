@@ -601,36 +601,82 @@ test("the text of a block between two lines of a Monaco viewer is outlined and c
 
 test("the shortcut copies the whole selection of an Ace or Monaco viewer, not the part in its hidden field", async function () {
   const { page } = await openPage("fixtures/code-editors.html");
-  async function pressWithSelection(selector, part, whole) {
+  async function pressWithSelection(selector, part, whole, metadata) {
+    await clearHistory();
     await clearClipboard(page);
-    await page.locator(selector).evaluate(function (textarea, input) {
-      textarea.value = input.part;
-      textarea.focus();
-      textarea.select();
-      // Both editors answer a copy themselves.
-      textarea.oncopy = function (event) {
+    await page.locator(selector).evaluate(function (field, input) {
+      field.tabIndex = 0;
+      field.focus();
+      if (field.nodeName === "TEXTAREA") {
+        field.value = input.part;
+        field.setSelectionRange(0, input.metadata ? 0 : input.part.length);
+      }
+      // The editors answer a copy themselves.
+      field.oncopy = function (event) {
         if (input.whole) {
           event.clipboardData.setData("text/plain", input.whole);
+          event.clipboardData.setData("vscode-editor-data", input.metadata || "");
           event.preventDefault();
         }
       };
-    }, { part, whole });
+    }, { part, whole, metadata });
     await pressShortcut("/fixtures/code-editors.html");
   }
+  async function expectCopy(expected, message) {
+    await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message }).toBe(expected);
+    await expect.poll(readHistoryTexts, { message }).toEqual([expected]);
+  }
+  async function expectNoCopy(message) {
+    await page.waitForTimeout(300);
+    expect(await readClipboard(page), message).toBe("");
+    expect(await readHistoryTexts(), message).toEqual([]);
+  }
+  await page.evaluate(function () {
+    window.pageCopies = 0;
+    document.addEventListener("copy", function () { window.pageCopies += 1; });
+  });
   const whole = Array.from({ length: 60 }, function (_, index) { return "row" + (index + 1); }).join("\n");
   for (const selector of ["#ace textarea", "#monaco textarea"]) {
     for (const [part, expected] of [["row1\n\u2026row60", whole], ["row", "row"]]) {
       await pressWithSelection(selector, part, expected);
-      await expect.poll(async function () { return (await readClipboard(page)).replace(/\r\n/g, "\n"); }, { message: selector }).toBe(expected);
+      await expectCopy(expected, selector);
     }
     await pressWithSelection(selector, "row1\n\u2026row60", "");
-    await page.waitForTimeout(300);
-    expect(await readClipboard(page), selector).toBe("");
+    await expectNoCopy(selector);
   }
+  // The selection goes before the line under the mouse.
+  const line = await page.locator("#monaco-edit-context .view-line").boundingBox();
+  await page.mouse.move(line.x + 20, line.y + 10);
+  await pressWithSelection("#monaco-edit-context .native-edit-context", "", whole);
+  await expectCopy(whole, "EditContext");
+  expect(await page.evaluate(function () { return window.pageCopies; })).toBe(0);
+
+  // The page keeps the copy from the editor.
+  await page.evaluate(function () {
+    window.addEventListener("copy", window.stopCopy = function (event) { event.stopImmediatePropagation(); }, true);
+  });
+  for (const selector of ["#ace textarea", "#monaco textarea"]) {
+    await pressWithSelection(selector, "row1\n\u2026row60", whole);
+    await expectNoCopy(selector);
+  }
+  await page.evaluate(function () { window.removeEventListener("copy", window.stopCopy, true); });
+
   await page.locator("#ace textarea").evaluate(function (textarea) { textarea.readOnly = false; });
   await pressWithSelection("#ace textarea", "row1", whole);
-  await page.waitForTimeout(300);
-  expect(await readClipboard(page)).toBe("");
+  await expectNoCopy("editable");
+
+  // Without a selection the line under the mouse is meant, and on the empty page the line of the caret.
+  await page.locator("#ace textarea").evaluate(function (textarea) { textarea.readOnly = true; });
+  const caret = '{"version":1,"isFromEmptySelection":true}';
+  await pressWithSelection("#monaco-edit-context .native-edit-context", "", "caret line\n", caret);
+  await expectCopy("  return text;", "line under the mouse");
+  await page.mouse.move(1000, 600);
+  await pressWithSelection("#monaco-edit-context .native-edit-context", "", "caret line\n", caret);
+  await expectCopy("caret line", "EditContext");
+  await pressWithSelection("#ace textarea", "caret line", "", caret);
+  await expectCopy("caret line", "Ace");
+  await pressWithSelection("#monaco textarea", "row1\nrow2", "", caret);
+  await expectNoCopy("Monaco");
   // Leave room in the history for tests that count its entries.
   await clearHistory();
   await page.close();
