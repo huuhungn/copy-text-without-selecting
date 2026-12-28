@@ -15,8 +15,8 @@
         .ace_text-layer { white-space: pre; pointer-events: none; }
         .ace_line, .view-line { height: 20px; }
         .view-lines { white-space: nowrap; user-select: none; }
-        .margin-view-overlays > div, #monaco-wrapped .view-line { position: absolute; width: 100%; height: 20px; }
-        #monaco-wrapped .view-lines { position: absolute; top: 0; width: 100%; height: 160px; }
+        .margin-view-overlays > div, #monaco-wrapped .view-line, #monaco-wrapped .view-zones > div { position: absolute; width: 100%; height: 20px; }
+        #monaco-wrapped .view-lines, #monaco-wrapped .view-zones { position: absolute; top: 0; width: 100%; height: 160px; }
         #monaco-wrapped .overflow-guard { height: 160px; }
         .cursor { position: absolute; top: 0; left: 0; width: 24px; height: 20px; }
     </style>
@@ -60,6 +60,8 @@
         <div class="overflow-guard">
             <div class="margin"><div class="margin-view-overlays"><div style="top: 0"><div class="line-numbers">1</div></div><div style="top: 20px"><div class="line-numbers">2</div></div><div style="top: 40px"></div><div style="top: 60px"></div><div style="top: 80px"><div class="line-numbers">3</div></div></div></div>
             <div class="lines-content">
+                <!-- Blocks between two lines, under the layer of the lines. -->
+                <div class="view-zones" aria-hidden="true"><div style="top: 100px"><div><span id="zone-message">Zone message</span></div></div><div style="top: 120px"><a id="zone-link" href="https://example.com/zone">Zone link</a></div><div id="zone-blank" style="top: 140px"></div></div>
                 <div class="view-lines" aria-hidden="true"><div class="view-line" id="wrapped-end" style="top: 60px"><span><span class="">&#160;&#160;&#160;&#160;</span><span class="mtk1">b";</span></span></div><div class="view-line" id="unwrapped" style="top: 0"><span><span class="mtk1">function&#160;greet(name)&#160;{</span></span></div><div class="view-line" id="wrapped-start" style="top: 20px"><span><span class="mtk1">&#160;&#160;&#160;&#160;const&#160;</span></span></div><div class="view-line" id="wrapped-middle" style="top: 40px"><span><span class="">&#160;&#160;&#160;&#160;</span><span class="mtk1">text&#160;=&#160;"a&#160;&#160;</span></span></div><div class="view-line" id="after-wrapped" style="top: 80px"><span><span class="mtk1">}</span></span></div></div>
             </div>
             <textarea class="inputarea" aria-autocomplete="none"></textarea>

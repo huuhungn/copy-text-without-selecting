@@ -9,6 +9,7 @@ function createContentTargeting(context, dependencies) {
   const SCOPE_PARAGRAPH = 2;
   const SCOPE_CONTAINER = 3;
   const BLANK_SPACE_TOLERANCE = 48;
+  const VIEW_ZONE_SELECTOR = ".monaco-editor .view-zones > *";
   const TEXT_ENTRY_SELECTOR = "input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image']), textarea, [contenteditable], [role='textbox']";
 
   function settings() {
@@ -32,6 +33,13 @@ function createContentTargeting(context, dependencies) {
       return element;
     }
     return pierceShadowDOM(deeper, x, y);
+  }
+
+  function getElementAtPoint(clientX, clientY) {
+    const element = pierceShadowDOM(document.elementFromPoint(clientX, clientY), clientX, clientY);
+    // Monaco's lines lie over its view zones, the blocks it opens between two lines, and take the mouse from them.
+    const covered = element && element.matches(".monaco-editor .view-lines") && element.getRootNode().elementsFromPoint(clientX, clientY);
+    return covered && covered.find(function (candidate) { return candidate.matches(VIEW_ZONE_SELECTOR + ", " + VIEW_ZONE_SELECTOR + " *"); }) || element;
   }
 
   function syncPointerState(event) {
@@ -512,7 +520,8 @@ function createContentTargeting(context, dependencies) {
   }
 
   function getDeepTextTarget(clientX, clientY, sourceNode) {
-    if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+    // The caret would land in the lines that lie over a view zone.
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY) || extraction().getClosestMatchingElement(sourceNode, VIEW_ZONE_SELECTOR)) {
       return null;
     }
 
@@ -543,7 +552,7 @@ function createContentTargeting(context, dependencies) {
     if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
       return undefined;
     }
-    const element = pierceShadowDOM(document.elementFromPoint(clientX, clientY), clientX, clientY);
+    const element = getElementAtPoint(clientX, clientY);
     const editor = extraction().getClosestMatchingElement(element, ".CodeMirror, .ace_editor, .monaco-editor");
     // Highlighted code without an editor can use the same class. A widget has a text of its own.
     if (!editor || !editor.querySelector(".CodeMirror-lines, .ace_text-layer, .view-lines")
@@ -559,7 +568,10 @@ function createContentTargeting(context, dependencies) {
       const rect = candidate.getBoundingClientRect();
       return clientY >= rect.top && clientY < rect.bottom;
     });
-    return line ? getWrappedRows(editor, line) : null;
+    if (line) {
+      return getWrappedRows(editor, line);
+    }
+    return hasMeaningfulText(extraction().getClosestMatchingElement(element, VIEW_ZONE_SELECTOR)) ? undefined : null;
   }
 
   // Monaco draws each row of a wrapped line as a line of its own, in no order; only the first has a number in the margin.
@@ -592,7 +604,7 @@ function createContentTargeting(context, dependencies) {
 
   function getDeepElementTarget(sourceElement, clientX, clientY) {
     const element = Number.isFinite(clientX) && Number.isFinite(clientY)
-      ? pierceShadowDOM(document.elementFromPoint(clientX, clientY), clientX, clientY)
+      ? getElementAtPoint(clientX, clientY)
       : sourceElement;
     return getClosestMeaningfulElement(element || sourceElement);
   }
@@ -735,7 +747,8 @@ function createContentTargeting(context, dependencies) {
 
   // Looks at the element alone; isNodeVisible also checks its ancestors.
   function isElementShown(element, style) {
-    if (element.hidden || element.getAttribute("aria-hidden") == "true") {
+    // Monaco hides its view zones from screen readers only.
+    if (element.hidden || (element.getAttribute("aria-hidden") == "true" && !element.matches(".monaco-editor .view-zones"))) {
       return false;
     }
     return !style || (style.display != "none" && style.visibility != "hidden");

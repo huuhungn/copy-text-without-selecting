@@ -559,6 +559,30 @@ test("a wrapped line of a Monaco viewer is outlined and copied whole", async fun
   await page.close();
 });
 
+test("the text of a block between two lines of a Monaco viewer is outlined and copied", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  for (const [selector, expected] of [["#zone-message", "Zone message"], ["#zone-link", "[Zone link](https://example.com/zone)"]]) {
+    const target = await page.locator(selector).boundingBox();
+    await clearClipboard(page);
+    await page.mouse.move(target.x + 9, target.y + 9);
+    await page.keyboard.down("Alt");
+    await page.mouse.move(target.x + 10, target.y + 10);
+    await expect.poll(async function () {
+      const box = await readOverlayBox(page, "preview");
+      return !!box && box.visible && Math.abs(box.y + 2 - target.y) < 2 && Math.abs(box.width - 4 - target.width) < 2;
+    }, { message: selector }).toBe(true);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await expect.poll(async function () { return readClipboard(page); }, { message: selector }).toBe(expected);
+  }
+  await clearClipboard(page);
+  await altClickAt(page, "#zone-blank");
+  await page.waitForTimeout(200);
+  expect(await readClipboard(page)).toBe("");
+  await page.close();
+});
+
 test("with safe mode off, one line of an editable Ace editor is copied", async function () {
   await updateSyncSettings({ avoidEditable: false });
   const { page } = await openPage("fixtures/code-editors.html");
