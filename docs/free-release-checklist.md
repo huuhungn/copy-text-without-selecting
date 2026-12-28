@@ -61,7 +61,7 @@ git diff --check
 - [ ] Confirm hover preview, feedback toast, excluded domains, and safe editable mode.
 - [ ] Confirm popup controls, recent history, re-copy, delete, and clear.
 - [ ] Confirm options tabs, search/filter, language, analytics, and smart actions.
-- [ ] Confirm `Alt+Shift+C` copies the hovered or focused target.
+- [ ] Confirm `Alt+Shift+Y` copies the hovered or focused target.
 - [ ] Perform an in-place update over the same folder and select **Reload**.
 - [ ] Confirm settings, excluded domains, and local history remain intact.
 

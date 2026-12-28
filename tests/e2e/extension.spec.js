@@ -362,6 +362,21 @@ test.afterAll(async function () {
   await stopFixtureServer();
 });
 
+test("a fresh install gives every command a key", async function () {
+  const page = await openExtensionPage("options.html");
+  try {
+    const shortcuts = await page.evaluate(async function () {
+      const names = Object.keys(chrome.runtime.getManifest().commands);
+      const commands = await chrome.commands.getAll();
+      return names.map(function (name) { return [name, commands.find(function (command) { return command.name === name; }).shortcut]; });
+    });
+    expect(shortcuts).toHaveLength(2);
+    expect(shortcuts.filter(function (entry) { return !entry[1]; })).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
 test("copies basic paragraph text", async function () {
   const { page } = await openPage("fixtures/basic-copy.html");
   await altClick(page.locator("#plain-text"));
@@ -2942,14 +2957,25 @@ test("the options page explains the gestures with the current keys and links to 
     const items = page.locator("#how_to_list li");
     await expect(items).toHaveCount(5);
     await expect(items.nth(0)).toContainText("Ctrl + Shift + click");
-    // Chromium gives an extension loaded from the command line no keys, so show both cases.
-    await expect(items.nth(3)).toContainText("chrome://extensions/shortcuts");
+    await expect(items.nth(3)).toHaveText(/^Alt\+Shift\+Y copies /);
+    await expect(items.nth(4)).toHaveText(/^Alt\+Shift\+G turns /);
+
+    // Another extension or the user can take the keys away.
     await page.evaluate(function () {
-      chrome.commands.getAll = async function () { return [{ name: "toggle-collect-mode", shortcut: "Alt+Shift+A" }]; };
+      chrome.commands.getAll = async function () { return [{ name: "copy-focused-target", shortcut: "" }, { name: "toggle-collect-mode", shortcut: "" }]; };
+    });
+    for (const [uiLanguage, unset] of [["vi", /^Chưa đặt phím tắt .*chrome:\/\/extensions\/shortcuts\.$/], ["en", /^No shortcut is set .*chrome:\/\/extensions\/shortcuts\.$/]]) {
+      await page.evaluate(function (language) { return chrome.storage.sync.set({ uiLanguage: language }); }, uiLanguage);
+      await expect(items.nth(3)).toHaveText(unset);
+      await expect(items.nth(4)).toHaveText(unset);
+    }
+
+    await page.evaluate(function () {
+      chrome.commands.getAll = async function () { return [{ name: "toggle-collect-mode", shortcut: "Alt+Shift+G" }]; };
       return chrome.storage.sync.set({ keyboardShortcutEnabled: false });
     });
     await expect(items).toHaveCount(4);
-    await expect(items.nth(3)).toContainText("Alt+Shift+A");
+    await expect(items.nth(3)).toContainText("Alt+Shift+G");
     const { version } = JSON.parse(fs.readFileSync(path.join(EXTENSION_ROOT, "manifest.json"), "utf8"));
     for (const target of [page, popupPage]) {
       await expect(target.locator("#version_link")).toContainText(version);

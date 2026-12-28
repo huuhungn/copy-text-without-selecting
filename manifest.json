@@ -39,13 +39,13 @@
   "commands": {
     "copy-focused-target": {
       "suggested_key": {
-        "default": "Alt+Shift+C"
+        "default": "Alt+Shift+Y"
       },
       "description": "__MSG_command_copy__"
     },
     "toggle-collect-mode": {
       "suggested_key": {
-        "default": "Alt+Shift+A"
+        "default": "Alt+Shift+G"
       },
       "description": "__MSG_command_collect__"
     }
