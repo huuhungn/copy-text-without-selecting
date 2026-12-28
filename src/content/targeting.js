@@ -10,7 +10,7 @@ function createContentTargeting(context, dependencies) {
   const SCOPE_CONTAINER = 3;
   const BLANK_SPACE_TOLERANCE = 48;
   const VIEW_ZONE_SELECTOR = ".monaco-editor .view-zones > *";
-  const EDITOR_INPUT_SELECTOR = "textarea.ace_text-input, .monaco-editor textarea.inputarea";
+  const EDITOR_INPUT_SELECTOR = "textarea.ace_text-input, .monaco-editor textarea.inputarea, .monaco-editor .native-edit-context";
   const TEXT_ENTRY_SELECTOR = "input:not([type='button'], [type='submit'], [type='reset'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file'], [type='image']), textarea, [contenteditable], [role='textbox']";
 
   function settings() {
@@ -516,7 +516,7 @@ function createContentTargeting(context, dependencies) {
   }
 
   function isEditorInput(element) {
-    return !!element && element.matches(EDITOR_INPUT_SELECTOR);
+    return !!element && !!element.matches && element.matches(EDITOR_INPUT_SELECTOR);
   }
 
   // The hidden field of an editor holds only a part of a long selection; the editor itself answers a copy with all of it.
@@ -1143,6 +1143,7 @@ function createContentTargeting(context, dependencies) {
     isFrameElement,
     getDeepActiveElement,
     getNativeCopiedText,
+    isEditorInput,
     isSecretField,
     getElementNode,
   };

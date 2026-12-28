@@ -670,6 +670,48 @@ test("the marks of invisible characters in Ace and the drawn tabs of CodeMirror 
   await page.close();
 });
 
+test("a native copy in an Ace or Monaco editor is stored whole, as the editor copies it", async function () {
+  const { page } = await openPage("fixtures/code-editors.html");
+  async function pressCopy(selector, whole) {
+    await clearHistory();
+    await page.locator(selector).evaluate(function (input, text) {
+      if (input.nodeName === "TEXTAREA") {
+        input.value = "row1";
+        input.select();
+      }
+      input.tabIndex = 0;
+      input.focus();
+      input.oncopy = function (event) {
+        if (text) {
+          event.clipboardData.setData("text/plain", text);
+          event.preventDefault();
+        }
+      };
+    }, whole);
+    await page.keyboard.press("Control+c");
+  }
+  const whole = Array.from({ length: 60 }, function (_, index) { return "row" + (index + 1); }).join("\n");
+  for (const selector of ["#ace textarea", "#monaco textarea", "#monaco-edit-context .native-edit-context"]) {
+    await pressCopy(selector, whole);
+    await expect.poll(readHistoryTexts, { message: selector }).toEqual([whole]);
+    expect((await readClipboard(page)).replace(/\r\n/g, "\n"), selector).toBe(whole);
+  }
+  // The editor leaves this copy to the browser.
+  await pressCopy("#ace textarea", "");
+  await expect.poll(readHistoryTexts).toEqual(["row1"]);
+
+  await page.evaluate(function () {
+    const field = document.body.appendChild(document.createElement("input"));
+    field.type = "password";
+    field.value = "s3cret value";
+  });
+  await pressCopy("#ace textarea", "s3cret value");
+  await page.waitForTimeout(300);
+  expect(await readClipboard(page)).toBe("s3cret value");
+  expect(await readHistoryTexts()).toEqual([]);
+  await page.close();
+});
+
 test("with safe mode off, one line of an editable Ace editor is copied", async function () {
   await updateSyncSettings({ avoidEditable: false });
   const { page } = await openPage("fixtures/code-editors.html");

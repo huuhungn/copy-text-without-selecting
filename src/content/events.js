@@ -241,7 +241,9 @@ function createContentEvents(context) {
     }
   }
 
-  function handleNativeCopy() {
+  const onNativeCopy = fromUserOnly(handleNativeCopy);
+
+  function handleNativeCopy(event) {
     if (!context.isExtensionUsable()) {
       return;
     }
@@ -250,8 +252,19 @@ function createContentEvents(context) {
       return;
     }
 
-    const copiedText = helpers.getNativeCopiedText();
-    if (!copiedText || helpers.isSecretField(helpers.getDeepActiveElement(document)) || isSecretFieldValue(copiedText)) {
+    // An editor's hidden field holds only a part of a long selection. Its own listener sets the whole text, so read
+    // that from a listener added after it.
+    const input = event.composedPath()[0];
+    const isEditor = helpers.isEditorInput(input);
+    if (isEditor && event.currentTarget !== input) {
+      input.addEventListener("copy", onNativeCopy, { once: true });
+      return;
+    }
+
+    const copiedText = isEditor && event.defaultPrevented
+      ? event.clipboardData.getData("text/plain")
+      : helpers.getNativeCopiedText();
+    if (!copiedText.trim() || helpers.isSecretField(helpers.getDeepActiveElement(document)) || isSecretFieldValue(copiedText)) {
       return;
     }
 
@@ -428,7 +441,7 @@ function createContentEvents(context) {
     handleMouseMove: fromUserOnly(handleMouseMove),
     handleMouseOver: fromUserOnly(handleMouseOver),
     handleMouseOut: fromUserOnly(handleMouseOut),
-    handleNativeCopy: fromUserOnly(handleNativeCopy),
+    handleNativeCopy: onNativeCopy,
     handleModifierChange: fromUserOnly(handleModifierChange),
     handleViewportChange,
     handleVisibilityChange,
