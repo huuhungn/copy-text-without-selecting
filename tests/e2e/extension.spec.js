@@ -1192,6 +1192,56 @@ test("copies disabled controls and the label of a checkbox", async function () {
   await page.close();
 });
 
+test("copies once when the page redraws the pressed text before the release", async function () {
+  const { page } = await openPage("fixtures/frames-and-dialogs.html");
+  await page.bringToFront();
+  await page.evaluate(function () {
+    window.releases = 0;
+    window.addEventListener("mouseup", function () { window.releases += 1; });
+    window.addEventListener("pointerdown", function () {
+      const plain = document.querySelector("#plain");
+      plain.replaceWith(plain.cloneNode(true));
+    });
+  });
+  const box = await page.locator("#plain").boundingBox();
+  const [x, y] = [box.x + 10, box.y + box.height / 2];
+  async function press(options) {
+    await page.mouse.move(x, y);
+    if (options.alt) await page.keyboard.down("Alt");
+    await page.mouse.down({ button: options.button });
+    await page.mouse.move(x + (options.drag || 0), y);
+    await page.mouse.up({ button: options.button });
+    await page.keyboard.up("Alt");
+  }
+
+  for (const options of [{ alt: true, drag: 30 }, { alt: true, button: "middle" }, { alt: false }]) {
+    await clearClipboard(page);
+    await press(options);
+    await page.waitForTimeout(300);
+    expect(await readClipboard(page), JSON.stringify(options)).toBe("");
+  }
+
+  // Collecting would show a second copy of the same text.
+  await toggleCollect("/fixtures/frames-and-dialogs.html");
+  await page.evaluate(function () { window.releases = 0; });
+  await press({ alt: true });
+  await expect.poll(async function () { return readClipboard(page); }).toBe("Plain words");
+  expect(await page.evaluate(function () { return window.releases; })).toBe(1);
+  await toggleCollect("/fixtures/frames-and-dialogs.html");
+
+  // After a tap Chrome still sends the click.
+  await toggleCollect("/fixtures/frames-and-dialogs.html");
+  await clearClipboard(page);
+  const session = await page.context().newCDPSession(page);
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", modifiers: 1, touchPoints: [{ x, y }] });
+  await session.send("Input.dispatchTouchEvent", { type: "touchEnd", modifiers: 1, touchPoints: [] });
+  await expect.poll(async function () { return readClipboard(page); }).toBe("Plain words");
+  await page.waitForTimeout(400);
+  expect(await readClipboard(page)).toBe("Plain words");
+  await toggleCollect("/fixtures/frames-and-dialogs.html");
+  await page.close();
+});
+
 test("one click inside a disabled fieldset copies once", async function () {
   const { page } = await openPage("fixtures/frames-and-dialogs.html");
   await page.bringToFront();

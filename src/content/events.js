@@ -4,7 +4,11 @@ function createContentEvents(context) {
   const utils = context.utils;
   const hoverState = context.state.hoverState;
   const helpers = context.helpers;
+  // How far the mouse may move between press and release and still click, in CSS pixels.
+  const CLICK_DISTANCE = 4;
   let pressedControl = null;
+  let press = null;
+  let copiedOnRelease = false;
   let menuPressStopped = false;
 
   function handleClick(event) {
@@ -38,9 +42,15 @@ function createContentEvents(context) {
       return;
     }
 
-    if (event.type !== "pointerup") {
+    // The page must see the release, or it goes on dragging.
+    const isRelease = event.type === "pointerup" || event.type === "mouseup";
+    if (!isRelease) {
       claimCopyGesture(event);
     }
+    if (copiedOnRelease) {
+      return;
+    }
+    copiedOnRelease = isRelease;
     helpers.syncPointerState(event);
     hoverState.hoveredElement = deepTarget;
     const targetOptions = {
@@ -61,12 +71,20 @@ function createContentEvents(context) {
     });
   }
 
-  // Chrome sends no click for a disabled button or field, only pointer events.
-  function handleDisabledControlPress(event) {
+  // Chrome sends no click for a disabled button or field, only pointer events. After a mouse press on a node that
+  // the page then redraws (Monaco does) it sends the release but no click; after a tap it still sends the click.
+  function handlePressWithoutClick(event) {
     const control = getDisabledControl(event);
     if (event.type === "pointerdown") {
       pressedControl = control;
-    } else if (control && control === pressedControl) {
+      press = event.button === 0 ? { node: event.composedPath()[0], clientX: event.clientX, clientY: event.clientY } : null;
+      copiedOnRelease = false;
+    } else if (event.type === "pointerup") {
+      if (control && control === pressedControl) {
+        handleClick(event);
+      }
+    } else if (event.button === 0 && press && !press.node.isConnected
+      && Math.hypot(event.clientX - press.clientX, event.clientY - press.clientY) < CLICK_DISTANCE) {
       handleClick(event);
     }
   }
@@ -402,7 +420,7 @@ function createContentEvents(context) {
 
   return {
     handleClick: fromUserOnly(handleClick),
-    handleDisabledControlPress: fromUserOnly(handleDisabledControlPress),
+    handlePressWithoutClick: fromUserOnly(handlePressWithoutClick),
     handleMenuPress: fromUserOnly(handleMenuPress),
     // Alt+Tab never delivers the keyup, so the outline would stay on the page behind.
     handleWindowBlur: endPreview,
