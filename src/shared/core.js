@@ -779,6 +779,11 @@ var DEFAULT_SETTINGS = {
         var same = items.find(function (item) { return !!focusedItem && item.dataset.historyId === focusedItem.dataset.historyId; });
         var item = same || items[Math.min(Math.max(index, 0), items.length - 1)];
         // The next key press must not delete another entry, unless the user is deleting one after the other.
+        // After a mouse press no focus ring shows, so not even Space, meant to scroll, may reach a button of another entry.
+        if (preventScroll && !same) {
+            list.focus({ preventScroll: true });
+            return;
+        }
         var isAllowed = !!same || !key.endsWith(":delete") || focused.dataset.pressed === "true";
         [
             item && isAllowed && item.querySelector('[data-focus-key$="' + CSS.escape(key.slice(key.lastIndexOf(":"))) + '"]'),
