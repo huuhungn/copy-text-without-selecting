@@ -304,9 +304,12 @@ function createContentExtraction(context, targeting) {
     }
 
     const seenText = normalizeAccessibleLabel(collectVisibleLines(element, { seenOnly: true }));
-    if (HAS_WORD.test(seenText)) {
+    const hasSeenWord = hasWord(seenText);
+    // A lone number is a name of its own, but beside a picture it only counts or rates what the picture shows.
+    if (hasSeenWord && (/\p{L}/u.test(seenText) || !(element.querySelector("img, svg, i:empty") || /\p{So}/u.test(element.textContent)))) {
       return { text: seenText, source: "text" };
     }
+    const addSeenNumber = function (label) { return hasSeenWord && !label.includes(seenText) ? label + " " + seenText : label; };
 
     const labelledBy = String(element.getAttribute("aria-labelledby") || "").trim();
     if (labelledBy) {
@@ -317,18 +320,18 @@ function createContentExtraction(context, targeting) {
       }).join(" ");
       const normalizedLabelledText = normalizeAccessibleLabel(labelledText);
       if (normalizedLabelledText) {
-        return { text: normalizedLabelledText, source: "aria-labelledby" };
+        return { text: addSeenNumber(normalizedLabelledText), source: "aria-labelledby" };
       }
     }
 
     const ariaLabel = normalizeAccessibleLabel(element.getAttribute("aria-label"));
     if (ariaLabel) {
-      return { text: ariaLabel, source: "aria-label" };
+      return { text: addSeenNumber(ariaLabel), source: "aria-label" };
     }
 
     // The description of an image, or text for screen readers.
     const spokenText = normalizeAccessibleLabel(collectVisibleLines(element, { withSpoken: true }));
-    if (HAS_WORD.test(spokenText)) {
+    if (hasWord(spokenText)) {
       return { text: spokenText, source: "text" };
     }
 
@@ -338,6 +341,11 @@ function createContentExtraction(context, targeting) {
     }
 
     return { text: spokenText, source: spokenText ? "text" : "" };
+  }
+
+  // The letter x on its own is drawn as a cross.
+  function hasWord(text) {
+    return HAS_WORD.test(text) && !/^x$/i.test(text);
   }
 
   function getAccessibleLinkLabel(anchor) {

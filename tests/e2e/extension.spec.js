@@ -4292,3 +4292,20 @@ test("the style sheet and the definitions inside an SVG are never copied", async
     ["<ul><li id='t'>Tea<style style='display: block'>.a { fill: red }</style></li></ul>", "- Tea"],
   ]);
 });
+
+test("a number beside a picture and a drawn cross are named by their label or image", async function () {
+  const link = function (attributes, content) { return "<a id='t' href='https://example.com/a' " + attributes + ">" + content + "</a>"; };
+  const image = "<img width='20' height='20' src='/icons/icon-48.png' alt='Launch film'>";
+  const icon = "<svg width='20' height='20'></svg>";
+  await expectHtmlCopies([
+    [link("", image + "<span>10:14</span>"), "[Launch film 10:14](https://example.com/a)"],
+    [link("aria-label='1 comment'", icon + "1"), "[1 comment](https://example.com/a)"],
+    [link("aria-label='Comments'", icon + "12"), "[Comments 12](https://example.com/a)"],
+    [link("aria-label='Rated 4.5 out of 5, 1,024 reviews'", "<span aria-hidden='true'>\u2605\u2605</span> 1,024"), "[Rated 4.5 out of 5, 1,024 reviews](https://example.com/a)"],
+    [link("aria-label='Page 1'", "1"), "[1](https://example.com/a)"],
+    ["<button id='t' aria-label='Go to page 2'>2<span></span></button>", "2"],
+    ["<button id='t' aria-label='Close dialog'>x</button>", "Close dialog"],
+    ["<button id='t' title='Close'> X </button>", "Close"],
+    ["<button id='t'>X</button>", "X"],
+  ]);
+});
