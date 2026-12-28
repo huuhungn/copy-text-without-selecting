@@ -59,6 +59,8 @@ function createContentExtraction(context, targeting) {
   const HAS_WORD = /[\p{L}\p{N}]/u;
   // Such a font draws the name of an icon as the icon. Only the first family counts: "Segoe UI Symbol" is a common fallback.
   const ICON_FONT = /^[^,]*\b(icons?|symbols)\b/i;
+  // The markers that a style sheet draws in place of those of the browser: a counter, or a bullet, a check mark or an icon.
+  const DRAWN_BULLET = /^"\s*[\p{P}\p{S}\p{Co}]+\s*"/u;
 
   function getText(target) {
     return trimDirectionMarks(readTarget(target));
@@ -1316,7 +1318,11 @@ function createContentExtraction(context, targeting) {
       return child.nodeName.toUpperCase() === "LI" && targeting.isElementShown(child, getStyle(child));
     }) : [];
     const step = container.reversed ? -1 : 1;
-    let number = container.reversed && !container.hasAttribute("start") ? items.length : container.start;
+    let number = !isOrdered ? 1 : container.reversed && !container.hasAttribute("start") ? items.length : container.start;
+    // Separators, unlike markers, start at the second item.
+    const drawnStyle = items.length ? window.getComputedStyle(items[0], "::before") : null;
+    const drawn = drawnStyle && drawnStyle.display !== "none" ? drawnStyle.content : "";
+    const drawnMarker = /counters?\(/.test(drawn) ? "number" : DRAWN_BULLET.test(drawn) ? "bullet" : "";
 
     return items.map(function (li) {
       if (isOrdered && li.hasAttribute("value")) {
@@ -1324,7 +1330,8 @@ function createContentExtraction(context, targeting) {
       }
       const style = getStyle(li);
       const hasMarker = /list-item/.test(style.display) && (style.listStyleType !== "none" || style.listStyleImage !== "none");
-      const prefix = !hasMarker ? "" : isOrdered ? number + ". " : "- ";
+      const marker = !hasMarker ? drawnMarker : isOrdered ? "number" : "bullet";
+      const prefix = !marker ? "" : marker === "number" ? number + ". " : "- ";
       number += step;
       const nestedLists = Array.from(li.querySelectorAll("ul, ol"));
       const nestedLines = nestedLists.filter(function (nested) {

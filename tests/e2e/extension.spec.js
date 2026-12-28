@@ -4261,6 +4261,17 @@ test("a preformatted cell keeps the indentation of its code and may hold only an
   ]);
 });
 
+test("a list keeps the markers that its style sheet draws", async function () {
+  await expectHtmlCopies([
+    ["<ol class='steps'><li id='t'>Install</li><li>Run</li></ol>", "1. Install\n2. Run"],
+    ["<ul class='checks'><li id='t'>Fast</li><li>Small</li></ul>", "- Fast\n- Small"],
+    ["<ul class='icons'><li id='t'>Fast</li></ul>", "- Fast"],
+    ["<ul class='path'><li id='t'>Home</li><li>Shop</li></ul>", "Home\nShop"],
+    ["<ul class='plain'><li id='t'>Fast</li></ul>", "Fast"],
+  ], "ol, ul { list-style: none; counter-reset: s; } .steps li { counter-increment: s; } .steps li::before { content: counter(s) '. '; } .checks li::before { content: '\\2713  '; }"
+    + " .icons li::before { content: '\\f00c'; } .path li + li::before { content: '/'; } .plain li::before { content: ''; }");
+});
+
 test("a table with a table in one column, or with header cells, holds data whatever its role says", async function () {
   const row = function (first, total) { return "<tr><td>" + first + "</td><td>" + total + "</td><td><table><tr><td>Edit</td><td>Delete</td></tr></table></td></tr>"; };
   const story = function (first, text) { return "<tr><td>" + first + "</td><td><table><tr><td>" + text + "</td></tr></table></td></tr>"; };
