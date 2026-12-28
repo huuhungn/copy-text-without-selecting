@@ -2378,6 +2378,19 @@ test("unlocking a site lets the page be selected, right-clicked and copied", asy
     await page.locator("#locked").dblclick();
     expect(await page.evaluate(function () { return window.blockedEvents; })).toEqual([]);
 
+    // The newest Monaco takes its keys through an EditContext instead of a text area.
+    expect(await page.evaluate(function () {
+      const input = document.createElement("div");
+      input.editContext = new EditContext();
+      input.tabIndex = 0;
+      document.body.append(input);
+      let seen = false;
+      input.addEventListener("keydown", function () { seen = true; });
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true }));
+      input.remove();
+      return seen;
+    })).toBe(true);
+
     await updateSyncSettings({ unlockCopyDomains: [] });
     await expect.poll(function () {
       return page.locator("#locked").evaluate(function (node) { return getComputedStyle(node).userSelect; });

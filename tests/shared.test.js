@@ -647,6 +647,7 @@ test("copy unlock leaves editors and form fields alone and only shields copy key
   assert.equal(isInsideEditor({ composedPath: function () { return [paragraph, editor]; } }), true);
   assert.equal(isInsideEditor({ composedPath: function () { return [{ nodeName: "TEXTAREA" }]; } }), true);
   assert.equal(isInsideEditor({ composedPath: function () { return [paragraph]; } }), false);
+  assert.equal(isInsideEditor({ composedPath: function () { return [{ isContentEditable: false, editContext: {}, nodeName: "DIV" }]; } }), true);
   assert.equal(isCopyKeystroke({ ctrlKey: true, key: "C" }), true);
   assert.equal(isCopyKeystroke({ metaKey: true, key: "a" }), true);
   assert.equal(isCopyKeystroke({ ctrlKey: true, key: "v" }), false);
