@@ -58,7 +58,8 @@ function createContentExtraction(context, targeting) {
   // Only a word tells more than the title of a control; a sign or an icon glyph does not.
   const HAS_WORD = /[\p{L}\p{N}]/u;
   // Such a font draws the name of an icon as the icon. Only the first family counts: "Segoe UI Symbol" is a common fallback.
-  const ICON_FONT = /^[^,]*\b(icons?|symbols)\b/i;
+  // A Nerd font draws words as words.
+  const ICON_FONT = /^(?![^,]*nerd)[^,]*(\b(icons?|symbols)\b|material(icons|symbols))/i;
   // Full-width punctuation has its own space.
   const WIDE_SIGN = "\u3001-\u301F\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65";
   const ENDS_WITHOUT_GAP = new RegExp("[([{\u00AB\u201C\u2018" + WIDE_SIGN + "]$");

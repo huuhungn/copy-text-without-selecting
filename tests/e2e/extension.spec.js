@@ -4162,6 +4162,8 @@ test("the name of an icon in an icon font is not copied", async function () {
     ["<button id='t' aria-label='Search'><i class='icons'>search</i></button>", "Search"],
     ["<button id='t'><i class='icons'>arrow_back</i> Back</button>", "Back"],
     ["<ul><li><i style='font-family: system-ui, &quot;Segoe UI Symbol&quot;' id='t'>folder</i></li></ul>", "- folder"],
+    ["<ul><li><i style='font-family: MaterialIcons-Regular'>folder</i> <span id='t'>Title</span></li></ul>", "- Title"],
+    ["<pre id='t' style='font-family: &quot;Symbols Nerd Font&quot;'><span>const</span> <span>foo</span> = 1;</pre>", "const foo = 1;"],
   ], ".icons { font: 24px 'Material Symbols Outlined'; }");
   const page = await openHtml("<ul><li><i style='font-family: &quot;Material Icons&quot;'>folder</i><!-- icon --><b>Title</b></li></ul>");
   try {
