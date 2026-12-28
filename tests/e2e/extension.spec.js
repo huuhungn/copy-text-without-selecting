@@ -4309,3 +4309,17 @@ test("a number beside a picture and a drawn cross are named by their label or im
     ["<button id='t'>X</button>", "X"],
   ]);
 });
+
+test("no space is put beside full-width punctuation or after the padding of a Chinese or Japanese word", async function () {
+  const cell = function (content) { return "<table><tr><th>Text</th></tr><tr><td id='t'>" + content + "</td></tr></table>"; };
+  const padded = function (text) { return "<a style='padding-right: 13px'>" + text + "</a>"; };
+  await expectHtmlCopies([
+    [cell("\u300C" + padded("\u6771\u4EAC") + "\u300D"), "Text\n\u300C\u6771\u4EAC\u300D"],
+    [cell(padded("Tokyo") + "\u3001" + padded("110") + "\u3002\u6B21"), "Text\nTokyo\u3001110\u3002\u6B21"],
+    [cell(padded("\u6771\u4EAC") + "\u306B\u884C\u304F"), "Text\n\u6771\u4EAC\u306B\u884C\u304F"],
+    [cell("\u6982\u8AAC<a style='margin-left: 1em'>\u7DE8\u96C6</a>"), "Text\n\u6982\u8AAC \u7DE8\u96C6"],
+    [cell(padded("\u6771\u4EAC") + "Tokyo"), "Text\n\u6771\u4EAC Tokyo"],
+    [cell(padded("\uC11C\uC6B8") + "\uBD80\uC0B0"), "Text\n\uC11C\uC6B8 \uBD80\uC0B0"],
+    [cell("<b style='display: inline-block; padding: 4px'>02</b><span>:</span><b style='display: inline-block; padding: 4px'>15</b>"), "Text\n02 : 15"],
+  ]);
+});

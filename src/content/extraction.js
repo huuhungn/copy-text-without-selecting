@@ -59,6 +59,14 @@ function createContentExtraction(context, targeting) {
   const HAS_WORD = /[\p{L}\p{N}]/u;
   // Such a font draws the name of an icon as the icon. Only the first family counts: "Segoe UI Symbol" is a common fallback.
   const ICON_FONT = /^[^,]*\b(icons?|symbols)\b/i;
+  // Full-width punctuation has its own space.
+  const WIDE_SIGN = "\u3001-\u301F\u30FB\uFF01-\uFF0F\uFF1A-\uFF20\uFF3B-\uFF40\uFF5B-\uFF65";
+  const ENDS_WITHOUT_GAP = new RegExp("[([{\u00AB\u201C\u2018" + WIDE_SIGN + "]$");
+  const STARTS_WITHOUT_GAP = new RegExp("^(?:[\\s,;:!?)\\]}\u00BB\u201D\u2019\u2026" + WIDE_SIGN + "]|\\.(?!\\w))");
+  // Chinese and Japanese put no space between words.
+  const UNSPACED_SCRIPT = "[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}]";
+  const ENDS_UNSPACED = new RegExp(UNSPACED_SCRIPT + "$", "u");
+  const STARTS_UNSPACED = new RegExp("^" + UNSPACED_SCRIPT, "u");
   // The markers that a style sheet draws in place of those of the browser: a counter, or a bullet, a check mark or an icon.
   const DRAWN_BULLET = /^"\s*[\p{P}\p{S}\p{Co}]+\s*"/u;
 
@@ -593,7 +601,9 @@ function createContentExtraction(context, targeting) {
   // Whether the page shows a gap between two pieces of text that no white space parts. Edges are those of the elements
   // that end or start between them.
   function hasGap(previous, next, edges) {
-    if (/[([{\u00AB\u201C\u2018]$/.test(previous.value) || /^(?:[\s,;:!?)\]}\u00BB\u201D\u2019\u2026]|\.(?!\w))/.test(next.value)) {
+    // The colon of a clock stands apart from both numbers or from none.
+    const isClock = next.value === ":" && /\d$/.test(previous.value);
+    if (ENDS_WITHOUT_GAP.test(previous.value) || (STARTS_WITHOUT_GAP.test(next.value) && !isClock)) {
       return false;
     }
     if (edges.some(function (edge) { return edge.isBox; })) {
@@ -605,7 +615,8 @@ function createContentExtraction(context, targeting) {
       }, 0);
     };
     const margin = sum("margin");
-    const space = margin + sum("padding");
+    // The padding of a link, often for an icon, does not part it from the rest of a Chinese or Japanese sentence.
+    const space = margin + (ENDS_UNSPACED.test(previous.value) && STARTS_UNSPACED.test(next.value) ? 0 : sum("padding"));
     if (space <= 0) {
       return false;
     }
